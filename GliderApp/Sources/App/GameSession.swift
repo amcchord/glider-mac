@@ -107,12 +107,16 @@ final class GameSession: ObservableObject {
             self.phase = .gameOver(outcome, score: score)
         }
         play.onRoomTransition = { kick in
-            if kick {
+            if MusicPlayer.shared.glider4Active {
+                MusicPlayer.shared.glider4RoomChanged()
+            } else if kick {
                 MusicPlayer.shared.kick()
             } else {
                 MusicPlayer.shared.prod()
             }
         }
+        play.isGlider4Era = isGlider4House
+        play.showAirflow = AppSettings.shared.showAirflow
         play.onStereoToggled = { [weak self] isOn in
             if isOn {
                 self?.startGameMusic()
@@ -136,15 +140,22 @@ final class GameSession: ObservableObject {
         }
     }
 
-    /// The Glider 4 music loop bundled with imported houses, if present.
+    /// The Glider 4 music bundled with imported houses, if present.
     private var glider4MusicURL: URL? {
         let url = bundle.url.appendingPathComponent("g4music.wav")
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
+    var isGlider4House: Bool {
+        glider4MusicURL != nil
+    }
+
     private func startGameMusic() {
         if let g4Music = glider4MusicURL {
-            MusicPlayer.shared.playLoop(url: g4Music)
+            let bass = bundle.url.appendingPathComponent("g4bass.wav")
+            MusicPlayer.shared.playGlider4(
+                theme: g4Music,
+                bass: FileManager.default.fileExists(atPath: bass.path) ? bass : nil)
         } else {
             MusicPlayer.shared.play(mode: .gameScore)
         }
@@ -155,6 +166,18 @@ final class GameSession: ObservableObject {
         phase = .playing
         startGameMusic()
         startTimer()
+    }
+
+    /// Restart the right music after the user re-enables it mid-session.
+    func resumeMusicForCurrentPhase() {
+        switch phase {
+        case .playing:
+            startGameMusic()
+        case .banner, .gameOver:
+            MusicPlayer.shared.play(mode: .wholeScore)
+        case .paused:
+            break
+        }
     }
 
     func togglePause() {

@@ -58,12 +58,14 @@ enum Glider4Bundle {
             }
         }
 
-        // The Glider 4 music loop (snd 1029), used instead of the PRO score.
-        let g4Music = assets.appendingPathComponent("Glider4")
-            .appendingPathComponent("sounds").appendingPathComponent("1029.wav")
-        if FileManager.default.fileExists(atPath: g4Music.path) {
-            try? FileManager.default.copyItem(
-                at: g4Music, to: bundleDir.appendingPathComponent("g4music.wav"))
+        // The Glider 4 music (snd 1029) and bass line (snd 1030): the theme
+        // plays on each room entry, the bass pulses in between.
+        let g4SoundsDir = assets.appendingPathComponent("Glider4").appendingPathComponent("sounds")
+        for (sndID, name) in [(1029, "g4music.wav"), (1030, "g4bass.wav")] {
+            let src = g4SoundsDir.appendingPathComponent("\(sndID).wav")
+            if FileManager.default.fileExists(atPath: src.path) {
+                try? FileManager.default.copyItem(at: src, to: bundleDir.appendingPathComponent(name))
+            }
         }
 
         // Era sounds mapped onto the effect slots the engine plays.

@@ -35,6 +35,7 @@ final class AppModel: ObservableObject {
 
 struct RootView: View {
     @StateObject private var model = AppModel()
+    @ObservedObject private var settings = AppSettings.shared
 
     var body: some View {
         Group {
@@ -50,16 +51,32 @@ struct RootView: View {
             }
         }
         .environmentObject(model)
+        .sheet(isPresented: $settings.showControlsSheet) {
+            ControlsSheet(isPresented: $settings.showControlsSheet)
+        }
+        .onReceive(settings.$showAirflow) { show in
+            model.session?.play.showAirflow = show
+        }
+        .onReceive(settings.$musicEnabled) { enabled in
+            if enabled {
+                // Resume appropriate music for the current context.
+                if let session = model.session {
+                    session.resumeMusicForCurrentPhase()
+                } else {
+                    MusicPlayer.shared.play(mode: .wholeScore)
+                }
+            }
+        }
     }
 }
 
 /// The splash screen with the classic artwork and the list of houses.
 struct HousePickerView: View {
     @EnvironmentObject var model: AppModel
+    @ObservedObject private var settings = AppSettings.shared
     @State private var houses: [HouseBundle] = []
     @State private var glider4Houses: [HouseBundle] = []
     @State private var selection: HouseBundle?
-    @State private var musicEnabled = MusicPlayer.shared.isEnabled
 
     var body: some View {
         HSplitView {
@@ -118,15 +135,11 @@ struct HousePickerView: View {
                     Spacer()
 
                     Button {
-                        musicEnabled.toggle()
-                        MusicPlayer.shared.isEnabled = musicEnabled
-                        if musicEnabled {
-                            MusicPlayer.shared.play(mode: .wholeScore)
-                        }
+                        settings.musicEnabled.toggle()
                     } label: {
-                        Image(systemName: musicEnabled ? "speaker.wave.2.fill" : "speaker.slash")
+                        Image(systemName: settings.musicEnabled ? "speaker.wave.2.fill" : "speaker.slash")
                     }
-                    .help(musicEnabled ? "Turn music off" : "Turn music on")
+                    .help(settings.musicEnabled ? "Turn music off" : "Turn music on")
 
                     Button("Open Other…") {
                         openOtherHouse()

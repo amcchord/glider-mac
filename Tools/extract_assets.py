@@ -182,8 +182,9 @@ def compose_glider4_pro_art() -> None:
         piece = art.resize((r - l, b - t), Image.LANCZOS)
         dest.paste(piece, (l, t))
 
-    def compose(pro_id, pastes):
-        """pastes: list of (g4box, probox); writes pro_id.png and mask."""
+    def compose(pro_id, pastes, extra=None):
+        """pastes: list of (g4box, probox); writes pro_id.png and mask.
+        extra: list of (art_image, mask_image, (x, y)) pasted verbatim."""
         base = Image.open(os.path.join(main_images, f"{pro_id}.png")).convert("RGBA")
         base_mask_path = os.path.join(main_images, f"{pro_id + 1000}.png")
         base_mask = None
@@ -193,24 +194,33 @@ def compose_glider4_pro_art() -> None:
             paste_scaled(base, crop(sheet, *g4box), probox)
             if base_mask is not None:
                 paste_scaled(base_mask, crop(masks, *g4box), probox)
+        for art, mask, origin in extra or []:
+            base.paste(art, origin)
+            if base_mask is not None:
+                base_mask.paste(mask, origin)
         base.save(os.path.join(prodir, f"{pro_id}.png"))
         if base_mask is not None:
             base_mask.save(os.path.join(prodir, f"{pro_id + 1000}.png"))
 
-    # Blower sheet: vents, ducts, fans, candle, flames.
+    # Blower sheet: vents, ducts, fans, candle, flames. The Glider 4 candle
+    # art (32x21) sits at the top of the PRO candle slot (32x30) so the
+    # engine's flame anchor (left+14, top+7) still lines up.
+    candle_slot = Image.new("RGBA", (32, 30), (255, 255, 255, 255))
+    candle_slot.paste(crop(sheet, 112, 30, 144, 51), (0, 9))
+    candle_mask_slot = Image.new("RGBA", (32, 30), (255, 255, 255, 255))
+    candle_mask_slot.paste(crop(masks, 112, 30, 144, 51), (0, 9))
     compose(4000, [
         ((0, 111, 48, 124), (0, 0, 48, 11)),      # floor vent
         ((0, 84, 48, 96), (0, 11, 48, 22)),        # ceiling vent
         ((0, 97, 48, 110), (0, 37, 48, 52)),       # ceiling duct -> ceiling blower
         ((0, 206, 35, 261), (0, 69, 40, 124)),     # left fan
         ((0, 262, 35, 316), (0, 124, 40, 179)),    # right fan
-        ((112, 30, 144, 51), (0, 179, 32, 209)),   # candle
         ((144, 189, 160, 201), (32, 179, 48, 194)),   # flame 1
         ((144, 202, 160, 214), (32, 194, 48, 209)),   # flame 2
         ((144, 215, 160, 227), (32, 209, 48, 224)),   # flame 3
         ((144, 189, 160, 201), (32, 224, 48, 239)),   # flame 4 (repeat)
         ((144, 202, 160, 214), (32, 239, 48, 254)),   # flame 5 (repeat)
-    ])
+    ], extra=[(candle_slot, candle_mask_slot, (0, 179))])
 
     # Furniture sheet: table top base, shelf bracket, waste basket.
     compose(4001, [
@@ -219,10 +229,11 @@ def compose_glider4_pro_art() -> None:
         ((448, 270, 511, 341), (0, 43, 64, 104)),  # waste basket
     ])
 
-    # Bonus sheet: paper, battery, bands, grease (right-facing). The alarm
-    # clock is exported standalone (3101) - imported houses show it as
-    # custom art so no PRO time digits/hands get drawn over it.
+    # Bonus sheet: clock, paper, battery, bands, grease (right-facing).
+    # The Glider 4 alarm clock takes the yellow clock slot (closest aspect);
+    # the engine skips clock-hand overlays for imported houses.
     compose(4002, [
+        ((112, 0, 144, 29), (0, 42, 28, 70)),       # alarm clock -> yellow clock
         ((0, 125, 48, 146), (0, 127, 48, 148)),     # paper
         ((144, 55, 160, 81), (32, 0, 48, 25)),      # battery
         ((112, 52, 144, 75), (20, 70, 48, 93)),     # rubber bands
@@ -267,8 +278,16 @@ def compose_glider4_pro_art() -> None:
     books.save(os.path.join(prodir, "3964.png"))
     crop(masks, 48, 71, 112, 126).resize((64, 51), Image.LANCZOS).save(os.path.join(prodir, "3922.png"))
 
-    crop(sheet, 408, 53, 510, 146).save(os.path.join(prodir, "3100.png"))  # painting
-    crop(sheet, 112, 0, 144, 29).save(os.path.join(prodir, "3101.png"))    # alarm clock
+    def masked_rgba(box):
+        """Crop art and bake the 1-bit mask into its alpha channel."""
+        art = crop(sheet, *box).convert("RGBA")
+        mask = crop(masks, *box).convert("L")
+        alpha = mask.point(lambda v: 255 if v < 128 else 0)
+        art.putalpha(alpha)
+        return art
+
+    masked_rgba((408, 53, 510, 146)).save(os.path.join(prodir, "3100.png"))  # painting
+    masked_rgba((112, 0, 144, 29)).save(os.path.join(prodir, "3101.png"))    # alarm clock
     # Stairs as standalone custom picts (161 x 254, from PICTs 198/199).
     up_full = Image.open(os.path.join(g4dir, "images", "198.png")).convert("RGBA")
     down_full = Image.open(os.path.join(g4dir, "images", "199.png")).convert("RGBA")

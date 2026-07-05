@@ -183,12 +183,11 @@ struct GameScreenRepresentable: NSViewRepresentable {
         }
 
         private func updateInput(flags: NSEvent.ModifierFlags) {
-            // Classic controls: left/right arrows steer, down arrow is the
-            // battery, space (or up arrow) fires rubber bands.
-            let left = keysDown.contains(123)
-            let right = keysDown.contains(124)
-            let battery = keysDown.contains(125)
-            let band = keysDown.contains(49) || keysDown.contains(126)
+            let bindings = KeyBindings.current
+            let left = keysDown.contains(bindings.left)
+            let right = keysDown.contains(bindings.right)
+            let battery = keysDown.contains(bindings.battery)
+            let band = keysDown.contains(bindings.band)
             session.setInput(left: left, right: right, battery: battery, band: band)
         }
     }

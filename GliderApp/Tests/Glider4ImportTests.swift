@@ -80,6 +80,35 @@ final class Glider4ImportTests: XCTestCase {
         CGImageDestinationFinalize(dest)
     }
 
+    func testCandleRoomWithAirflow() throws {
+        let g4Houses = AssetStore.bundledGlider4Houses
+        guard let theHouse = g4Houses.first(where: { $0.name == "The House" }) else {
+            throw XCTSkip("The House missing")
+        }
+        let data = try Data(contentsOf: theHouse.url)
+        let bundle = try Glider4Bundle.makeBundle(from: data, name: theHouse.name)
+        guard let session = GameSession(bundle: bundle) else {
+            XCTFail("Could not open bundle")
+            return
+        }
+        let play = session.play
+        play.showAirflow = false
+        play.newGame()
+        // Room 37: "Love these Candles..."
+        play.forceThisRoom(37)
+        play.determineRoomOpenings()
+        play.showAirflow = true
+        play.drawLocale()
+        play.renderFrame()
+        dumpFrame(play, "/tmp/glider4-candles.png")
+
+        // Candles must have lift columns in addition to burn zones.
+        let lifts = play.hotSpots.filter { $0.action == GC.liftIt && $0.isOn }
+        let burns = play.hotSpots.filter { $0.action == GC.burnIt && $0.isOn }
+        XCTAssertFalse(burns.isEmpty, "Candle room has no burn zones")
+        XCTAssertFalse(lifts.isEmpty, "Candles are not lifting")
+    }
+
     func testImportTheHouse() throws {
         guard let url = glider4HouseURL("The House") else {
             throw XCTSkip("Reference Glider 4 houses not available")

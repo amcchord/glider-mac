@@ -257,6 +257,15 @@ extension GamePlay {
 
     // MARK: - Rewards
 
+    /// Clocks normally have fixed values; imported Glider 4 clocks carry
+    /// their own point value in the (otherwise unused) points field.
+    private func clockValue(_ object: HouseObject, default defaultValue: Int) -> Int {
+        if case let .bonus(_, _, points, _, _) = object.data, points > 0 {
+            return Int(points)
+        }
+        return defaultValue
+    }
+
     func handleRewards(_ glider: Glider, _ hotIndex: Int) {
         let whoLinked = hotSpots[hotIndex].who
         let bounds = hotSpots[hotIndex].bounds
@@ -268,10 +277,11 @@ extension GamePlay {
             if setObjectState(room: thisRoomNumber, object: objectNum, action: 0, local: whoLinked) {
                 playSound(Snd.beeps, 800)
                 restoreFromSavedMap(where_: thisRoomNumber, who: objectNum, doSparkle: false)
-                addFlyingPoint(bounds, points: 100, hVel: glider.hVel / 2, vVel: glider.vVel / 2)
+                let value = clockValue(object, default: GC.redClockPoints)
+                addFlyingPoint(bounds, points: value, hVel: glider.hVel / 2, vVel: glider.vVel / 2)
                 glider.hVel /= 4
                 glider.vVel /= 4
-                theScore += GC.redClockPoints
+                theScore += value
                 redrawAllGrease()
             }
             hotSpots[hotIndex].isOn = false
@@ -279,10 +289,11 @@ extension GamePlay {
             if setObjectState(room: thisRoomNumber, object: objectNum, action: 0, local: whoLinked) {
                 playSound(Snd.buzzer, 801)
                 restoreFromSavedMap(where_: thisRoomNumber, who: objectNum, doSparkle: false)
-                addFlyingPoint(bounds, points: 300, hVel: glider.hVel / 2, vVel: glider.vVel / 2)
+                let value = clockValue(object, default: GC.blueClockPoints)
+                addFlyingPoint(bounds, points: value, hVel: glider.hVel / 2, vVel: glider.vVel / 2)
                 glider.hVel /= 4
                 glider.vVel /= 4
-                theScore += GC.blueClockPoints
+                theScore += value
                 redrawAllGrease()
             }
             hotSpots[hotIndex].isOn = false
@@ -290,10 +301,11 @@ extension GamePlay {
             if setObjectState(room: thisRoomNumber, object: objectNum, action: 0, local: whoLinked) {
                 playSound(Snd.ding, 802)
                 restoreFromSavedMap(where_: thisRoomNumber, who: objectNum, doSparkle: false)
-                addFlyingPoint(bounds, points: 500, hVel: glider.hVel / 2, vVel: glider.vVel / 2)
+                let value = clockValue(object, default: GC.yellowClockPoints)
+                addFlyingPoint(bounds, points: value, hVel: glider.hVel / 2, vVel: glider.vVel / 2)
                 glider.hVel /= 4
                 glider.vVel /= 4
-                theScore += GC.yellowClockPoints
+                theScore += value
                 redrawAllGrease()
             }
             hotSpots[hotIndex].isOn = false

@@ -49,9 +49,33 @@ extension GamePlay {
         numLights = rt.numberOfLights(localNumbers[GC.centralRoom])
         drawRoomBackground(localNumbers[GC.centralRoom])
         drawARoomsObjects(redraw: false)
+        if showAirflow {
+            drawAirColumns()
+        }
         restoreWorkMap()
         shadowVisible = rt.shadowVisible(thisRoom)
         takingTheStairs = false
+    }
+
+    /// The classic "Show Air" option: dithered columns over every active
+    /// lift/drop/push zone.
+    func drawAirColumns() {
+        for spot in hotSpots where spot.isOn {
+            switch spot.action {
+            case GC.liftIt, GC.dropIt, GC.pushItLeft, GC.pushItRight:
+                var r = spot.bounds
+                if r.left < 0 { r.left = 0 }
+                if r.top < 0 { r.top = 0 }
+                if Int(r.right) > GC.roomWide { r.right = Int16(GC.roomWide) }
+                if Int(r.bottom) > GC.tileHigh { r.bottom = Int16(GC.tileHigh) }
+                guard r.width > 0, r.height > 0 else { continue }
+                let path = CGMutablePath()
+                path.addRect(CGRect(x: Int(r.left), y: Int(r.top), width: r.width, height: r.height))
+                backMap.ditherFill(path: path)
+            default:
+                break
+            }
+        }
     }
 
     func restoreWorkMap() {
@@ -1036,6 +1060,7 @@ extension GamePlay {
 
     func drawRedClock(_ rect: QDRect) {
         drawMasked(GC.bonusPictID, srcRect(ObjectWhat.redClock), rect)
+        guard !isGlider4Era else { return }
         let (hourRaw, minutes) = currentTime()
         var hour = hourRaw % 12
         if hour == 0 {
@@ -1067,18 +1092,21 @@ extension GamePlay {
 
     func drawBlueClock(_ rect: QDRect) {
         drawMasked(GC.bonusPictID, srcRect(ObjectWhat.blueClock), rect)
+        guard !isGlider4Era else { return }
         let (hour, minute) = currentTime()
         drawClockHands(Int(rect.left) + 13, Int(rect.top) + 13, big: ((minute + 2) / 5) % 12, little: hour % 12, scaleBig: 1, scaleLittle: 4.0 / 6.0, colorIndex: 255)
     }
 
     func drawYellowClock(_ rect: QDRect) {
         drawMasked(GC.bonusPictID, srcRect(ObjectWhat.yellowClock), rect)
+        guard !isGlider4Era else { return }
         let (hour, minute) = currentTime()
         drawClockHands(Int(rect.left) + 13, Int(rect.top) + 15, big: ((minute + 2) / 5) % 12, little: hour % 12, scaleBig: 1, scaleLittle: 4.0 / 6.0, colorIndex: 255)
     }
 
     func drawCuckoo(_ rect: QDRect) {
         drawMasked(GC.bonusPictID, srcRect(ObjectWhat.cuckoo), rect)
+        guard !isGlider4Era else { return }
         let (hour, minute) = currentTime()
         drawClockHands(Int(rect.left) + 19, Int(rect.top) + 31, big: ((minute + 2) / 5) % 12, little: hour % 12, scaleBig: 10.0 / 6.0, scaleLittle: 1, colorIndex: 0)
     }

@@ -307,8 +307,8 @@ enum Glider4Importer {
                                               wide: UInt8(clamping: max(0, bounds.width - 64)))
             }
             return [duct]
-        case 11:  // candle: burn zone only (Glider 4 candles never lift)
-            return blower(ObjectWhat.stubby, distance: 24)
+        case 11:  // candle: lift column from y=amount to the flame, burns low
+            return blower(ObjectWhat.candle, distance: Int(g4.bounds.top) - g4.amount)
         case 12:  // left fan: wind from x=amount to the fan
             return blower(ObjectWhat.leftFan, distance: Int(g4.bounds.left) - g4.amount, vector: 8, on: g4.isOn)
         case 13:  // right fan: wind from the fan to x=amount
@@ -316,16 +316,9 @@ enum Glider4Importer {
 
         // Table objects
         case 16:
-            // Alarm clock: era art plus an invisible bonus worth `amount`.
-            var results: [ConvertedObject] = []
-            results.append(ConvertedObject(object: customPict(3101, at: topLeft)))
-            if g4.amount > 0 {
-                results.append(ConvertedObject(object: HouseObject(
-                    what: ObjectWhat.invisBonus,
-                    data: .bonus(topLeft: topLeft, length: 64, points: Int16(clamping: g4.amount),
-                                 state: 1, initial: 1))))
-            }
-            return results
+            // Alarm clock: the yellow-clock slot carries the Glider 4 art;
+            // the clock's own point value rides in the points field.
+            return bonus(ObjectWhat.yellowClock, points: Int16(clamping: max(0, g4.amount)))
         case 17: return bonus(ObjectWhat.paper)
         case 18:
             return one(HouseObject(

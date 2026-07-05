@@ -111,6 +111,20 @@ final class GamePlay {
 
     var newState = false  // set by setObjectState
 
+    /// Imported Glider 4 house: era art is in use, so skip the PRO clock
+    /// hand/digit overlays.
+    var isGlider4Era = false
+
+    /// Draw the air columns of blowers and fans (the classic Show Air option).
+    var showAirflow = false {
+        didSet {
+            if playing, oldValue != showAirflow {
+                drawLocale()
+                renderFrame()
+            }
+        }
+    }
+
     init(rt: HouseRuntime, sprites: SpriteStore) {
         self.rt = rt
         self.sprites = sprites

@@ -94,6 +94,9 @@ final class MusicPlayer {
         guard isEnabled, startEngineIfNeeded() else { return }
         node.stop()
         generation += 1
+        glider4Active = false
+        g4BassTimer?.invalidate()
+        g4BassTimer = nil
         self.mode = mode
         cursor = 0
         isPlaying = true
@@ -103,31 +106,83 @@ final class MusicPlayer {
         node.play()
     }
 
-    /// Loop a standalone music file (the Glider 4 theme for imported houses).
-    func playLoop(url: URL) {
-        guard isEnabled,
-              let file = try? AVAudioFile(forReading: url),
+    // MARK: - Glider 4 music
+    //
+    // Glider 4 plays the full theme once each time you enter a room, then
+    // keeps time with the "duh-dum" bass line, whose pace picks up the
+    // longer you linger (playBassTime in G-PlayActive.p).
+
+    private var g4Theme: AVAudioPCMBuffer?
+    private var g4Bass: AVAudioPCMBuffer?
+    private var g4BassTimer: Timer?
+    private var g4RoomEntered = Date()
+    private(set) var glider4Active = false
+
+    private func loadBuffer(_ url: URL) -> AVAudioPCMBuffer? {
+        guard let file = try? AVAudioFile(forReading: url),
               let buffer = AVAudioPCMBuffer(
                 pcmFormat: file.processingFormat,
                 frameCapacity: AVAudioFrameCount(file.length)),
               (try? file.read(into: buffer)) != nil else {
-            return
+            return nil
         }
-        // The loop must match the engine format the sequencer buffers use.
+        return buffer
+    }
+
+    /// Start Glider 4 style music (imported houses).
+    func playGlider4(theme themeURL: URL, bass bassURL: URL?) {
+        guard isEnabled, let theme = loadBuffer(themeURL) else { return }
+        g4Theme = theme
+        if let bassURL {
+            g4Bass = loadBuffer(bassURL)
+        }
         if buffers.isEmpty {
-            buffers.append(buffer)  // establishes the engine format
+            buffers.append(theme)  // establishes the engine format
         }
         guard startEngineIfNeeded() else { return }
-        node.stop()
-        generation += 1
+        glider4Active = true
         isPlaying = true
-        node.scheduleBuffer(buffer, at: nil, options: [.loops])
+        glider4RoomChanged()
+    }
+
+    /// DoTheMusic(kMusicSound): replay the theme on room entry and reset
+    /// the bass clock.
+    func glider4RoomChanged() {
+        guard glider4Active, isEnabled, let theme = g4Theme else { return }
+        generation += 1
+        g4RoomEntered = Date()
+        node.stop()
+        node.scheduleBuffer(theme, at: nil, options: [])
         node.play()
+        scheduleBassPulse(after: Double(theme.frameLength) / theme.format.sampleRate)
+    }
+
+    private func scheduleBassPulse(after delay: TimeInterval) {
+        g4BassTimer?.invalidate()
+        g4BassTimer = Timer.scheduledTimer(withTimeInterval: max(0.1, delay), repeats: false) { [weak self] _ in
+            self?.pulseBass()
+        }
+    }
+
+    private func pulseBass() {
+        guard glider4Active, isEnabled, isPlaying, let bass = g4Bass else { return }
+        node.scheduleBuffer(bass, at: nil, options: [])
+        if !node.isPlaying {
+            node.play()
+        }
+        // playBassTime = (256 - loopsThruRoom) / 8 + 14 frames at 30 fps,
+        // floored at 14 frames: the pulse accelerates from ~1.5 s to ~0.5 s.
+        let loops = Date().timeIntervalSince(g4RoomEntered) * GC.framesPerSecond
+        let frames = max(14.0, (256.0 - loops) / 8.0 + 14.0)
+        scheduleBassPulse(after: frames / GC.framesPerSecond)
     }
 
     func stop() {
         generation += 1
         isPlaying = false
+        glider4Active = false
+        g4BassTimer?.invalidate()
+        g4BassTimer = nil
         node.stop()
     }
 
