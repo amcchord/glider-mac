@@ -17,6 +17,8 @@ targets:
       - path: GameAssets
         type: folder
         buildPhase: resources
+      - path: Resources/Glider.icns
+        buildPhase: resources
     settings:
       base:
         PRODUCT_NAME: Glider
