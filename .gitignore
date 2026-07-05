@@ -5,4 +5,5 @@ GliderApp/Glider.xcodeproj/
 DerivedData/
 .DS_Store
 /Glider.app/
+/dist/
 Tools/__pycache__/
