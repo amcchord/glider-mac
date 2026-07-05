@@ -13,6 +13,9 @@ final class HouseRuntime {
     var objectRectOverrides: [Int16: QDRect] = [:]
     /// Replacement outlet animation frames (Glider 4 outlets are 32x25).
     var outletFrames: [QDRect]? = nil
+    /// Imported Glider 4 house: windows are not daylight sources, so rooms
+    /// marked lights-out stay dark until their light switch is hit.
+    var isGlider4Era = false
     /// IDs of PICT resources available (used by custom backgrounds).
     var pictExists: (Int) -> Bool
 
@@ -275,7 +278,9 @@ final class HouseRuntime {
                 switch obj.what {
                 case ObjectWhat.doorInLf, ObjectWhat.doorInRt, ObjectWhat.windowInLf,
                      ObjectWhat.windowInRt, ObjectWhat.wallWindow:
-                    count += 1
+                    if !isGlider4Era {
+                        count += 1
+                    }
                 case ObjectWhat.ceilingLight, ObjectWhat.lightBulb, ObjectWhat.tableLamp,
                      ObjectWhat.hipLamp, ObjectWhat.decoLamp, ObjectWhat.flourescent,
                      ObjectWhat.trackLight, ObjectWhat.invisLight:

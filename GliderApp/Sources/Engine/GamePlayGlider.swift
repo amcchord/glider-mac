@@ -176,8 +176,10 @@ extension GamePlay {
         playSound(Snd.transOut, 906)
         let whoLinked = who.who
         // Imported Glider 4 houses mark "leave the house" transports with a
-        // sentinel object link; reaching one wins the house.
+        // sentinel object link; reaching one wins the house (the final room
+        // still pays its room score and time bonus first).
         if masterObjects[whoLinked].objectLink == Int(Glider4Importer.exitHouseWho) {
+            glider4RoomExit(side: 0)
             glider.dontDraw = true
             flagGameOver(.wonHouse)
             return

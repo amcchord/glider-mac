@@ -75,6 +75,20 @@ struct QDRect: Equatable, Hashable, Codable {
         return r
     }
 
+    /// QuickDraw InsetRect.
+    mutating func inset(dh: Int, dv: Int) {
+        top = Int16(Int(top) + dv)
+        bottom = Int16(Int(bottom) - dv)
+        left = Int16(Int(left) + dh)
+        right = Int16(Int(right) - dh)
+    }
+
+    func insetBy(dh: Int, dv: Int) -> QDRect {
+        var r = self
+        r.inset(dh: dh, dv: dv)
+        return r
+    }
+
     func intersects(_ other: QDRect) -> Bool {
         left < other.right && other.left < right && top < other.bottom && other.top < bottom
     }

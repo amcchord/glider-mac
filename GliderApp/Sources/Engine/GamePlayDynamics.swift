@@ -292,10 +292,32 @@ extension GamePlay {
             d.dest.offset(dh: Int(rect.left) + 17, dv: Int(rect.top) + 10)
             d.whole = d.dest
         case ObjectWhat.coffee:
-            d.dest = zeroCorner(SrcRects.coffeeLight1)
-            d.dest.offset(dh: Int(rect.left) + 32, dv: Int(rect.top) + 57)
-            d.whole = d.dest
-            d.timer = isOn ? 200 : 0
+            if isGlider4Era {
+                // Glider 4 tea kettle (ReadyTea): the steam pushes the
+                // glider inside a 128x128 zone up and left of the spout.
+                var zone = QDRect(
+                    top: rect.top - 128, left: rect.left - 128,
+                    bottom: rect.top, right: rect.left)
+                if zone.top < 11 {  // kCeilingVert shifted into PRO space
+                    zone.top = 11
+                }
+                if zone.left < 0 {
+                    zone.left = 0
+                }
+                d.dest = zone
+                d.whole = d.dest
+                d.count = (delayValue() * 6) / Self.kTicksPerFrame
+                d.timer = d.count + randomInt(60)
+                d.position = 0
+            } else {
+                d.dest = zeroCorner(SrcRects.coffeeLight1)
+                d.dest.offset(dh: Int(rect.left) + 32, dv: Int(rect.top) + 57)
+                d.whole = d.dest
+                d.timer = 0
+                if isOn {
+                    d.timer = 200
+                }
+            }
         case ObjectWhat.outlet:
             d.dest = zeroCorner((rt.outletFrames ?? SrcRects.outletSrc)[0])
             d.dest.offset(dh: Int(rect.left), dv: Int(rect.top))
@@ -303,6 +325,11 @@ extension GamePlay {
             d.hVel = numLights
             d.count = (delayValue() * 6) / Self.kTicksPerFrame
             d.timer = d.count
+            if isGlider4Era {
+                // Glider 4 outlets zap the moment the room is entered
+                // (FrameOutlet sets position to the current TickCount).
+                d.timer = 1
+            }
         case ObjectWhat.vcr:
             d.dest = zeroCorner(SrcRects.vcrTime1)
             d.dest.offset(dh: Int(rect.left) + 64, dv: Int(rect.top) + 6)
@@ -657,7 +684,33 @@ extension GamePlay {
         }
     }
 
+    /// Glider 4 tea kettle: periodic ten-frame bursts of steam (with a
+    /// hiss) that shove the glider up and to the left within the zone
+    /// up-left of the spout (steamIt in G-PlayActive).
+    private func handleGlider4Kettle(_ who: Int) {
+        if dinahs[who].position > 0 {
+            dinahs[who].position -= 1
+            if sectGlider(theGlider, dinahs[who].dest, false) {
+                theGlider.vDesiredVel = -6
+                theGlider.hDesiredVel -= 12
+            }
+            if dinahs[who].position <= 0 {
+                dinahs[who].timer = max(1, dinahs[who].count)
+            }
+        } else {
+            dinahs[who].timer -= 1
+            if dinahs[who].timer <= 0 {
+                dinahs[who].position = 10
+                playSound(Snd.hiss, 306)
+            }
+        }
+    }
+
     private func handleCoffee(_ who: Int) {
+        if isGlider4Era {
+            handleGlider4Kettle(who)
+            return
+        }
         guard dinahs[who].timer > 0 else { return }
         dinahs[who].timer -= 1
         if dinahs[who].active {
@@ -698,10 +751,21 @@ extension GamePlay {
                 }
             }
             if dinahs[who].position != 0 || dinahs[who].hVel > 0 {
-                workMap.copyBits(from: sprites.image(GC.appliancePictID)!, srcRect: (rt.outletFrames ?? SrcRects.outletSrc)[dinahs[who].frame], destRect: dinahs[who].dest)
+                // Glider 4 drew its spark frames with CopyMask (the frames
+                // are non-rectangular); PRO copies its frames opaquely.
+                var sheet = sprites.image(GC.appliancePictID)
+                if rt.outletFrames != nil {
+                    sheet = sprites.maskedSheet(GC.appliancePictID)
+                }
+                if let sheet {
+                    workMap.copyBits(from: sheet, srcRect: (rt.outletFrames ?? SrcRects.outletSrc)[dinahs[who].frame], destRect: dinahs[who].dest)
+                }
             } else {
                 workMap.paintRect(dinahs[who].dest)
             }
+            // Restore the background beneath the sparks next frame so the
+            // last spark frame doesn't linger once the zap ends.
+            addBackRect(dinahs[who].dest)
         } else {
             if dinahs[who].active {
                 dinahs[who].timer -= 1

@@ -292,9 +292,9 @@ def compose_glider4_pro_art() -> None:
         ((112, 199, 144, 228), (32, 297, 64, 324)),  # grease fallen
     ])
 
-    # Appliance sheet: shredder, toaster, and the outlet frames at native
-    # 32x25 size in an added column (the engine overrides the outlet rects
-    # for imported houses). Canvas widens from 80 to 112.
+    # Appliance sheet: shredder, toaster, the outlet frames at native
+    # 32x25 size, and the tea kettle (41x30, takes over the coffee slot via
+    # a rect override) in an added column. Canvas widens from 80 to 128.
     compose(4005, [
         ((48, 46, 112, 70), (0, 0, 73, 22)),        # shredder
         ((0, 147, 38, 174), (0, 22, 48, 49)),       # toaster
@@ -302,7 +302,8 @@ def compose_glider4_pro_art() -> None:
         ((160, 290, 192, 315), (80, 47, 112, 72)),  # outlet spark 1
         ((160, 316, 192, 341), (80, 72, 112, 97)),  # outlet spark 2
         ((160, 290, 192, 315), (80, 97, 112, 122)),  # outlet spark 3
-    ], canvas_width=112)
+        ((0, 175, 41, 205), (80, 122, 121, 152)),   # tea kettle
+    ], canvas_width=128)
 
     # Toast frames.
     compose(4009, [((304, 84 + i * 32, 336, 115 + i * 32), (0, i * 29, 32, (i + 1) * 29)) for i in range(6)])
@@ -336,6 +337,17 @@ def compose_glider4_pro_art() -> None:
         alpha = mask.point(lambda v: 255 if v < 128 else 0)
         art.putalpha(alpha)
         return art
+
+    # Switch sheet: the Glider 4 light switch, thermostat and power switch
+    # in an added column. The PRO switch sheet has no separate mask
+    # resource, so the Glider 4 masks are baked into the alpha channel
+    # (the engine's plain-image drawing composites alpha).
+    switch_base = Image.open(os.path.join(main_images, "4003.png")).convert("RGBA")
+    switch_base = widen(switch_base, 52, (0, 0, 0, 0))
+    switch_base.paste(masked_rgba((142, 0, 160, 26)), (32, 0))     # light switch
+    switch_base.paste(masked_rgba((144, 27, 162, 54)), (32, 26))   # thermostat
+    switch_base.paste(masked_rgba((144, 82, 162, 108)), (32, 53))  # power switch
+    switch_base.save(os.path.join(prodir, "4003.png"))
 
     # The painting is drawn fully opaque in Glider 4 (plain CopyBits);
     # export it as RGBA with a solid alpha channel so the engine keeps it.

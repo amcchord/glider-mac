@@ -191,15 +191,227 @@ final class Glider4ImportTests: XCTestCase {
         }
         let play = session.play
         play.newGame()
-        // Room 13: "Power station..." (outlets); room 1: painting on the wall.
-        for (room, name) in [(13, "outlet"), (1, "painting")] {
-            play.forceThisRoom(room)
-            play.determineRoomOpenings()
-            play.drawLocale()
-            for _ in 0..<40 {
-                play.stepFrame()
+        // Room 8 (index 7): outlet on a lit wall - Glider 4 outlets zap
+        // immediately on room entry, spark for a second, then go idle
+        // without leaving a mark behind (the spark frames are masked).
+        play.forceThisRoom(7)
+        play.determineRoomOpenings()
+        play.drawLocale()
+        for _ in 0..<10 {
+            play.stepFrame()
+        }
+        dumpFrame(play, "/tmp/glider4-outlet-sparking.png")
+        let sparking = play.dinahs.first { $0.type == ObjectWhat.outlet }
+        XCTAssertEqual(sparking?.position, 1, "Outlet should zap on room entry")
+        for _ in 0..<40 {
+            play.stepFrame()
+        }
+        dumpFrame(play, "/tmp/glider4-outlet-idle.png")
+        let idle = play.dinahs.first { $0.type == ObjectWhat.outlet }
+        XCTAssertEqual(idle?.position, 0, "Outlet zap should have ended")
+
+        // The wall around the idle outlet must be untouched - the spark
+        // glow must not linger once the zap ends (the outlet plate itself
+        // legitimately has a yellow-checkered face).
+        if let dinah = idle, let frame = play.currentFrameImage() {
+            let check = dinah.dest.insetBy(dh: -8, dv: -8)
+            var leftoverGlow = 0
+            if let crop = frame.cropping(to: CGRect(
+                x: Int(check.left), y: Int(check.top) + GC.scoreboardTall,
+                width: check.width, height: check.height)) {
+                let map = PixelMap(width: crop.width, height: crop.height)
+                map.copyBits(from: crop, srcRect: QDRect(x: 0, y: 0, width: crop.width, height: crop.height),
+                             destRect: QDRect(x: 0, y: 0, width: crop.width, height: crop.height))
+                if let data = map.context.data {
+                    // ARGB byte order (premultipliedFirst, big-endian).
+                    let buf = data.assumingMemoryBound(to: UInt8.self)
+                    for y in 0..<crop.height {
+                        for x in 0..<crop.width {
+                            let roomX = Int(check.left) + x
+                            let roomY = Int(check.top) + y
+                            let insidePlate = roomX >= Int(dinah.dest.left) && roomX < Int(dinah.dest.right)
+                                && roomY >= Int(dinah.dest.top) && roomY < Int(dinah.dest.bottom)
+                            if insidePlate {
+                                continue
+                            }
+                            let i = y * crop.width + x
+                            let r = buf[i * 4 + 1]
+                            let g = buf[i * 4 + 2]
+                            if r > 240, g > 240 {
+                                leftoverGlow += 1
+                            }
+                        }
+                    }
+                }
             }
-            dumpFrame(play, "/tmp/glider4-\(name).png")
+            XCTAssertEqual(leftoverGlow, 0, "Spark glow left behind around the outlet")
+        }
+
+        // Room 1 (index 1... room 2 in Glider 4 terms) painting sanity dump.
+        play.forceThisRoom(1)
+        play.determineRoomOpenings()
+        play.drawLocale()
+        for _ in 0..<10 {
+            play.stepFrame()
+        }
+        dumpFrame(play, "/tmp/glider4-painting.png")
+    }
+
+    func testTimeBonusAwardedOnRoomExit() throws {
+        let g4Houses = AssetStore.bundledGlider4Houses
+        guard let theHouse = g4Houses.first(where: { $0.name == "The House" }) else {
+            throw XCTSkip("The House missing")
+        }
+        let data = try Data(contentsOf: theHouse.url)
+        let bundle = try Glider4Bundle.makeBundle(from: data, name: theHouse.name)
+        guard let session = GameSession(bundle: bundle) else {
+            XCTFail("Could not open bundle")
+            return
+        }
+        let play = session.play
+        play.newGame()
+        XCTAssertTrue(play.isGlider4Era)
+
+        play.input.rightHeld = true
+        var scoreAtExit = -1
+        for _ in 0..<900 {
+            play.stepFrame()
+            if play.thisRoomNumber != 0 {
+                scoreAtExit = play.theScore
+                break
+            }
+        }
+        XCTAssertNotEqual(scoreAtExit, -1, "Glider never left the first room")
+        // Room 1 pays 500 (CalcRoomScore) plus a time bonus of
+        // (256 - loops) x 1; crossing takes well under 256 frames.
+        XCTAssertGreaterThan(scoreAtExit, 500, "Time bonus was not awarded")
+        XCTAssertGreaterThan(play.g4BonusPauseFrames, 0, "Time bonus box is not showing")
+        dumpFrame(play, "/tmp/glider4-timebonus.png")
+
+        // Re-entering and leaving the first room again must not pay twice.
+        play.forceThisRoom(0)
+        let after = play.theScore
+        play.glider4RoomExit(side: 0)
+        XCTAssertEqual(play.theScore, after, "Room paid its visit score twice")
+    }
+
+    func testDarkRoomsAndAirOutRooms() throws {
+        let g4Houses = AssetStore.bundledGlider4Houses
+        guard let theHouse = g4Houses.first(where: { $0.name == "The House" }) else {
+            throw XCTSkip("The House missing")
+        }
+        let data = try Data(contentsOf: theHouse.url)
+        let bundle = try Glider4Bundle.makeBundle(from: data, name: theHouse.name)
+        guard let session = GameSession(bundle: bundle) else {
+            XCTFail("Could not open bundle")
+            return
+        }
+        let play = session.play
+        play.newGame()
+
+        // Room 11 (index 10) starts with the lights out; its light switch
+        // (forceOn) brings them back.
+        play.forceThisRoom(10)
+        play.determineRoomOpenings()
+        play.drawLocale()
+        play.renderFrame()
+        XCTAssertEqual(play.numLights, 0, "Lights-out room is not dark")
+        dumpFrame(play, "/tmp/glider4-darkroom.png")
+
+        // Room 29 (index 28) starts with the air off; the thermostat is
+        // there to turn it back on.
+        play.forceThisRoom(28)
+        play.determineRoomOpenings()
+        play.drawLocale()
+        let liftsBefore = play.hotSpots.filter { $0.action == GC.liftIt && $0.isOn }
+        XCTAssertTrue(liftsBefore.isEmpty, "Air-out room's vents are blowing")
+        XCTAssertGreaterThan(play.numLights, 0, "Air-out room should still be lit")
+    }
+
+    func testWindowStormAndKettle() throws {
+        let g4Houses = AssetStore.bundledGlider4Houses
+        guard let theHouse = g4Houses.first(where: { $0.name == "The House" }) else {
+            throw XCTSkip("The House missing")
+        }
+        let data = try Data(contentsOf: theHouse.url)
+        let bundle = try Glider4Bundle.makeBundle(from: data, name: theHouse.name)
+        guard let session = GameSession(bundle: bundle) else {
+            XCTFail("Could not open bundle")
+            return
+        }
+        let play = session.play
+        play.newGame()
+
+        // Room 5 (index 4) has a wall window: a storm must be registered
+        // and its bolts confined to the panes.
+        play.forceThisRoom(4)
+        play.determineRoomOpenings()
+        play.drawLocale()
+        XCTAssertFalse(play.g4Storms.isEmpty, "Window room has no storm")
+        play.g4Storms[0].phase = 1
+        play.stepFrame()
+        dumpFrame(play, "/tmp/glider4-window-storm.png")
+
+        // Room 36 (index 35) has the tea kettle: its dinah carries the
+        // 128x128 steam zone up-left of the spout.
+        play.forceThisRoom(35)
+        play.determineRoomOpenings()
+        play.drawLocale()
+        play.renderFrame()
+        let kettles = play.dinahs.filter { $0.type == ObjectWhat.coffee }
+        XCTAssertEqual(kettles.count, 1, "Kettle room has no kettle dinah")
+        if let kettle = kettles.first {
+            XCTAssertEqual(kettle.dest.width, 128, "Steam zone is not 128 wide")
+            // Force a steam burst with the glider inside the zone.
+            play.theGlider.dest = QDRect(
+                x: Int(kettle.dest.left) + 30, y: Int(kettle.dest.top) + 50,
+                width: GC.gliderWide, height: GC.gliderHigh)
+            if let idx = play.dinahs.firstIndex(where: { $0.type == ObjectWhat.coffee }) {
+                play.dinahs[idx].timer = 1
+            }
+            play.stepFrame()
+            play.stepFrame()
+            XCTAssertLessThan(play.theGlider.vDesiredVel, 0, "Steam did not lift the glider")
+        }
+        dumpFrame(play, "/tmp/glider4-kettle.png")
+    }
+
+    func testPowerSwitchWiredToFan() throws {
+        guard let url = glider4HouseURL("The House") else {
+            throw XCTSkip("Reference Glider 4 houses not available")
+        }
+        let data = try Data(contentsOf: url)
+        let house = try Glider4Importer.importHouse(data, name: "The House")
+        // Room 21 (index 20) has a power switch wired to object 5 (a fan);
+        // room 22 (index 21) one wired to object 4.
+        var found = false
+        for room in [house.rooms[20], house.rooms[21]] {
+            for objOpt in room.objects {
+                guard let obj = objOpt, obj.what == ObjectWhat.powerSwitch else { continue }
+                if case let .switchObj(_, _, where_, who, _) = obj.data {
+                    XCTAssertNotEqual(where_, -1, "Power switch left unwired")
+                    let (_, suite) = HouseRuntime(house: house).extractFloorSuite(Int(where_))
+                    XCTAssertEqual(Int16(suite), room.suite)
+                    let target = room.objects[Int(who)]
+                    XCTAssertNotNil(target, "Power switch wired to an empty slot")
+                    found = true
+                }
+            }
+        }
+        XCTAssertTrue(found, "No wired power switches found")
+    }
+
+    func testImportAllBundledGlider4Houses() throws {
+        let g4Houses = AssetStore.bundledGlider4Houses
+        XCTAssertFalse(g4Houses.isEmpty)
+        for houseRef in g4Houses {
+            let data = try Data(contentsOf: houseRef.url)
+            XCTAssertTrue(Glider4Importer.looksLikeGlider4House(data), houseRef.name)
+            let house = try Glider4Importer.importHouse(data, name: houseRef.name)
+            // Round-trip through the PRO format.
+            let written = HouseFile.write(house)
+            let reread = try HouseFile.read(written)
+            XCTAssertEqual(reread.rooms.count, house.rooms.count, houseRef.name)
         }
     }
 

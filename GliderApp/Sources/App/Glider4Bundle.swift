@@ -4,12 +4,18 @@ import Foundation
 /// file, carrying the Glider 4-era artwork and sounds along as per-house
 /// overrides so the game looks and sounds like 1991.
 /// Object geometry adjustments for imported Glider 4 houses: era art keeps
-/// its native size (clock 32x28, candle 32x21, outlet 32x25 in an added
-/// sheet column).
+/// its native size (clock 32x28, candle 32x21, outlet 32x25 and tea kettle
+/// 41x30 in added appliance-sheet columns, switches 18x26 in an added
+/// switch-sheet column).
 func applyGlider4Overrides(_ rt: HouseRuntime) {
+    rt.isGlider4Era = true
     rt.objectRectOverrides[ObjectWhat.yellowClock] = QDRect(x: 0, y: 42, width: 32, height: 28)
     rt.objectRectOverrides[ObjectWhat.candle] = QDRect(x: 0, y: 179, width: 32, height: 21)
     rt.objectRectOverrides[ObjectWhat.outlet] = QDRect(x: 80, y: 22, width: 32, height: 25)
+    rt.objectRectOverrides[ObjectWhat.coffee] = QDRect(x: 80, y: 122, width: 41, height: 30)
+    rt.objectRectOverrides[ObjectWhat.lightSwitch] = QDRect(x: 32, y: 0, width: 18, height: 26)
+    rt.objectRectOverrides[ObjectWhat.thermostat] = QDRect(x: 32, y: 26, width: 18, height: 27)
+    rt.objectRectOverrides[ObjectWhat.powerSwitch] = QDRect(x: 32, y: 53, width: 18, height: 26)
     rt.outletFrames = (0..<4).map { QDRect(x: 80, y: 22 + $0 * 25, width: 32, height: 25) }
 }
 
@@ -26,11 +32,14 @@ enum Glider4Bundle {
         1007: [Snd.drip, Snd.drop],             // Drip
         1008: [Snd.caughtFire],                 // Yeow!
         1009: [Snd.energize],                   // Energize
+        1010: [Snd.paper1],                     // Extra glider (paper)
         1011: [Snd.fireBand],                   // Fire Band
+        1012: [Snd.typing],                     // Got rubber bands
         1013: [Snd.bird],                       // Whistle
         1014: [Snd.greaseSpill],                // Grease Spill
         1015: [Snd.chord, Snd.chord2],          // Guitar Strum
         1016: [Snd.dontExit],                   // Hey!
+        1017: [Snd.mystic],                     // Thunder (window storms)
         1018: [Snd.switchSnd],                  // Click
         1019: [Snd.pop],                        // Pop!
         1020: [Snd.shred],                      // Shred

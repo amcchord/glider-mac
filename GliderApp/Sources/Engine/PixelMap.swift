@@ -197,6 +197,15 @@ final class PixelMap {
         colorRect(r, 0)
     }
 
+    /// Run drawing clipped to a set of rects (QuickDraw SetClip with a
+    /// multi-rect region).
+    func withClip(_ rects: [QDRect], _ body: () -> Void) {
+        context.saveGState()
+        context.clip(to: rects.map { cgRect($0) })
+        body()
+        context.restoreGState()
+    }
+
     /// Tile a small pattern image over a rect (QuickDraw PenPixPat fills),
     /// aligned to the map origin like classic pattern fills.
     func drawTiled(_ pattern: CGImage, in r: QDRect) {

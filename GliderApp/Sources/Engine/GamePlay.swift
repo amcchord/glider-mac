@@ -115,6 +115,27 @@ final class GamePlay {
     /// hand/digit overlays.
     var isGlider4Era = false
 
+    // Glider 4 scoring (G-PlaySetUp SetRoomState / CheckForTimeBonus):
+    // frames spent in the current room, which side of it was the entrance,
+    // and the frozen "Time Bonus = N" box shown when a room is first
+    // completed. Sides: 0 = whoCares, 1 top, 2 bottom, 3 left, 4 right.
+    var g4LoopsThruRoom = 0
+    var g4EntranceSide = 0
+    var g4BonusPauseFrames = 0
+    var g4BonusText = ""
+
+    // Glider 4 lightning storm state, one entry per wall window in the
+    // current room (G-PlayActive MonitorStorm).
+    struct G4Storm {
+        var paneBounds = QDRect.zero
+        var panes: [QDRect] = []
+        var bolts: [[(Int, Int)]] = []
+        var whichBolt = 0
+        var phase = 0
+        var nextTime = 0
+    }
+    var g4Storms: [G4Storm] = []
+
     /// Draw the air columns of blowers and fans (the classic Show Air option).
     var showAirflow = false {
         didSet {
@@ -150,6 +171,9 @@ final class GamePlay {
 
         gameFrame = 0
         bands.removeAll()
+        g4LoopsThruRoom = 0
+        g4EntranceSide = 0
+        g4BonusPauseFrames = 0
 
         initGlider()
         drawLocale()
@@ -219,8 +243,17 @@ final class GamePlay {
     @discardableResult
     func stepFrame() -> Bool {
         guard playing else { return false }
+        // The Glider 4 time-bonus box freezes the game for half a second.
+        if g4BonusPauseFrames > 0 {
+            g4BonusPauseFrames -= 1
+            return true
+        }
         gameFrame += 1
         evenFrame.toggle()
+        if isGlider4Era {
+            g4LoopsThruRoom += 1
+            handleGlider4Storms()
+        }
 
         handleTelephone()
         handleDynamics()
@@ -339,9 +372,54 @@ final class GamePlay {
         }
     }
 
+    /// Glider 4 SetRoomState / CheckForTimeBonus: leaving a room through a
+    /// side other than the one entered marks it visited and pays the room
+    /// score plus a time bonus for crossing it in under 256 frames. The
+    /// "Time Bonus = N" box then freezes the game for half a second.
+    func glider4RoomExit(side exitSide: Int) {
+        guard isGlider4Era else { return }
+        let didntExitEntrance = exitSide == 0 || g4EntranceSide != exitSide
+        let loops = g4LoopsThruRoom
+        g4LoopsThruRoom = 0
+        guard didntExitEntrance, thisRoom.visited == 0 else { return }
+        rt.house.rooms[thisRoomNumber].visited = 1
+
+        // CalcRoomScore: 500 points per room, +500 every ten rooms in.
+        let roomNumber = Int(thisRoom.suite) + 1
+        theScore += 500 * (roomNumber / 10 + 1)
+
+        var timeBonus = 0
+        if loops < 256 {
+            timeBonus = (256 - loops) * (roomNumber / 5 + 1)
+        }
+        theScore += timeBonus
+        g4BonusText = "Time Bonus = \(timeBonus)"
+        g4BonusPauseFrames = 16
+    }
+
     /// MoveRoomToRoom.
     func moveRoomToRoom(_ glider: Glider, where direction: Int) {
-        handleRoomVisitation()
+        if isGlider4Era {
+            switch direction {
+            case GC.toRight:
+                glider4RoomExit(side: 4)
+                g4EntranceSide = 3
+            case GC.toLeft:
+                glider4RoomExit(side: 3)
+                g4EntranceSide = 4
+            case GC.above:
+                glider4RoomExit(side: 1)
+                g4EntranceSide = 2
+            case GC.below:
+                glider4RoomExit(side: 2)
+                g4EntranceSide = 1
+            default:
+                glider4RoomExit(side: 0)
+                g4EntranceSide = 0
+            }
+        } else {
+            handleRoomVisitation()
+        }
         switch direction {
         case GC.toRight, GC.toLeft:
             onRoomTransition(false)  // kProdGameScoreMode
@@ -387,7 +465,16 @@ final class GamePlay {
     }
 
     func transportRoomToRoom(_ glider: Glider) {
-        handleRoomVisitation()
+        if isGlider4Era {
+            // Glider 4 JumpAcross: any duct / stair / exit-rect trip to a
+            // different room counts as completing the room.
+            if transRoom != thisRoomNumber {
+                glider4RoomExit(side: 0)
+                g4EntranceSide = 0
+            }
+        } else {
+            handleRoomVisitation()
+        }
         onRoomTransition(true)  // kKickGameScoreMode
         let sameRoom = transRoom == thisRoomNumber
         if !sameRoom {

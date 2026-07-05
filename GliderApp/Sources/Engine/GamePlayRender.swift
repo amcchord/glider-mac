@@ -35,6 +35,7 @@ extension GamePlay {
         zeroDinahs()
         killAllBands()
         zeroTriggers()
+        g4Storms.removeAll()
 
         for i in 0..<9 {
             localNumbers[i] = rt.neighborRoomNumber(of: thisRoomNumber, which: i)
@@ -49,7 +50,9 @@ extension GamePlay {
         numLights = rt.numberOfLights(localNumbers[GC.centralRoom])
         drawRoomBackground(localNumbers[GC.centralRoom])
         drawARoomsObjects(redraw: false)
-        if showAirflow {
+        // Glider 4 dark rooms hide the air columns too.
+        let hideAir = isGlider4Era && numLights == 0
+        if showAirflow && !hideAir {
             drawAirColumns()
         }
         restoreWorkMap()
@@ -135,6 +138,9 @@ extension GamePlay {
         let roomNum = localNumbers[GC.centralRoom]
         guard roomNum != GC.roomIsEmpty else { return }
         let isLit = numLights > 0
+        // Glider 4 dark rooms show only the light switches; clocks, prizes
+        // and other switches stay pitch black (though still interactive).
+        let g4Dark = isGlider4Era && !isLit
 
         for i in 0..<GC.maxRoomObs {
             var dynamicNum = -1
@@ -243,20 +249,22 @@ extension GamePlay {
                         drawPictSansWhiteObject(what, itsRect)
                     }
                 case ObjectWhat.redClock:
-                    if backUpOrRestore(itsRect, roomNum, i, redraw) != -1 {
+                    if backUpOrRestore(itsRect, roomNum, i, redraw) != -1, !g4Dark {
                         drawRedClock(itsRect)
                     }
                 case ObjectWhat.blueClock:
-                    if backUpOrRestore(itsRect, roomNum, i, redraw) != -1 {
+                    if backUpOrRestore(itsRect, roomNum, i, redraw) != -1, !g4Dark {
                         drawBlueClock(itsRect)
                     }
                 case ObjectWhat.yellowClock:
-                    if backUpOrRestore(itsRect, roomNum, i, redraw) != -1 {
+                    if backUpOrRestore(itsRect, roomNum, i, redraw) != -1, !g4Dark {
                         drawYellowClock(itsRect)
                     }
                 case ObjectWhat.cuckoo:
                     if backUpOrRestore(itsRect, roomNum, i, redraw) != -1 {
-                        drawCuckoo(itsRect)
+                        if !g4Dark {
+                            drawCuckoo(itsRect)
+                        }
                         if redraw {
                             reBackUpPendulum(where_: roomNum, who: i)
                         } else {
@@ -264,7 +272,7 @@ extension GamePlay {
                         }
                     }
                 case ObjectWhat.paper, ObjectWhat.battery, ObjectWhat.bands, ObjectWhat.helium:
-                    if backUpOrRestore(itsRect, roomNum, i, redraw) != -1 {
+                    if backUpOrRestore(itsRect, roomNum, i, redraw) != -1, !g4Dark {
                         drawSimplePrizes(what, itsRect)
                     }
                 case ObjectWhat.greaseRt:
@@ -275,10 +283,10 @@ extension GamePlay {
                             } else {
                                 dynamicNum = addGrease(where_: roomNum, who: i, h: Int(itsRect.left), v: Int(itsRect.top), distance: Int(length), isRight: true)
                             }
-                            if dynamicNum != -1 {
+                            if dynamicNum != -1, !g4Dark {
                                 drawGreaseRt(itsRect, distance: Int(length), state: true)
                             }
-                        } else {
+                        } else if !g4Dark {
                             drawGreaseRt(itsRect, distance: Int(length), state: false)
                         }
                     }
@@ -346,10 +354,10 @@ extension GamePlay {
                     }
                     switch what {
                     case ObjectWhat.lightSwitch: drawLightSwitch(itsRect, state: linkedState)
-                    case ObjectWhat.machineSwitch: drawMachineSwitch(itsRect, state: linkedState)
-                    case ObjectWhat.thermostat: drawThermostat(itsRect, state: linkedState)
-                    case ObjectWhat.powerSwitch: drawPowerSwitch(itsRect, state: linkedState)
-                    case ObjectWhat.knifeSwitch: drawKnifeSwitch(itsRect, state: linkedState)
+                    case ObjectWhat.machineSwitch where !g4Dark: drawMachineSwitch(itsRect, state: linkedState)
+                    case ObjectWhat.thermostat where !g4Dark: drawThermostat(itsRect, state: linkedState)
+                    case ObjectWhat.powerSwitch where !g4Dark: drawPowerSwitch(itsRect, state: linkedState)
+                    case ObjectWhat.knifeSwitch where !g4Dark: drawKnifeSwitch(itsRect, state: linkedState)
                     default: break
                     }
                 case ObjectWhat.invisSwitch, ObjectWhat.trigger, ObjectWhat.lgTrigger, ObjectWhat.soundTrigger:
@@ -501,7 +509,20 @@ extension GamePlay {
                         drawFlower(itsRect, which: Int(pict))
                     }
                 case ObjectWhat.wallWindow:
-                    drawWallWindow(itsRect)
+                    if isGlider4Era {
+                        var open = false
+                        if case let .clutter(_, pict) = obj.data, pict != 0 {
+                            open = true
+                        }
+                        if isLit {
+                            drawGlider4Window(itsRect, open: open)
+                        }
+                        if !redraw {
+                            addGlider4Storm(itsRect, open: open)
+                        }
+                    } else {
+                        drawWallWindow(itsRect)
+                    }
                 case ObjectWhat.calendar:
                     if isLit {
                         drawCalendar(itsRect)
@@ -1275,6 +1296,11 @@ extension GamePlay {
     }
 
     func drawLightSwitch(_ rect: QDRect, state: Bool) {
+        // Glider 4 era art has a single (stateless) switch graphic.
+        if let src = rt.objectRectOverrides[ObjectWhat.lightSwitch] {
+            drawOpaque(GC.switchPictID, src, rect)
+            return
+        }
         drawOpaque(GC.switchPictID, state ? SrcRects.lightSwitchSrc[0] : SrcRects.lightSwitchSrc[1], rect)
     }
 
@@ -1283,10 +1309,18 @@ extension GamePlay {
     }
 
     func drawThermostat(_ rect: QDRect, state: Bool) {
+        if let src = rt.objectRectOverrides[ObjectWhat.thermostat] {
+            drawOpaque(GC.switchPictID, src, rect)
+            return
+        }
         drawOpaque(GC.switchPictID, state ? SrcRects.thermostatSrc[0] : SrcRects.thermostatSrc[1], rect)
     }
 
     func drawPowerSwitch(_ rect: QDRect, state: Bool) {
+        if let src = rt.objectRectOverrides[ObjectWhat.powerSwitch] {
+            drawOpaque(GC.switchPictID, src, rect)
+            return
+        }
         drawOpaque(GC.switchPictID, state ? SrcRects.powerSrc[0] : SrcRects.powerSrc[1], rect)
     }
 
@@ -1392,6 +1426,8 @@ extension GamePlay {
         if isLit {
             drawMasked(GC.appliancePictID, srcRect(ObjectWhat.coffee), rect)
         }
+        // The Glider 4 tea kettle (rect override) has no indicator light.
+        guard rt.objectRectOverrides[ObjectWhat.coffee] == nil else { return }
         var light = zeroCorner(SrcRects.coffeeLight1)
         light.offset(dh: Int(rect.left) + 32, dv: Int(rect.top) + 57)
         drawOpaque(GC.appliancePictID, isOn ? SrcRects.coffeeLight2 : SrcRects.coffeeLight1, light)
@@ -1551,6 +1587,205 @@ extension GamePlay {
         backMap.colorRect(pane, 150)
 
         backMap.colorLine(Int(pane.left) - 5, Int(pane.top) - 7, Int(pane.right) + 5, Int(pane.top) - 7, tanC)
+    }
+
+    /// The Glider 4 wall window (DrawWindow in G-PlayUtils), drawn
+    /// procedurally: dithered drop shadow down-left, brown frame and sills,
+    /// and two black panes. When the window is open the bottom pane slides
+    /// up over the top one.
+    func drawGlider4Window(_ window: QDRect, open: Bool) {
+        let brown = 137
+        let ltBrown = 94
+        let dkGray = 252
+
+        let left = Int(window.left)
+        let top = Int(window.top)
+        let right = Int(window.right)
+        let bottom = Int(window.bottom)
+
+        func fillNFrame(_ r: QDRect, _ color: Int) {
+            backMap.colorRect(r, color)
+            backMap.colorFrameRect(r, 255)
+        }
+        // HiLiteARect: light along the inner top and right edges.
+        func hiLite(_ r: QDRect) {
+            backMap.colorLine(Int(r.left) + 1, Int(r.top) + 1, Int(r.right) - 2, Int(r.top) + 1, ltBrown)
+            backMap.colorLine(Int(r.right) - 2, Int(r.top) + 1, Int(r.right) - 2, Int(r.bottom) - 2, ltBrown)
+        }
+        // LoLiteARect: light outside the left/bottom, dark outside top/right.
+        func loLite(_ r: QDRect) {
+            backMap.colorLine(Int(r.left) - 1, Int(r.top), Int(r.left) - 1, Int(r.bottom), ltBrown)
+            backMap.colorLine(Int(r.left) - 1, Int(r.bottom), Int(r.right) - 1, Int(r.bottom), ltBrown)
+            backMap.colorLine(Int(r.left), Int(r.top) - 1, Int(r.right), Int(r.top) - 1, dkGray)
+            backMap.colorLine(Int(r.right), Int(r.top) - 1, Int(r.right), Int(r.bottom), dkGray)
+        }
+
+        // Drop shadow region traced by the original's OpenRgn path.
+        backMap.ditherPoly([
+            (left, top),
+            (left - 10, top + 10),
+            (left - 10, top + 15),
+            (left - 5, top + 20),
+            (left - 5, bottom - 10),
+            (left - 10, bottom - 5),
+            (left - 10, bottom),
+            (left - 5, bottom + 5),
+            (right - 5, bottom + 5),
+            (right, bottom),
+            (left, bottom),
+        ])
+
+        // Frame and sills.
+        fillNFrame(window, brown)
+        hiLite(window)
+        var tempRect = QDRect(top: window.top, left: window.left - 4, bottom: window.top + 6, right: window.right + 4)
+        fillNFrame(tempRect, brown)
+        hiLite(tempRect)
+        tempRect = QDRect(top: window.top + 6, left: window.left - 2, bottom: window.top + 10, right: window.right + 2)
+        fillNFrame(tempRect, brown)
+        tempRect = QDRect(top: window.bottom - 6, left: window.left - 4, bottom: window.bottom, right: window.right + 4)
+        fillNFrame(tempRect, brown)
+        hiLite(tempRect)
+        tempRect = QDRect(top: window.bottom - 10, left: window.left - 2, bottom: window.bottom - 5, right: window.right + 2)
+        fillNFrame(tempRect, brown)
+        hiLite(tempRect)
+        tempRect = window.insetBy(dh: 8, dv: 16)
+        fillNFrame(tempRect, brown)
+        loLite(tempRect)
+
+        let halfWay = (top + bottom) / 2
+
+        // Top pane.
+        tempRect = window.insetBy(dh: 8, dv: 16)
+        tempRect.bottom = Int16(halfWay + 2)
+        fillNFrame(tempRect, brown)
+        tempRect.inset(dh: 6, dv: 6)
+        loLite(tempRect)
+        tempRect.inset(dh: 2, dv: 2)
+        loLite(tempRect)
+        tempRect.inset(dh: 2, dv: 2)
+        fillNFrame(tempRect, 255)
+        loLite(tempRect)
+
+        // Fill the bottom half black behind the bottom pane.
+        tempRect = window.insetBy(dh: 8, dv: 16)
+        tempRect.top = Int16(halfWay + 2)
+        backMap.colorRect(tempRect, 255)
+
+        // Bottom pane (slides up when the window is open).
+        tempRect = window.insetBy(dh: 8, dv: 16)
+        tempRect.top = Int16(halfWay - 2)
+        if open {
+            tempRect.offset(dh: 0, dv: 26 - (bottom - top) / 2)
+        }
+        fillNFrame(tempRect, brown)
+        tempRect.inset(dh: 6, dv: 6)
+        loLite(tempRect)
+        tempRect.inset(dh: 2, dv: 2)
+        loLite(tempRect)
+        tempRect.inset(dh: 2, dv: 2)
+        fillNFrame(tempRect, 255)
+        loLite(tempRect)
+    }
+
+    /// Register a lightning storm behind a Glider 4 wall window
+    /// (FrameWindow in G-PlayUtils): three pre-rolled bolts confined to
+    /// the pane area, flashed at random by handleGlider4Storms.
+    func addGlider4Storm(_ window: QDRect, open: Bool) {
+        var topRect = window.insetBy(dh: 8, dv: 16)
+        var bottomRect = window.insetBy(dh: 8, dv: 16)
+        let mid = (Int(window.top) + Int(window.bottom)) / 2
+        if open {
+            topRect.top = Int16(mid - 2)
+            topRect.offset(dh: 0, dv: 26 - (Int(window.bottom) - Int(window.top)) / 2)
+            topRect.inset(dh: 10, dv: 10)
+            bottomRect.top = Int16(mid + 10)
+        } else {
+            topRect.bottom = Int16(mid + 2)
+            topRect.inset(dh: 10, dv: 10)
+            bottomRect.top = Int16(mid - 2)
+            bottomRect.inset(dh: 10, dv: 10)
+        }
+        var area = topRect
+        area.top = min(topRect.top, bottomRect.top)
+        area.bottom = max(topRect.bottom, bottomRect.bottom)
+        area.left = min(topRect.left, bottomRect.left)
+        area.right = max(topRect.right, bottomRect.right)
+        guard area.width > 4, area.height > 7 else { return }
+
+        let seg = max(1, area.height / 7)
+        var bolts: [[(Int, Int)]] = []
+        for _ in 0..<3 {
+            var bolt: [(Int, Int)] = []
+            bolt.append((Int(area.left) + randomInt(area.width), Int(area.top)))
+            for joint in 1...7 {
+                var x = bolt[joint - 1].0
+                var attempts = 0
+                repeat {
+                    x = bolt[joint - 1].0 + randomInt(seg * 4) - seg * 2
+                    attempts += 1
+                } while (x <= Int(area.left) || x >= Int(area.right)) && attempts < 20
+                x = min(max(x, Int(area.left) + 1), Int(area.right) - 1)
+                bolt.append((x, seg * joint + Int(area.top)))
+            }
+            bolts.append(bolt)
+        }
+
+        var storm = G4Storm()
+        storm.paneBounds = area
+        storm.panes = [topRect, bottomRect]
+        storm.bolts = bolts
+        storm.whichBolt = randomInt(3)
+        storm.nextTime = gameFrame + 60 + randomInt(60)
+        g4Storms.append(storm)
+    }
+
+    /// MonitorStorm: bolts flash for three frames, then thunder rolls and
+    /// the next flash is scheduled.
+    func handleGlider4Storms() {
+        guard !g4Storms.isEmpty else { return }
+        for i in g4Storms.indices {
+            if g4Storms[i].phase == 0 {
+                if gameFrame > g4Storms[i].nextTime {
+                    g4Storms[i].phase = 1
+                }
+            } else if g4Storms[i].phase > 3 {
+                g4Storms[i].phase = 0
+                g4Storms[i].whichBolt = randomInt(3)
+                g4Storms[i].nextTime = gameFrame + randomInt(150)
+                playSound(Snd.mystic, 502)  // thunder (mapped to the G4 snd)
+            } else {
+                g4Storms[i].phase += 1
+            }
+            if g4Storms[i].phase != 0 {
+                drawLightningBolt(g4Storms[i])
+            }
+        }
+    }
+
+    private func drawLightningBolt(_ storm: G4Storm) {
+        guard storm.whichBolt >= 0, storm.whichBolt < storm.bolts.count else { return }
+        let bolt = storm.bolts[storm.whichBolt]
+        // The original draws with a 2x2 XOR pen clipped to the panes,
+        // nudging down 2 px after each segment; white lines over the black
+        // panes read the same.
+        workMap.withClip(storm.panes) {
+            var drop = 0
+            for j in 1..<bolt.count {
+                let x0 = bolt[j - 1].0
+                let y0 = bolt[j - 1].1 + drop
+                let x1 = bolt[j].0
+                let y1 = bolt[j].1 + drop
+                workMap.colorLine(x0, y0, x1, y1, 0)
+                workMap.colorLine(x0 + 1, y0, x1 + 1, y1, 0)
+                workMap.colorLine(x0, y0 + 1, x1, y1 + 1, 0)
+                drop += 2
+            }
+        }
+        var dirty = storm.paneBounds
+        dirty.bottom += 16
+        dirty.right += 2
+        addBackRect(dirty)
     }
 
     func drawCalendar(_ rect: QDRect) {
@@ -1833,6 +2068,24 @@ extension GamePlay {
         drawScoreboard()
         let roomsDest = QDRect(x: 0, y: GC.scoreboardTall, width: GC.roomWide, height: GC.tileHigh)
         finalMap.copyBits(from: workMap, srcRect: workRect, destRect: roomsDest)
+        if isGlider4Era, g4BonusPauseFrames > 0 {
+            drawGlider4TimeBonus()
+        }
+    }
+
+    /// The Glider 4 "Time Bonus = N" box (CheckForTimeBonus): a black box
+    /// with an inset white frame and yellow text, shown frozen for half a
+    /// second when a room is first completed.
+    private func drawGlider4TimeBonus() {
+        // (190,100)-(312,117) in Glider 4 screen coordinates; imported
+        // rooms are cropped 13 px off the top (Glider4Importer.vShift).
+        var box = QDRect(top: 100, left: 190, bottom: 117, right: 312)
+        box.offset(dh: 0, dv: GC.scoreboardTall + Glider4Importer.vShift)
+        finalMap.paintRect(box)
+        finalMap.colorFrameRect(box.insetBy(dh: 1, dv: 1), 0)
+        let yellow = 5
+        drawText(finalMap, g4BonusText, x: Int(box.left) + 4, y: Int(box.bottom) - 4,
+                 colorIndex: yellow, size: 12, bold: false, centered: false)
     }
 
     /// The most recent fully rendered frame.

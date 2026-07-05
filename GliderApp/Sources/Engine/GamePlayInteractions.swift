@@ -260,10 +260,20 @@ extension GamePlay {
     /// Clocks normally have fixed values; imported Glider 4 clocks carry
     /// their own point value in the (otherwise unused) points field.
     private func clockValue(_ object: HouseObject, default defaultValue: Int) -> Int {
-        if case let .bonus(_, _, points, _, _) = object.data, points > 0 {
-            return Int(points)
+        let points = bonusPoints(object)
+        if points > 0 {
+            return points
         }
         return defaultValue
+    }
+
+    /// The points field of a bonus object (imported Glider 4 papers,
+    /// batteries and band boxes carry their amounts here; 0 otherwise).
+    private func bonusPoints(_ object: HouseObject) -> Int {
+        if case let .bonus(_, _, points, _, _) = object.data {
+            return Int(points)
+        }
+        return 0
     }
 
     func handleRewards(_ glider: Glider, _ hotIndex: Int) {
@@ -323,9 +333,20 @@ extension GamePlay {
             hotSpots[hotIndex].isOn = false
         case ObjectWhat.paper:
             if setObjectState(room: thisRoomNumber, object: objectNum, action: 0, local: whoLinked) {
-                playSound(Snd.energize, 803)
+                if isGlider4Era {
+                    playSound(Snd.paper1, 803)
+                } else {
+                    playSound(Snd.energize, 803)
+                }
                 restoreFromSavedMap(where_: thisRoomNumber, who: objectNum, doSparkle: false)
-                addSparkle(bounds)
+                // Glider 4 papers carry their own point value (extraIt).
+                let points = bonusPoints(object)
+                if points > 0 {
+                    addFlyingPoint(bounds, points: points, hVel: glider.hVel / 2, vVel: glider.vVel / 2)
+                    theScore += points
+                } else {
+                    addSparkle(bounds)
+                }
                 glider.hVel /= 2
                 glider.vVel /= 2
                 mortals += 1
@@ -337,13 +358,23 @@ extension GamePlay {
             if setObjectState(room: thisRoomNumber, object: objectNum, action: 0, local: whoLinked) {
                 playSound(Snd.energize, 803)
                 restoreFromSavedMap(where_: thisRoomNumber, who: objectNum, doSparkle: false)
-                addSparkle(bounds)
+                // Glider 4 batteries carry their own energy amount.
+                let points = bonusPoints(object)
+                if points > 0 {
+                    addFlyingPoint(bounds, points: points, hVel: glider.hVel / 2, vVel: glider.vVel / 2)
+                } else {
+                    addSparkle(bounds)
+                }
                 glider.hVel /= 2
                 glider.vVel /= 2
+                var supply = Self.kBatterySupply
+                if points > 0 {
+                    supply = points
+                }
                 if batteryTotal > 0 {
-                    batteryTotal += Self.kBatterySupply
+                    batteryTotal += supply
                 } else {
-                    batteryTotal = Self.kBatterySupply
+                    batteryTotal = supply
                 }
                 onScoreChanged()
                 redrawAllGrease()
@@ -351,12 +382,26 @@ extension GamePlay {
             hotSpots[hotIndex].isOn = false
         case ObjectWhat.bands:
             if setObjectState(room: thisRoomNumber, object: objectNum, action: 0, local: whoLinked) {
-                playSound(Snd.energize, 803)
+                if isGlider4Era {
+                    playSound(Snd.typing, 803)
+                } else {
+                    playSound(Snd.energize, 803)
+                }
                 restoreFromSavedMap(where_: thisRoomNumber, who: objectNum, doSparkle: false)
-                addSparkle(bounds)
+                // Glider 4 band boxes carry their own band count.
+                let points = bonusPoints(object)
+                if points > 0 {
+                    addFlyingPoint(bounds, points: points, hVel: glider.hVel / 2, vVel: glider.vVel / 2)
+                } else {
+                    addSparkle(bounds)
+                }
                 glider.hVel /= 2
                 glider.vVel /= 2
-                bandsTotal += Self.kBandsSupply
+                var supply = Self.kBandsSupply
+                if points > 0 {
+                    supply = points
+                }
+                bandsTotal += supply
                 onScoreChanged()
                 redrawAllGrease()
             }
@@ -438,6 +483,14 @@ extension GamePlay {
         let objectLinked = masterObjects[whoLinked].objectLink
         let linkIndex = masterObjects[whoLinked].localLink
         guard let switchObject = masterObjects[whoLinked].theObject else { return }
+
+        // Glider 4 thermostats are not wired to a single object: airOnIt
+        // turns every vent and duct blower in the room back on.
+        if isGlider4Era, switchObject.what == ObjectWhat.thermostat {
+            glider4ThermostatTouched()
+            hotSpots[hotIndex].stillOver = true
+            return
+        }
         var switchType: Int16 = GC.toggle
         if case let .switchObj(_, _, _, _, type) = switchObject.data {
             switchType = Int16(type)
@@ -511,6 +564,22 @@ extension GamePlay {
             }
         }
         hotSpots[hotIndex].stillOver = true
+    }
+
+    /// Glider 4 airOnIt: restore the room's air by forcing every vent and
+    /// duct blower in the current room back on.
+    private func glider4ThermostatTouched() {
+        for i in 0..<numLocalMasterObjects {
+            guard masterObjects[i].roomNum == thisRoomNumber,
+                  let obj = masterObjects[i].theObject else { continue }
+            switch obj.what {
+            case ObjectWhat.floorVent, ObjectWhat.ceilingVent, ObjectWhat.ceilingBlower:
+                _ = setObjectState(room: thisRoomNumber, object: masterObjects[i].objectNum,
+                                   action: GC.forceOn, local: i)
+            default:
+                break
+            }
+        }
     }
 
     private func handleMicrowaveAction(_ hotIndex: Int, _ glider: Glider) {
