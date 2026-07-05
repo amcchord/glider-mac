@@ -42,6 +42,21 @@ if [ ! -d "$PROJECT_DIR/Glider.xcodeproj" ]; then
   (cd "$PROJECT_DIR" && xcodegen generate)
 fi
 
+# Default to the App Store Connect API key kept in the git-ignored
+# Reference folder (AuthKey_<KEYID>.p8); env vars still override.
+if [ -z "${ASC_KEY_PATH:-}" ]; then
+  for candidate in "$ROOT_DIR"/Reference/AuthKey_*.p8; do
+    if [ -f "$candidate" ]; then
+      ASC_KEY_PATH="$candidate"
+      key_file="$(basename "$candidate")"
+      key_id="${key_file#AuthKey_}"
+      ASC_KEY_ID="${ASC_KEY_ID:-${key_id%.p8}}"
+      ASC_ISSUER_ID="${ASC_ISSUER_ID:-69a6de74-3671-47e3-e053-5b8c7c11a4d1}"
+      break
+    fi
+  done
+fi
+
 AUTH_ARGS=()
 if [ -n "${ASC_KEY_PATH:-}" ]; then
   [ -n "${ASC_KEY_ID:-}" ] || die "ASC_KEY_PATH is set but ASC_KEY_ID is not."
