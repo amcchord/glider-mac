@@ -9,7 +9,7 @@ extension GamePlay {
     }
 
     func srcRect(_ what: Int16) -> QDRect {
-        SrcRects.object[what] ?? .zero
+        rt.objectRectOverrides[what] ?? SrcRects.object[what] ?? .zero
     }
 
     // MARK: - ListAllLocalObjects

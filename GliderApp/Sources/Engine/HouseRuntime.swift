@@ -8,6 +8,9 @@ final class HouseRuntime {
     /// Room-edge open flags from the house's 'bnds' resources
     /// (background pict ID -> [left, top, right, bottom]).
     var boundsResource: [Int: [Int]]
+    /// Per-house replacements for object source rects (imported Glider 4
+    /// houses enlarge the yellow-clock slot to fit the era art).
+    var objectRectOverrides: [Int16: QDRect] = [:]
     /// IDs of PICT resources available (used by custom backgrounds).
     var pictExists: (Int) -> Bool
 
@@ -290,7 +293,7 @@ final class HouseRuntime {
     func objectRect(_ obj: HouseObject, customPictSize: (Int) -> QDRect? = { _ in nil }) -> QDRect {
         let what = obj.what
         func srcSized(_ topLeft: QDPoint) -> QDRect {
-            var r = SrcRects.object[what] ?? .zero
+            var r = objectRectOverrides[what] ?? SrcRects.object[what] ?? .zero
             r = QDRect(x: 0, y: 0, width: r.width, height: r.height)
             return r.offsetBy(dh: Int(topLeft.h), dv: Int(topLeft.v))
         }

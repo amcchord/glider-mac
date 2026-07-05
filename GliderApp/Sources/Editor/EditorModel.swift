@@ -54,6 +54,9 @@ final class EditorModel: ObservableObject {
         let runtime = HouseRuntime(house: house, boundsResource: boundsRes) { id in
             sprites.pictExists(id)
         }
+        if FileManager.default.fileExists(atPath: bundle.url.appendingPathComponent("g4music.wav").path) {
+            runtime.objectRectOverrides[ObjectWhat.yellowClock] = QDRect(x: 0, y: 42, width: 32, height: 28)
+        }
         self.rt = runtime
         renderer = GamePlay(rt: runtime, sprites: sprites)
         roomIndex = runtime.firstRoomNumber()

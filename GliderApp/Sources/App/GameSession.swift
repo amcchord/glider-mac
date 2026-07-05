@@ -117,6 +117,10 @@ final class GameSession: ObservableObject {
         }
         play.isGlider4Era = isGlider4House
         play.showAirflow = AppSettings.shared.showAirflow
+        if isGlider4House {
+            // The Glider 4 alarm clock rides in an enlarged yellow-clock slot.
+            rt.objectRectOverrides[ObjectWhat.yellowClock] = QDRect(x: 0, y: 42, width: 32, height: 28)
+        }
         play.onStereoToggled = { [weak self] isOn in
             if isOn {
                 self?.startGameMusic()

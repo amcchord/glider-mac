@@ -230,10 +230,11 @@ def compose_glider4_pro_art() -> None:
     ])
 
     # Bonus sheet: clock, paper, battery, bands, grease (right-facing).
-    # The Glider 4 alarm clock takes the yellow clock slot (closest aspect);
-    # the engine skips clock-hand overlays for imported houses.
+    # The Glider 4 alarm clock takes an enlarged yellow-clock slot (32x28,
+    # nearly its native 32x29) - the engine's rect override matches, and
+    # clock-hand overlays are skipped for imported houses.
     compose(4002, [
-        ((112, 0, 144, 29), (0, 42, 28, 70)),       # alarm clock -> yellow clock
+        ((112, 0, 144, 29), (0, 42, 32, 70)),       # alarm clock -> yellow clock
         ((0, 125, 48, 146), (0, 127, 48, 148)),     # paper
         ((144, 55, 160, 81), (32, 0, 48, 25)),      # battery
         ((112, 52, 144, 75), (20, 70, 48, 93)),     # rubber bands
@@ -286,7 +287,9 @@ def compose_glider4_pro_art() -> None:
         art.putalpha(alpha)
         return art
 
-    masked_rgba((408, 53, 510, 146)).save(os.path.join(prodir, "3100.png"))  # painting
+    # The painting has no entry in the mask sheet; it draws fine with white
+    # treated as transparent (its frame and art contain no pure white).
+    crop(sheet, 408, 53, 510, 146).save(os.path.join(prodir, "3100.png"))
     masked_rgba((112, 0, 144, 29)).save(os.path.join(prodir, "3101.png"))    # alarm clock
     # Stairs as standalone custom picts (161 x 254, from PICTs 198/199).
     up_full = Image.open(os.path.join(g4dir, "images", "198.png")).convert("RGBA")
