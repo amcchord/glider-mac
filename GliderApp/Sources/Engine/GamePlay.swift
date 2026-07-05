@@ -124,6 +124,10 @@ final class GamePlay {
     var g4BonusPauseFrames = 0
     var g4BonusText = ""
 
+    // Pending Glider 4 stair trip: 0 none, 1 ascending, 2 descending. Set
+    // when a stair transport fires, consumed on arrival in the next room.
+    var g4StairArrival = 0
+
     // Glider 4 lightning storm state, one entry per wall window in the
     // current room (G-PlayActive MonitorStorm).
     struct G4Storm {
@@ -521,6 +525,10 @@ final class GamePlay {
     /// ReadyGliderFromTransit.
     func readyGliderFromTransit(_ glider: Glider, toWhat: Int) {
         flagGliderNormal(glider)
+        if isGlider4Era {
+            readyGliderFromTransitGlider4(glider)
+            return
+        }
         switch toWhat {
         case GC.linkedToOther:
             startGliderTransportingIn(glider)
@@ -577,6 +585,48 @@ final class GamePlay {
         default:
             break
         }
+    }
+
+    /// Glider 4 arrivals: no fade-in animation. Transports (G-PlaySetUp's
+    /// Transport) drop the glider at the arrival duct/pad corner already in
+    /// normal mode; stair trips keep the glider's position from the previous
+    /// room and let it drift in the ascending/descending mode.
+    func readyGliderFromTransitGlider4(_ glider: Glider) {
+        let stairDirection = g4StairArrival
+        g4StairArrival = 0
+        switch stairDirection {
+        case 1:
+            glider.mode = GC.gliderG4Ascending
+        case 2:
+            glider.mode = GC.gliderG4Descending
+        default:
+            glider.dest.left = transRect.left
+            glider.dest.right = Int16(Int(transRect.left) + GC.gliderWide)
+            glider.dest.top = transRect.top
+            glider.dest.bottom = Int16(Int(transRect.top) + GC.gliderHigh)
+        }
+        glider.destShadow.left = glider.dest.left
+        glider.destShadow.right = glider.dest.right
+        glider.whole = glider.dest
+        glider.wholeShadow = glider.destShadow
+        glider.enteredRect = glider.dest
+    }
+
+    /// Is the object in `slot` a stair transport in an imported Glider 4
+    /// house? Stairs import as [custom pict 3102/3103, invisible transport]
+    /// in consecutive slots. Returns 0 no, 1 up stairs, 2 down stairs.
+    func glider4StairDirection(room: Int, slot: Int) -> Int {
+        guard isGlider4Era, room >= 0, room < rt.house.rooms.count, slot >= 1 else { return 0 }
+        guard let pict = rt.house.rooms[room].objects[slot - 1],
+              pict.what == ObjectWhat.customPict,
+              case let .appliance(_, pictID, _, _, _, _) = pict.data else { return 0 }
+        if pictID == 3102 {
+            return 1
+        }
+        if pictID == 3103 {
+            return 2
+        }
+        return 0
     }
 
     func centerRectInRect(_ rect: inout QDRect, _ outer: QDRect) {

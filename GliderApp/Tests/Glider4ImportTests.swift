@@ -470,6 +470,120 @@ final class Glider4ImportTests: XCTestCase {
         XCTAssertTrue(travelled, "Suction duct never carried the glider across the room")
     }
 
+    func testSuctionDuctOnlyHeySoundAndNoRegenerate() throws {
+        let session = try makeTheHouseSession()
+        let play = session.play
+        play.newGame()
+
+        // Room 7 (index 6): suction duct on the left, blowing duct on the
+        // right. Glider 4's moveIt plays only the "Hey!" sound and the
+        // glider appears at the destination instantly - no suck-up on the
+        // way in, no regenerate on the way out.
+        play.forceThisRoom(6)
+        play.determineRoomOpenings()
+        play.drawLocale()
+
+        guard let hot = play.hotSpots.first(where: { $0.action == GC.ductItUp }) else {
+            XCTFail("Suction duct has no hot spot")
+            return
+        }
+        var sounds: [Int] = []
+        play.playSound = { index, _ in sounds.append(index) }
+
+        let glider = play.theGlider
+        play.flagGliderNormal(glider)
+        glider.dest = QDRect(
+            x: Int(hot.bounds.left) + (hot.bounds.width - GC.gliderWide) / 2,
+            y: Int(hot.bounds.top) + (hot.bounds.height - GC.gliderHigh) / 2,
+            width: GC.gliderWide, height: GC.gliderHigh)
+        glider.whole = glider.dest
+
+        var modes = Set<Int>()
+        var arrived = false
+        for _ in 0..<10 {
+            play.stepFrame()
+            modes.insert(glider.mode)
+            if glider.mode == GC.gliderNormal, Int(glider.dest.left) > 300 {
+                arrived = true
+                break
+            }
+        }
+        XCTAssertTrue(arrived, "Suction duct never dropped the glider at the far duct")
+        XCTAssertFalse(modes.contains(GC.gliderDuctingUp), "Duct played the PRO suck-up animation")
+        XCTAssertFalse(modes.contains(GC.gliderDuctingIn), "Duct played the PRO duct-in animation")
+        XCTAssertFalse(modes.contains(GC.gliderTransportingIn), "Duct arrival regenerated the glider")
+        XCTAssertTrue(sounds.contains(Snd.dontExit), "The Hey! sound did not play")
+        XCTAssertFalse(sounds.contains(Snd.transIn), "The beam-in sound played")
+        XCTAssertFalse(sounds.contains(Snd.transOut), "The beam-out sound played")
+    }
+
+    func testStairsTravelSilentlyAndKeepGliderPosition() throws {
+        let session = try makeTheHouseSession()
+        let play = session.play
+        play.newGame()
+
+        // Find an up-stair transport (imported as custom pict 3102 followed
+        // by an invisible transport in the next slot).
+        var stair: (room: Int, slot: Int)? = nil
+        outer: for roomIndex in 0..<play.rt.house.rooms.count {
+            for slot in 1..<GC.maxRoomObs {
+                if play.glider4StairDirection(room: roomIndex, slot: slot) == 1 {
+                    stair = (roomIndex, slot)
+                    break outer
+                }
+            }
+        }
+        guard let stair else {
+            XCTFail("The House has no up stairs")
+            return
+        }
+        play.forceThisRoom(stair.room)
+        play.determineRoomOpenings()
+        play.drawLocale()
+
+        guard let hot = play.hotSpots.first(where: { spot in
+            spot.action == GC.transportIt
+                && play.masterObjects[spot.who].roomNum == stair.room
+                && play.masterObjects[spot.who].objectNum == stair.slot
+        }) else {
+            XCTFail("Stair transport has no hot spot")
+            return
+        }
+        var sounds: [Int] = []
+        play.playSound = { index, _ in sounds.append(index) }
+
+        // Park the glider on the trigger zone at the top of the stairs.
+        let glider = play.theGlider
+        play.flagGliderNormal(glider)
+        glider.dest = QDRect(
+            x: Int(hot.bounds.left) + (hot.bounds.width - GC.gliderWide) / 2,
+            y: Int(hot.bounds.top) - 6, width: GC.gliderWide, height: GC.gliderHigh)
+        glider.whole = glider.dest
+        let leftBefore = Int(glider.dest.left)
+
+        var modes = Set<Int>()
+        var arrivedRoom = -1
+        for _ in 0..<40 {
+            play.stepFrame()
+            modes.insert(glider.mode)
+            if play.thisRoomNumber != stair.room, glider.mode == GC.gliderNormal {
+                arrivedRoom = play.thisRoomNumber
+                break
+            }
+        }
+        XCTAssertNotEqual(arrivedRoom, -1, "Stairs never took the glider to the next room")
+        dumpFrame(play, "/tmp/glider4-stair-arrival.png")
+        XCTAssertFalse(modes.contains(GC.gliderTransportingIn), "Stair arrival regenerated the glider")
+        XCTAssertFalse(sounds.contains(Snd.dontExit), "Stairs played the Hey! sound")
+        XCTAssertFalse(sounds.contains(Snd.transIn), "Stairs played the beam-in sound")
+        XCTAssertFalse(sounds.contains(Snd.transOut), "Stairs played the beam-out sound")
+        // The position carries over from the previous room (with a short
+        // up-left drift) instead of resetting to the ceiling arrival pad.
+        XCTAssertLessThanOrEqual(
+            abs(Int(glider.dest.left) - leftBefore), 60,
+            "Glider did not keep its position through the stair trip")
+    }
+
     func testPowerSwitchWiredToFan() throws {
         guard let url = glider4HouseURL("The House") else {
             throw XCTSkip("Reference Glider 4 houses not available")

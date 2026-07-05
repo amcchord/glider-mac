@@ -173,6 +173,16 @@ extension GamePlay {
            let obj = rt.house.rooms[transRoom].objects[objLinked] {
             transRect = rt.objectRect(obj, customPictSize: customPictRect)
         }
+        if isGlider4Era {
+            // Glider 4's moveIt transports immediately: no suck-up animation
+            // on the way in and no regenerate on the way out.
+            g4StairArrival = 0
+            glider.mode = GC.gliderTransporting
+            glider.whole = glider.dest
+            glider.frame = 0
+            glider.dontDraw = true
+            return
+        }
         glider.frame = 0
         glider.clip = bounds
         glider.clip.left = Int16(Int(bounds.left) + (bounds.width - GC.gliderWide) / 2)
@@ -186,13 +196,20 @@ extension GamePlay {
     }
 
     func startGliderTransporting(_ glider: Glider, who: HotSpot) {
+        let whoLinked = who.who
+        var stairDirection = 0
         if isGlider4Era {
-            // Glider 4 moveIt (exit rects, ducts) plays the "Hey!" sound.
-            playSound(Snd.dontExit, 906)
+            stairDirection = glider4StairDirection(
+                room: masterObjects[whoLinked].roomNum,
+                slot: masterObjects[whoLinked].objectNum)
+            // Glider 4's moveIt (exit rects, ducts) plays the "Hey!" sound;
+            // stair trips (ascendIt/descendIt) are silent.
+            if stairDirection == 0 {
+                playSound(Snd.dontExit, 906)
+            }
         } else {
             playSound(Snd.transOut, 906)
         }
-        let whoLinked = who.who
         // Imported Glider 4 houses mark "leave the house" transports with a
         // sentinel object link; reaching one wins the house (the final room
         // still pays its room score and time bonus first).
@@ -220,6 +237,13 @@ extension GamePlay {
         glider.destShadow.bottom = Int16(Int(glider.destShadow.top) + GC.shadowHigh)
         glider.mode = GC.gliderTransporting
         glider.whole = glider.dest
+        if isGlider4Era {
+            // Glider 4's Transport switches rooms immediately - no fade-out.
+            g4StairArrival = stairDirection
+            glider.frame = 0
+            glider.dontDraw = true
+            return
+        }
         glider.frame = GC.lastFadeSequence - 1
         let offset = glider.facingRight ? 0 : GC.leftFadeOffset
         setGliderFrame(glider, GC.fadeInSequence[glider.frame] + offset)
@@ -597,6 +621,41 @@ extension GamePlay {
             glider.hDesiredVel = kH
             glider.vVel = kV
             glider.vDesiredVel = kV
+            glider.enteredRect = glider.dest
+        }
+    }
+
+    /// Glider 4 ascending mode (G-PlayActive): after an up-stair trip the
+    /// glider keeps its position from the previous room and drifts up and
+    /// to the left until its top passes y=220 (Glider 4 screen coordinates).
+    func moveGliderG4Ascending(_ glider: Glider) {
+        glider.whole.bottom = glider.dest.bottom
+        glider.whole.right = glider.dest.right
+        glider.dest.offset(dh: -2, dv: -6)
+        glider.whole.top = glider.dest.top
+        glider.whole.left = glider.dest.left
+        glider.wholeShadow.right = glider.destShadow.right
+        glider.destShadow.offset(dh: -2, dv: 0)
+        glider.wholeShadow.left = glider.destShadow.left
+        if Int(glider.dest.top) < 220 + Glider4Importer.vShift {
+            flagGliderNormal(glider)
+            glider.enteredRect = glider.dest
+        }
+    }
+
+    /// Glider 4 descending mode: drift down and to the right until the
+    /// glider's top passes y=120 (Glider 4 screen coordinates).
+    func moveGliderG4Descending(_ glider: Glider) {
+        glider.whole.top = glider.dest.top
+        glider.whole.left = glider.dest.left
+        glider.dest.offset(dh: 2, dv: 6)
+        glider.whole.bottom = glider.dest.bottom
+        glider.whole.right = glider.dest.right
+        glider.wholeShadow.left = glider.destShadow.left
+        glider.destShadow.offset(dh: 2, dv: 0)
+        glider.wholeShadow.right = glider.destShadow.right
+        if Int(glider.dest.top) > 120 + Glider4Importer.vShift {
+            flagGliderNormal(glider)
             glider.enteredRect = glider.dest
         }
     }
@@ -1009,6 +1068,8 @@ extension GamePlay {
         case GC.gliderLosingFoil: moveGliderFoilLosing(glider)
         case GC.gliderShredding: moveGliderShredding(glider)
         case GC.gliderTransportingIn: transportGliderIn(glider)
+        case GC.gliderG4Ascending: moveGliderG4Ascending(glider)
+        case GC.gliderG4Descending: moveGliderG4Descending(glider)
         default: break
         }
         glider.ignoreLeft = false

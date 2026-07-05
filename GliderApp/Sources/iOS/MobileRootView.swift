@@ -55,11 +55,8 @@ struct MobileRootView: View {
         }
         .onReceive(settings.$musicEnabled) { enabled in
             if enabled {
-                if let session = model.session {
-                    session.resumeMusicForCurrentPhase()
-                } else {
-                    MusicPlayer.shared.play(mode: .wholeScore)
-                }
+                // Resume in-game music; the menus stay silent.
+                model.session?.resumeMusicForCurrentPhase()
             }
         }
     }
@@ -131,7 +128,7 @@ struct MobileHousePickerView: View {
         .onAppear {
             houses = AssetStore.bundledHouses
             glider4Houses = AssetStore.bundledGlider4Houses
-            MusicPlayer.shared.play(mode: .wholeScore)
+            MusicPlayer.shared.stop()
             autostartIfRequested()
         }
         .onDisappear {

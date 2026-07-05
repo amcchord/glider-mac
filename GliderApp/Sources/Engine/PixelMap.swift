@@ -206,17 +206,19 @@ final class PixelMap {
         context.restoreGState()
     }
 
-    /// Tile a small pattern image over a rect (QuickDraw PenPixPat fills),
-    /// aligned to the map origin like classic pattern fills.
+    /// Tile a small pattern image over a rect (QuickDraw PenPixPat fills).
+    /// Tiles anchor to the rect's own top-left corner so the pattern rows
+    /// and columns start cleanly at the rect edges (air columns get whole
+    /// wavy lines instead of slices of them).
     func drawTiled(_ pattern: CGImage, in r: QDRect) {
         let tileW = pattern.width
         let tileH = pattern.height
         guard tileW > 0, tileH > 0 else { return }
         context.saveGState()
         context.clip(to: [cgRectPublic(r)])
-        var y = (Int(r.top) / tileH) * tileH
+        var y = Int(r.top)
         while y < Int(r.bottom) {
-            var x = (Int(r.left) / tileW) * tileW
+            var x = Int(r.left)
             while x < Int(r.right) {
                 copyBits(from: pattern,
                          srcRect: QDRect(x: 0, y: 0, width: tileW, height: tileH),

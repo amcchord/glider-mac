@@ -1410,6 +1410,8 @@ extension GamePlay {
         if isLit {
             drawMasked(GC.appliancePictID, srcRect(ObjectWhat.macPlus), rect)
         }
+        // The Glider 4 Mac (rect override) is static art with its own screen.
+        guard rt.objectRectOverrides[ObjectWhat.macPlus] == nil else { return }
         var screen = zeroCorner(SrcRects.plusScreen1)
         screen.offset(dh: Int(rect.left) + 10, dv: Int(rect.top) + 7)
         drawOpaque(GC.appliancePictID, isOn ? SrcRects.plusScreen2 : SrcRects.plusScreen1, screen)

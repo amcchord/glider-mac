@@ -294,7 +294,8 @@ def compose_glider4_pro_art() -> None:
 
     # Appliance sheet: shredder, toaster, the outlet frames at native
     # 32x25 size, and the tea kettle (41x30, takes over the coffee slot via
-    # a rect override) in an added column. Canvas widens from 80 to 128.
+    # a rect override) and Mac (45x58, macTsh srcRect 256,209,301,267) in an
+    # added column. Canvas widens from 80 to 128.
     compose(4005, [
         ((48, 46, 112, 70), (0, 0, 73, 22)),        # shredder
         ((0, 147, 38, 174), (0, 22, 48, 49)),       # toaster
@@ -303,6 +304,7 @@ def compose_glider4_pro_art() -> None:
         ((160, 316, 192, 341), (80, 72, 112, 97)),  # outlet spark 2
         ((160, 290, 192, 315), (80, 97, 112, 122)),  # outlet spark 3
         ((0, 175, 41, 205), (80, 122, 121, 152)),   # tea kettle
+        ((256, 209, 301, 267), (80, 152, 125, 210)),  # Mac (unscaled 45x58)
     ], canvas_width=128)
 
     # Transport sheet: the ceiling-transport slot carries the Glider 4

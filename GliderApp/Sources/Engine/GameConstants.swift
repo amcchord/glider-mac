@@ -190,6 +190,10 @@ enum GC {
     static let gliderInLimbo = 21
     static let gliderIdle = 22
     static let gliderTransportingIn = 23
+    // Glider 4 stair trips: the glider drifts up-left / down-right in the
+    // arrival room (G-PlayActive's ascending / descending modes).
+    static let gliderG4Ascending = 24
+    static let gliderG4Descending = 25
 
     // Link kinds
     static let linkedToOther = 0
