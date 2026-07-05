@@ -173,7 +173,7 @@ enum Glider4Importer {
         if g4.leftOpen {
             boundsCode |= 1
         }
-        if g4.rightOpen && !exitRight {
+        if g4.rightOpen {
             boundsCode |= 4
         }
         let bounds = Int16((boundsCode << 1) | 32)  // 32 = "is a structure"
@@ -250,11 +250,13 @@ enum Glider4Importer {
             room.objects[pendingSwitch.slot] = obj
         }
 
-        // Flying out the open right wall of the final room wins the house.
+        // Flying out the open right wall of the final room wins the house
+        // (AdvanceARoom exits when destRect.left > 500): an invisible exit
+        // transport sits just past the wall plane.
         if exitRight, slot < GC.maxRoomObs {
             room.objects[slot] = HouseObject(
                 what: ObjectWhat.invisTrans,
-                data: .transport(topLeft: QDPoint(v: 0, h: 466), tall: Int16(GC.tileHigh),
+                data: .transport(topLeft: QDPoint(v: 0, h: 500), tall: Int16(GC.tileHigh),
                                  where_: -1, who: 255, wide: 0))
             pending.append(PendingTransport(roomIndex: suite, slot: slot, destRoom: 0))
             slot += 1
@@ -401,13 +403,14 @@ enum Glider4Importer {
                 result[0].isArrivalDuct = true
                 return result
             }
-            var duct = invisTransport(bounds, dest: g4.extra)
-            // Suction zone matches the duct mouth.
-            if case let .transport(tl, _, where_, who, _) = duct.object.data {
-                duct.object.data = .transport(topLeft: tl, tall: 8, where_: where_, who: who,
-                                              wide: UInt8(clamping: max(0, bounds.width - 64)))
-            }
-            return [duct]
+            // An off duct sucks the glider up and drops it out of the duct
+            // in room `extra`: a visible ceiling transport in PRO terms.
+            return [ConvertedObject(
+                object: HouseObject(
+                    what: ObjectWhat.ceilingTrans,
+                    data: .transport(topLeft: topLeft, tall: Int16(bounds.height),
+                                     where_: -1, who: 255, wide: 0)),
+                transportDest: g4.extra)]
         case 11:  // candle: lift column from y=amount to the flame, burns low
             return blower(ObjectWhat.candle, distance: Int(g4.bounds.top) - g4.amount)
         case 12:  // left fan: wind from x=amount to the fan

@@ -16,6 +16,7 @@ func applyGlider4Overrides(_ rt: HouseRuntime) {
     rt.objectRectOverrides[ObjectWhat.lightSwitch] = QDRect(x: 32, y: 0, width: 18, height: 26)
     rt.objectRectOverrides[ObjectWhat.thermostat] = QDRect(x: 32, y: 26, width: 18, height: 27)
     rt.objectRectOverrides[ObjectWhat.powerSwitch] = QDRect(x: 32, y: 53, width: 18, height: 26)
+    rt.objectRectOverrides[ObjectWhat.ceilingTrans] = QDRect(x: 0, y: 16, width: 48, height: 13)
     rt.outletFrames = (0..<4).map { QDRect(x: 80, y: 22 + $0 * 25, width: 32, height: 25) }
 }
 

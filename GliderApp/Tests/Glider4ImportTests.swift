@@ -376,6 +376,100 @@ final class Glider4ImportTests: XCTestCase {
         dumpFrame(play, "/tmp/glider4-kettle.png")
     }
 
+    private func makeTheHouseSession() throws -> GameSession {
+        let g4Houses = AssetStore.bundledGlider4Houses
+        guard let theHouse = g4Houses.first(where: { $0.name == "The House" }) else {
+            throw XCTSkip("The House missing")
+        }
+        let data = try Data(contentsOf: theHouse.url)
+        let bundle = try Glider4Bundle.makeBundle(from: data, name: theHouse.name)
+        guard let session = GameSession(bundle: bundle) else {
+            throw XCTSkip("Could not open bundle")
+        }
+        return session
+    }
+
+    func testUpStaircaseTransports() throws {
+        let session = try makeTheHouseSession()
+        let play = session.play
+        play.newGame()
+
+        // Room 10 (index 9) "Up a Down Staircase": flying to the top of
+        // the stairs (trigger zone y 41-49, x 256-353) ascends to room 18.
+        play.forceThisRoom(9)
+        play.determineRoomOpenings()
+        play.drawLocale()
+        play.theGlider.dest = QDRect(x: 280, y: 28, width: GC.gliderWide, height: GC.gliderHigh)
+        play.theGlider.whole = play.theGlider.dest
+        var reached = false
+        for _ in 0..<120 {
+            play.stepFrame()
+            if play.thisRoomNumber == 17 {
+                reached = true
+                break
+            }
+        }
+        XCTAssertTrue(reached, "Glider never ascended the staircase (still in room \(play.thisRoomNumber))")
+    }
+
+    func testVentHoverStaysBelowTable() throws {
+        let session = try makeTheHouseSession()
+        let play = session.play
+        play.newGame()
+
+        // Room 3 (index 2) "Under Me!": the middle floor vent's column tops
+        // out 21 px below the table above it - the hovering glider must not
+        // clip the table (Glider 4 vertical motion has no inertia).
+        play.forceThisRoom(2)
+        play.determineRoomOpenings()
+        play.drawLocale()
+        play.theGlider.dest = QDRect(x: 345, y: 230, width: GC.gliderWide, height: GC.gliderHigh)
+        play.theGlider.whole = play.theGlider.dest
+        play.flagGliderNormal(play.theGlider)
+        var minTop = Int.max
+        for _ in 0..<400 {
+            play.stepFrame()
+            XCTAssertTrue(play.playing)
+            minTop = min(minTop, Int(play.theGlider.dest.top))
+            if play.theGlider.mode == GC.gliderFadingOut {
+                break
+            }
+        }
+        XCTAssertNotEqual(play.theGlider.mode, GC.gliderFadingOut, "Glider died hovering on the vent")
+        // The table bottom sits at y=174 (shifted); the glider's touch rect
+        // (top + 5) must stay below it.
+        XCTAssertGreaterThan(minTop + 5, 174, "Glider hovered into the table (min top \(minTop))")
+    }
+
+    func testSuctionDuctIsVisibleAndTransports() throws {
+        let session = try makeTheHouseSession()
+        let play = session.play
+        play.newGame()
+
+        // Room 7 (index 6): the left ceiling duct is off (a suction duct)
+        // and jumps to this same room's blowing duct on the right.
+        play.forceThisRoom(6)
+        play.determineRoomOpenings()
+        play.drawLocale()
+        let suctionDucts = play.thisRoom.objects.compactMap { $0 }.filter { $0.what == ObjectWhat.ceilingTrans }
+        XCTAssertEqual(suctionDucts.count, 1, "Off duct did not import as a visible ceiling transport")
+        play.renderFrame()
+        dumpFrame(play, "/tmp/glider4-suction-duct.png")
+
+        play.theGlider.dest = QDRect(x: 38, y: 22, width: GC.gliderWide, height: GC.gliderHigh)
+        play.theGlider.whole = play.theGlider.dest
+        play.flagGliderNormal(play.theGlider)
+        var travelled = false
+        for _ in 0..<200 {
+            play.stepFrame()
+            if Int(play.theGlider.dest.left) > 300 {
+                travelled = true
+                break
+            }
+        }
+        XCTAssertTrue(travelled, "Suction duct never carried the glider across the room")
+    }
+
     func testPowerSwitchWiredToFan() throws {
         guard let url = glider4HouseURL("The House") else {
             throw XCTSkip("Reference Glider 4 houses not available")

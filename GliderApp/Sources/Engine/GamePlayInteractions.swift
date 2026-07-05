@@ -715,10 +715,18 @@ extension GamePlay {
         case GC.transportIt:
             if glider.mode == GC.gliderBurning {
                 burnOut()
-            } else if gliderInRect(glider, bounds),
-                      glider.mode != GC.gliderTransporting,
-                      glider.mode != GC.gliderFadingOut {
-                startGliderTransporting(glider, who: hotSpots[hotIndex])
+            } else {
+                // Glider 4's moveIt (exit rects, stairs) fires on touch
+                // overlap; PRO transports require full containment.
+                var triggered = gliderInRect(glider, bounds)
+                if isGlider4Era {
+                    triggered = sectGlider(glider, bounds, true)
+                }
+                if triggered,
+                   glider.mode != GC.gliderTransporting,
+                   glider.mode != GC.gliderFadingOut {
+                    startGliderTransporting(glider, who: hotSpots[hotIndex])
+                }
             }
         case GC.ignoreLeftWall:
             glider.ignoreLeft = true

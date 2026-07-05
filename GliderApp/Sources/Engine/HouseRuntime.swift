@@ -488,6 +488,10 @@ final class HouseRuntime {
         case ObjectWhat.mailboxLf: return GC.linkedToLeftMailbox
         case ObjectWhat.mailboxRt: return GC.linkedToRightMailbox
         case ObjectWhat.ceilingTrans: return GC.linkedToCeilingDuct
+        case ObjectWhat.ceilingBlower where isGlider4Era:
+            // Glider 4 duct trips drop the glider out of the destination
+            // (blowing) duct rather than beaming it in.
+            return GC.linkedToCeilingDuct
         default: return GC.linkedToOther
         }
     }

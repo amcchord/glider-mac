@@ -147,6 +147,14 @@ extension GamePlay {
 
     func startGliderDuctingUp(_ glider: Glider, bounds: QDRect, who: HotSpot) {
         playSound(Snd.transOut, 906)
+        // Imported Glider 4 ducts with an out-of-range destination exit
+        // (win) the house, like out-of-range exit rects and stairs.
+        if masterObjects[who.who].objectLink == Int(Glider4Importer.exitHouseWho) {
+            glider4RoomExit(side: 0)
+            glider.dontDraw = true
+            flagGameOver(.wonHouse)
+            return
+        }
         if glider.mode == GC.gliderGoingFoil {
             deckGliderInFoil(glider)
         } else if glider.mode == GC.gliderLosingFoil {
@@ -381,7 +389,7 @@ extension GamePlay {
     private static let kMaxHVel = 16
     private static let kShredderCountdown = -68
 
-    func moveGlider(_ glider: Glider) {
+    func moveGlider(_ glider: Glider, wasSliding: Bool = false) {
         if glider.hVel > glider.hDesiredVel {
             glider.hVel -= Self.kHImpulse
             if glider.hVel < glider.hDesiredVel {
@@ -395,7 +403,17 @@ extension GamePlay {
         }
         glider.hDesiredVel = 0
 
-        if glider.vVel > glider.vDesiredVel {
+        if isGlider4Era {
+            // Glider 4 has no vertical inertia (MoveGlider in
+            // G-PlayActive): the lift or gravity amount is applied to the
+            // position directly each frame, so the glider rides vent tops
+            // several pixels lower than with PRO's eased velocity. While
+            // sliding on grease the slide snap (set by slideIt) is kept
+            // and gravity is skipped, like the original's liftAmount := 0.
+            if !wasSliding {
+                glider.vVel = glider.vDesiredVel
+            }
+        } else if glider.vVel > glider.vDesiredVel {
             glider.vVel -= Self.kVImpulse
             if glider.vVel < glider.vDesiredVel {
                 glider.vVel = glider.vDesiredVel
@@ -445,6 +463,7 @@ extension GamePlay {
     }
 
     func moveGliderNormal(_ glider: Glider) {
+        let wasSliding = glider.sliding
         if !glider.facingRight {
             if glider.sliding {
                 setGliderFrame(glider, 30)
@@ -460,7 +479,7 @@ extension GamePlay {
                 setGliderFrame(glider, glider.tipped ? 1 : 0)
             }
         }
-        moveGlider(glider)
+        moveGlider(glider, wasSliding: wasSliding)
     }
 
     func moveGliderBurning(_ glider: Glider) {

@@ -339,7 +339,9 @@ extension GamePlay {
                 case ObjectWhat.mailboxRt:
                     drawMailboxRight(itsRect, down: 0)
                 case ObjectWhat.floorTrans, ObjectWhat.ceilingTrans:
-                    drawSimpleTransport(what, itsRect)
+                    if !g4Dark {
+                        drawSimpleTransport(what, itsRect)
+                    }
                 case ObjectWhat.invisTrans, ObjectWhat.deluxeTrans:
                     break
                 case ObjectWhat.lightSwitch, ObjectWhat.machineSwitch, ObjectWhat.thermostat,

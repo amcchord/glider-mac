@@ -305,6 +305,12 @@ def compose_glider4_pro_art() -> None:
         ((0, 175, 41, 205), (80, 122, 121, 152)),   # tea kettle
     ], canvas_width=128)
 
+    # Transport sheet: the ceiling-transport slot carries the Glider 4
+    # ceiling duct art (off ducts import as suction transports).
+    compose(4008, [
+        ((0, 97, 48, 110), (0, 16, 48, 29)),  # ceiling duct
+    ])
+
     # Toast frames.
     compose(4009, [((304, 84 + i * 32, 336, 115 + i * 32), (0, i * 29, 32, (i + 1) * 29)) for i in range(6)])
 

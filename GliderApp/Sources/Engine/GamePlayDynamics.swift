@@ -878,8 +878,10 @@ extension GamePlay {
 
             if Int(dinahs[who].dest.top) <= Self.kBalloonStop || Int(dinahs[who].dest.bottom) >= Self.kBalloonStart {
                 addWorkRect(dinahs[who].whole)
-                addSparkle(dinahs[who].dest)
-                playSound(Snd.enemyOut, 409)
+                if !isGlider4Era {  // G4 hazards appear/vanish silently
+                    addSparkle(dinahs[who].dest)
+                    playSound(Snd.enemyOut, 409)
+                }
                 dinahs[who].moving = false
                 dinahs[who].vVel = -2
                 dinahs[who].timer = dinahs[who].count
@@ -898,11 +900,11 @@ extension GamePlay {
                 dinahs[who].timer -= 1
                 if dinahs[who].timer <= 0 {
                     dinahs[who].moving = true
-                    if dinahs[who].count < Self.kStartSparkle {
+                    if dinahs[who].count < Self.kStartSparkle, !isGlider4Era {
                         addSparkle(dinahs[who].dest)
                         playSound(Snd.enemyIn, 408)
                     }
-                } else if dinahs[who].timer == Self.kStartSparkle {
+                } else if dinahs[who].timer == Self.kStartSparkle, !isGlider4Era {
                     addSparkle(dinahs[who].dest)
                     playSound(Snd.enemyIn, 408)
                 }
@@ -945,8 +947,10 @@ extension GamePlay {
 
             if Int(dinahs[who].dest.top) <= Self.kCopterStart || Int(dinahs[who].dest.bottom) >= Self.kCopterStop {
                 addWorkRect(dinahs[who].whole)
-                addSparkle(dinahs[who].dest)
-                playSound(Snd.enemyOut, 409)
+                if !isGlider4Era {  // G4 hazards appear/vanish silently
+                    addSparkle(dinahs[who].dest)
+                    playSound(Snd.enemyOut, 409)
+                }
                 dinahs[who].moving = false
                 dinahs[who].vVel = 2
                 dinahs[who].hVel = dinahs[who].type == ObjectWhat.copterLf ? -1 : 1
@@ -966,11 +970,11 @@ extension GamePlay {
                 dinahs[who].timer -= 1
                 if dinahs[who].timer <= 0 {
                     dinahs[who].moving = true
-                    if dinahs[who].count < Self.kStartSparkle {
+                    if dinahs[who].count < Self.kStartSparkle, !isGlider4Era {
                         addSparkle(dinahs[who].dest)
                         playSound(Snd.enemyIn, 408)
                     }
-                } else if dinahs[who].timer == Self.kStartSparkle {
+                } else if dinahs[who].timer == Self.kStartSparkle, !isGlider4Era {
                     addSparkle(dinahs[who].dest)
                     playSound(Snd.enemyIn, 408)
                 }
@@ -1006,8 +1010,10 @@ extension GamePlay {
             if Int(dinahs[who].dest.left) <= 0 || Int(dinahs[who].dest.right) >= GC.roomWide
                 || Int(dinahs[who].dest.bottom) >= Self.kDartStop {
                 addWorkRect(dinahs[who].whole)
-                addSparkle(dinahs[who].dest)
-                playSound(Snd.enemyOut, 409)
+                if !isGlider4Era {  // G4 hazards appear/vanish silently
+                    addSparkle(dinahs[who].dest)
+                    playSound(Snd.enemyOut, 409)
+                }
                 dinahs[who].moving = false
                 dinahs[who].vVel = 2
                 if dinahs[who].type == ObjectWhat.dartLf {
@@ -1035,11 +1041,11 @@ extension GamePlay {
                 dinahs[who].timer -= 1
                 if dinahs[who].timer <= 0 {
                     dinahs[who].moving = true
-                    if dinahs[who].count < Self.kStartSparkle {
+                    if dinahs[who].count < Self.kStartSparkle, !isGlider4Era {
                         addSparkle(dinahs[who].dest)
                         playSound(Snd.enemyIn, 408)
                     }
-                } else if dinahs[who].timer == Self.kStartSparkle {
+                } else if dinahs[who].timer == Self.kStartSparkle, !isGlider4Era {
                     addSparkle(dinahs[who].dest)
                     playSound(Snd.enemyIn, 408)
                 }
