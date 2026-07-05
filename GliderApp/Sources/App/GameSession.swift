@@ -103,7 +103,22 @@ final class GameSession: ObservableObject {
             guard let self else { return }
             self.stopTimer()
             self.recordHighScore(score)
+            MusicPlayer.shared.play(mode: .wholeScore)
             self.phase = .gameOver(outcome, score: score)
+        }
+        play.onRoomTransition = { kick in
+            if kick {
+                MusicPlayer.shared.kick()
+            } else {
+                MusicPlayer.shared.prod()
+            }
+        }
+        play.onStereoToggled = { isOn in
+            if isOn {
+                MusicPlayer.shared.play(mode: .gameScore)
+            } else {
+                MusicPlayer.shared.stop()
+            }
         }
     }
 
@@ -115,16 +130,16 @@ final class GameSession: ObservableObject {
         wireCallbacks()
         play.newGame()
         frame = play.currentFrameImage()
+        phase = .banner
         if bannerText.isEmpty {
             beginPlay()
-        } else {
-            phase = .banner
         }
     }
 
     func beginPlay() {
         guard case .banner = phase else { return }
         phase = .playing
+        MusicPlayer.shared.play(mode: .gameScore)
         startTimer()
     }
 
@@ -132,9 +147,11 @@ final class GameSession: ObservableObject {
         switch phase {
         case .playing:
             stopTimer()
+            MusicPlayer.shared.stop()
             phase = .paused
         case .paused:
             phase = .playing
+            MusicPlayer.shared.play(mode: .gameScore)
             startTimer()
         default:
             break
@@ -143,6 +160,7 @@ final class GameSession: ObservableObject {
 
     func quitGame() {
         stopTimer()
+        MusicPlayer.shared.play(mode: .wholeScore)
         phase = .gameOver(.quit, score: play.theScore)
     }
 
@@ -230,6 +248,7 @@ final class GameSession: ObservableObject {
         play.renderFrame()
         frame = play.currentFrameImage()
         phase = .playing
+        MusicPlayer.shared.play(mode: .gameScore)
         startTimer()
     }
 

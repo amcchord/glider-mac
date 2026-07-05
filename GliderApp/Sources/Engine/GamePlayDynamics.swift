@@ -749,6 +749,9 @@ extension GamePlay {
     private func handleStereo(_ who: Int) {
         guard dinahs[who].timer > 0 else { return }
         dinahs[who].timer -= 1
+        if dinahs[who].timer == 0 {
+            onStereoToggled(dinahs[who].active)
+        }
         if dinahs[who].timer == 1 {
             if dinahs[who].active {
                 playSound(Snd.macOn, 401)

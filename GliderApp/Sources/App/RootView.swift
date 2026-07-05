@@ -46,6 +46,7 @@ struct HousePickerView: View {
     @EnvironmentObject var model: AppModel
     @State private var houses: [HouseBundle] = []
     @State private var selection: HouseBundle?
+    @State private var musicEnabled = MusicPlayer.shared.isEnabled
 
     var body: some View {
         HSplitView {
@@ -93,6 +94,17 @@ struct HousePickerView: View {
 
                     Spacer()
 
+                    Button {
+                        musicEnabled.toggle()
+                        MusicPlayer.shared.isEnabled = musicEnabled
+                        if musicEnabled {
+                            MusicPlayer.shared.play(mode: .wholeScore)
+                        }
+                    } label: {
+                        Image(systemName: musicEnabled ? "speaker.wave.2.fill" : "speaker.slash")
+                    }
+                    .help(musicEnabled ? "Turn music off" : "Turn music on")
+
                     Button("Open Other…") {
                         openOtherHouse()
                     }
@@ -106,6 +118,10 @@ struct HousePickerView: View {
         .onAppear {
             houses = AssetStore.bundledHouses
             selection = houses.first { $0.name == "Slumberland" } ?? houses.first
+            MusicPlayer.shared.play(mode: .wholeScore)
+        }
+        .onDisappear {
+            MusicPlayer.shared.stop()
         }
     }
 

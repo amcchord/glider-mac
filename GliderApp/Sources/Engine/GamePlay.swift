@@ -17,6 +17,12 @@ final class GamePlay {
     var playSound: (_ soundIndex: Int, _ priority: Int) -> Void = { _, _ in }
     var onGameOver: (_ outcome: GameOutcome, _ score: Int) -> Void = { _, _ in }
     var onScoreChanged: () -> Void = {}
+    /// Room transition hook for the music sequencer: `kick` for stairs,
+    /// ducts, mailboxes and transports; otherwise a gentle "prod"
+    /// (SetMusicalMode in the original).
+    var onRoomTransition: (_ kick: Bool) -> Void = { _ in }
+    /// A stereo object was switched, toggling the game music.
+    var onStereoToggled: (_ isOn: Bool) -> Void = { _ in }
 
     // Offscreen maps (backSrcMap / workSrcMap in the original)
     let backMap = PixelMap(width: GC.roomWide, height: GC.tileHigh)
@@ -323,6 +329,12 @@ final class GamePlay {
     func moveRoomToRoom(_ glider: Glider, where direction: Int) {
         handleRoomVisitation()
         switch direction {
+        case GC.toRight, GC.toLeft:
+            onRoomTransition(false)  // kProdGameScoreMode
+        default:
+            onRoomTransition(true)  // kKickGameScoreMode
+        }
+        switch direction {
         case GC.toRight:
             insureGliderFacingRight(glider)
             forceThisRoom(localNumbers[GC.eastRoom])
@@ -362,6 +374,7 @@ final class GamePlay {
 
     func transportRoomToRoom(_ glider: Glider) {
         handleRoomVisitation()
+        onRoomTransition(true)  // kKickGameScoreMode
         let sameRoom = transRoom == thisRoomNumber
         if !sameRoom {
             forceThisRoom(transRoom)
