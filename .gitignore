@@ -1,0 +1,7 @@
+Reference/
+Tools/.venv/
+Tools/glidertools/__pycache__/
+GliderApp/Glider.xcodeproj/
+DerivedData/
+.DS_Store
+/Glider.app/

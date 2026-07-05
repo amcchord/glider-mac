@@ -1,0 +1,496 @@
+import CoreGraphics
+import Foundation
+
+/// The result of a finished game.
+enum GameOutcome {
+    case died
+    case wonHouse
+    case quit
+}
+
+/// The live Glider PRO game simulation: a direct port of the play loop from
+/// Play.c / Player.c / Interactions.c / Dynamics*.c, running one room at a
+/// time (classic 512 x 342 single-room view) at 30 fps.
+final class GamePlay {
+    let rt: HouseRuntime
+    let sprites: SpriteStore
+    var playSound: (_ soundIndex: Int, _ priority: Int) -> Void = { _, _ in }
+    var onGameOver: (_ outcome: GameOutcome, _ score: Int) -> Void = { _, _ in }
+    var onScoreChanged: () -> Void = {}
+
+    // Offscreen maps (backSrcMap / workSrcMap in the original)
+    let backMap = PixelMap(width: GC.roomWide, height: GC.tileHigh)
+    let workMap = PixelMap(width: GC.roomWide, height: GC.tileHigh)
+    let finalMap = PixelMap(width: GC.roomWide, height: GC.tileHigh + GC.scoreboardTall)
+
+    // Game state
+    var gameFrame = 0
+    var evenFrame = false
+    var playing = false
+    var gameOver = false
+    var countDown = 0
+    var outcome = GameOutcome.died
+
+    var theGlider = Glider()
+    var theScore = 0
+    var displayedScore = 0
+    var doRollScore = true
+    var mortals = 0
+    var batteryTotal = 0
+    var bandsTotal = 0
+    var foilTotal = 0
+    var showFoil = false
+    var numStarsRemaining = 0
+    var batteryWasEngaged = false
+    var batteryFrame = 0
+
+    // Current room
+    var thisRoomNumber = 0
+    var localNumbers = [Int](repeating: GC.roomIsEmpty, count: 9)
+    var thisBackground = 0
+    var thisTiles = [Int](repeating: 0, count: GC.numTiles)
+    var numLights = 0
+    var leftThresh = GC.leftWallLimit
+    var rightThresh = GC.rightWallLimit
+    var leftOpen = false
+    var rightOpen = false
+    var topOpen = false
+    var bottomOpen = false
+    var shadowVisible = true
+    var takingTheStairs = false
+
+    var thisRoom: Room {
+        get { rt.house.rooms[thisRoomNumber] }
+        set { rt.house.rooms[thisRoomNumber] = newValue }
+    }
+
+    // Locale object state
+    var masterObjects: [MasterObject] = []
+    var numLocalMasterObjects = 0
+    var hotSpots: [HotSpot] = []
+    var dinahs: [Dinah] = []
+    var savedMaps: [SavedMap] = []
+    var flames: [FlameState] = []
+    var tikiFlames: [FlameState] = []
+    var bbqCoals: [FlameState] = []
+    var pendulums: [PendulumState] = []
+    var theStars: [StarState] = []
+    var grease: [GreaseState] = []
+    var bands: [BandState] = []
+    var sparkles = [SparkleState](repeating: SparkleState(), count: GC.maxSparkles)
+    var flyingPoints = [FlyingPoint](repeating: FlyingPoint(), count: GC.maxFlyingPts)
+    var shreds: [ShredState] = []
+    var triggers = [TriggerState](repeating: TriggerState(), count: GC.maxTriggers)
+    var clockFrame = 0
+    var numChimes = 0
+    var bandHitLast = -1
+
+    // Transit state
+    var transRoom = 0
+    var transRect = QDRect.zero
+    var linkedToWhat = GC.linkedToOther
+    var rightClip = GC.roomWide
+    var leftClip = 0
+
+    // Restore-from-background rects processed after each present
+    var back2WorkRects: [QDRect] = []
+
+    // Telephone / chimes ambience
+    private var phoneNextRing = 0
+    private var phoneRings = 0
+    private var phoneDelay = 0
+    private var chimesNextRing = 0
+
+    var input = GameInput()
+
+    var newState = false  // set by setObjectState
+
+    init(rt: HouseRuntime, sprites: SpriteStore) {
+        self.rt = rt
+        self.sprites = sprites
+    }
+
+    func randomInt(_ range: Int) -> Int {
+        if range <= 0 {
+            return 0
+        }
+        return Int.random(in: 0..<range)
+    }
+
+    // MARK: - Game setup (NewGame)
+
+    func newGame() {
+        gameOver = false
+        rt.setObjectsToDefaults(isPlayMusicGame: false)
+        let firstRoom = rt.firstRoomNumber()
+        guard firstRoom >= 0 else { return }
+        forceThisRoom(firstRoom)
+        determineRoomOpenings()
+        nilSavedMaps()
+
+        gameFrame = 0
+        bands.removeAll()
+
+        initGlider()
+        drawLocale()
+        initGarbageRects()
+        startGliderFadingIn(theGlider)
+        initTelephone()
+        playing = true
+        renderFrame()
+    }
+
+    private func initGlider() {
+        // WhereDoesGliderBegin
+        var begin = QDRect(x: 0, y: 0, width: GC.gliderWide, height: GC.gliderHigh)
+        begin.offset(dh: Int(rt.house.initial.h), dv: Int(rt.house.initial.v))
+        theGlider.dest = begin
+
+        numStarsRemaining = rt.countStars()
+        theScore = 0
+        displayedScore = 0
+        mortals = GC.initialGliders
+        batteryTotal = 0
+        bandsTotal = 0
+        foilTotal = 0
+        theGlider.mode = GC.gliderNormal
+        theGlider.facingRight = true
+        theGlider.src = SrcRects.gliderSrc[0]
+        theGlider.mask = SrcRects.gliderSrc[0]
+        showFoil = false
+
+        theGlider.destShadow = QDRect(x: Int(theGlider.dest.left), y: GC.shadowTop, width: GC.gliderWide, height: GC.shadowHigh)
+        theGlider.wholeShadow = theGlider.destShadow
+        theGlider.hVel = 0
+        theGlider.vVel = 0
+        theGlider.hDesiredVel = 0
+        theGlider.vDesiredVel = 0
+        theGlider.tipped = false
+        theGlider.sliding = false
+        theGlider.dontDraw = false
+        theGlider.enteredRect = theGlider.dest
+    }
+
+    private func initTelephone() {
+        phoneNextRing = randomInt(25000) + 5000
+        phoneRings = randomInt(3) + 3
+        phoneDelay = 90
+        chimesNextRing = randomInt(180) + 1
+    }
+
+    func initGarbageRects() {
+        back2WorkRects.removeAll()
+        for i in sparkles.indices {
+            sparkles[i].mode = -1
+        }
+        for i in flyingPoints.indices {
+            flyingPoints[i].mode = -1
+        }
+    }
+
+    func nilSavedMaps() {
+        savedMaps.removeAll()
+    }
+
+    // MARK: - Frame loop (PlayGame body)
+
+    /// Advance the simulation one frame and redraw. Returns false once the
+    /// game has fully ended.
+    @discardableResult
+    func stepFrame() -> Bool {
+        guard playing else { return false }
+        gameFrame += 1
+        evenFrame.toggle()
+
+        handleTelephone()
+        handleDynamics()
+        if !gameOver {
+            getInput()
+            handleInteraction()
+        }
+        handleTriggers()
+        handleBands()
+        if !gameOver {
+            handleGlider(theGlider)
+        }
+        if playing {
+            renderFrame()
+            handleDynamicScoreboard()
+        }
+        if gameOver {
+            countDown -= 1
+            if countDown <= 0 {
+                playing = false
+                onGameOver(outcome, theScore)
+                return false
+            }
+        }
+        return true
+    }
+
+    func flagGameOver(_ result: GameOutcome) {
+        gameOver = true
+        outcome = result
+        countDown = 16
+    }
+
+    private func handleTelephone() {
+        if phoneNextRing == 0 {
+            if phoneDelay == 0 {
+                phoneDelay = 90
+                playSound(Snd.phoneRing, 500)
+                phoneRings -= 1
+                if phoneRings == 0 {
+                    phoneNextRing = randomInt(25000) + 5000
+                    phoneRings = randomInt(3) + 3
+                }
+            } else {
+                phoneDelay -= 1
+            }
+        } else {
+            phoneNextRing -= 1
+        }
+
+        if numChimes > 0 {
+            if chimesNextRing == 0 {
+                if randomInt(2) == 0 {
+                    playSound(Snd.chime1, 203)
+                } else {
+                    playSound(Snd.chime2, 204)
+                }
+                var delayTime = 180 / numChimes
+                if delayTime < 2 {
+                    delayTime = 2
+                }
+                chimesNextRing = randomInt(delayTime) + 1
+            } else {
+                chimesNextRing -= 1
+            }
+        }
+    }
+
+    func strikeChime() {
+        chimesNextRing = 0
+    }
+
+    private func handleDynamicScoreboard() {
+        if theScore > displayedScore {
+            if doRollScore {
+                displayedScore += 13
+                if displayedScore > theScore {
+                    displayedScore = theScore
+                }
+            } else {
+                displayedScore = theScore
+            }
+            playSound(Snd.scoreTik, 101)
+            onScoreChanged()
+        }
+    }
+
+    // MARK: - Rooms (Room.c / Transit.c)
+
+    func forceThisRoom(_ roomNumber: Int) {
+        guard roomNumber >= 0, roomNumber < rt.numberOfRooms else { return }
+        thisRoomNumber = roomNumber
+    }
+
+    func determineRoomOpenings() {
+        let o = rt.openings(for: thisRoom)
+        leftThresh = o.leftThresh
+        rightThresh = o.rightThresh
+        leftOpen = o.leftOpen
+        rightOpen = o.rightOpen
+        topOpen = o.topOpen
+        bottomOpen = o.bottomOpen
+    }
+
+    func readyLevel() {
+        nilSavedMaps()
+        determineRoomOpenings()
+        drawLocale()
+        initGarbageRects()
+    }
+
+    func handleRoomVisitation() {
+        if thisRoom.visited == 0 {
+            rt.house.rooms[thisRoomNumber].visited = 1
+            theScore += GC.roomVisitScore
+        }
+    }
+
+    /// MoveRoomToRoom.
+    func moveRoomToRoom(_ glider: Glider, where direction: Int) {
+        handleRoomVisitation()
+        switch direction {
+        case GC.toRight:
+            insureGliderFacingRight(glider)
+            forceThisRoom(localNumbers[GC.eastRoom])
+            offsetGlider(glider, where: GC.toLeft)
+            var enterRect = QDRect(x: 0, y: 0, width: 48, height: 20)
+            enterRect.offset(dh: 0, dv: GC.gliderStartsDown + Int(thisRoom.leftStart) - 2)
+            glider.enteredRect = enterRect
+        case GC.toLeft:
+            insureGliderFacingLeft(glider)
+            forceThisRoom(localNumbers[GC.westRoom])
+            offsetGlider(glider, where: GC.toRight)
+            var enterRect = QDRect(x: 0, y: 0, width: 48, height: 20)
+            enterRect.offset(dh: GC.roomWide - 48, dv: GC.gliderStartsDown + Int(thisRoom.rightStart) - 2)
+            glider.enteredRect = enterRect
+        case GC.above:
+            forceThisRoom(localNumbers[GC.northRoom])
+            if !takingTheStairs {
+                offsetGlider(glider, where: GC.below)
+                glider.enteredRect = glider.dest
+            } else {
+                readyGliderForTripUpStairs(glider)
+            }
+        case GC.below:
+            forceThisRoom(localNumbers[GC.southRoom])
+            if !takingTheStairs {
+                offsetGlider(glider, where: GC.above)
+                glider.enteredRect = glider.dest
+            } else {
+                readyGliderForTripDownStairs(glider)
+            }
+        default:
+            break
+        }
+        readyLevel()
+        renderFrame()
+    }
+
+    func transportRoomToRoom(_ glider: Glider) {
+        handleRoomVisitation()
+        let sameRoom = transRoom == thisRoomNumber
+        if !sameRoom {
+            forceThisRoom(transRoom)
+        }
+        readyGliderFromTransit(glider, toWhat: linkedToWhat)
+        if !sameRoom {
+            readyLevel()
+        }
+        renderFrame()
+    }
+
+    func moveDuctToDuct(_ glider: Glider) {
+        transportRoomToRoom(glider)
+    }
+
+    func moveMailToMail(_ glider: Glider) {
+        transportRoomToRoom(glider)
+    }
+
+    func offsetGlider(_ glider: Glider, where direction: Int) {
+        switch direction {
+        case GC.toRight:
+            glider.dest.offset(dh: GC.roomWide, dv: 0)
+            glider.destShadow.offset(dh: GC.roomWide, dv: 0)
+            glider.whole = glider.dest
+            glider.wholeShadow = glider.destShadow
+        case GC.toLeft:
+            glider.dest.offset(dh: -GC.roomWide, dv: 0)
+            glider.destShadow.offset(dh: -GC.roomWide, dv: 0)
+            glider.whole = glider.dest
+            glider.wholeShadow = glider.destShadow
+        case GC.above:
+            glider.dest.offset(dh: 0, dv: -GC.tileHigh)
+            glider.whole = glider.dest
+        case GC.below:
+            glider.dest.offset(dh: 0, dv: GC.tileHigh)
+            glider.whole = glider.dest
+        default:
+            break
+        }
+    }
+
+    /// ReadyGliderFromTransit.
+    func readyGliderFromTransit(_ glider: Glider, toWhat: Int) {
+        flagGliderNormal(glider)
+        switch toWhat {
+        case GC.linkedToOther:
+            startGliderTransportingIn(glider)
+            var tempRect = glider.dest
+            centerRectInRect(&tempRect, transRect)
+            glider.dest = tempRect
+            glider.destShadow.left = tempRect.left
+            glider.destShadow.right = tempRect.right
+            glider.whole = glider.dest
+            glider.wholeShadow = glider.destShadow
+            glider.enteredRect = glider.dest
+        case GC.linkedToLeftMailbox:
+            startGliderMailingOut(glider)
+            glider.clip = transRect
+            glider.clip.right -= 64
+            glider.clip.bottom -= 25
+            let tall = glider.dest.height
+            glider.dest.left = glider.clip.right
+            glider.dest.right = glider.dest.left
+            glider.dest.bottom = glider.clip.bottom - 4
+            glider.dest.top = Int16(Int(glider.dest.bottom) - tall)
+            glider.destShadow.left = glider.dest.left
+            glider.destShadow.right = glider.dest.right
+            glider.whole = glider.dest
+            glider.wholeShadow = glider.destShadow
+        case GC.linkedToRightMailbox:
+            startGliderMailingOut(glider)
+            glider.clip = transRect
+            glider.clip.left += 79
+            glider.clip.bottom -= 25
+            let tall = glider.dest.height
+            glider.dest.right = glider.clip.left
+            glider.dest.left = glider.dest.right
+            glider.dest.bottom = glider.clip.bottom - 4
+            glider.dest.top = Int16(Int(glider.dest.bottom) - tall)
+            glider.destShadow.left = glider.dest.left
+            glider.destShadow.right = glider.dest.right
+            glider.whole = glider.dest
+            glider.wholeShadow = glider.destShadow
+        case GC.linkedToCeilingDuct:
+            startGliderDuctingIn(glider)
+            var tempRect = glider.dest
+            centerRectInRect(&tempRect, transRect)
+            let tall = tempRect.height
+            glider.dest.left = tempRect.left
+            glider.dest.right = tempRect.right
+            glider.dest.top = tempRect.top
+            glider.dest.bottom = glider.dest.top
+            glider.dest.offset(dh: 0, dv: -tall)
+            glider.destShadow.left = tempRect.left
+            glider.destShadow.right = tempRect.right
+            glider.whole = glider.dest
+            glider.wholeShadow = glider.destShadow
+        default:
+            break
+        }
+    }
+
+    func centerRectInRect(_ rect: inout QDRect, _ outer: QDRect) {
+        let w = rect.width
+        let h = rect.height
+        let left = Int(outer.left) + (outer.width - w) / 2
+        let top = Int(outer.top) + (outer.height - h) / 2
+        rect = QDRect(x: left, y: top, width: w, height: h)
+    }
+
+    /// GetUpStairsRightEdge.
+    func upStairsRightEdge() -> Int {
+        for objOpt in thisRoom.objects {
+            if let obj = objOpt, obj.what == ObjectWhat.downStairs,
+               case let .transport(topLeft, _, _, _, _) = obj.data {
+                return Int(topLeft.h) + (SrcRects.object[ObjectWhat.downStairs]?.width ?? 160) - 1
+            }
+        }
+        return GC.roomWide
+    }
+
+    func downStairsLeftEdge() -> Int {
+        for objOpt in thisRoom.objects {
+            if let obj = objOpt, obj.what == ObjectWhat.upStairs,
+               case let .transport(topLeft, _, _, _, _) = obj.data {
+                return Int(topLeft.h) + 1
+            }
+        }
+        return 0
+    }
+}

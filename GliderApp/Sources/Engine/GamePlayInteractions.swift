@@ -1,0 +1,755 @@
+import Foundation
+
+/// Collision and interaction handling - ported from Interactions.c.
+extension GamePlay {
+    private static let kFloorVentLift = -6
+    private static let kCeilingVentDrop = 8
+    private static let kFanStrength = 12
+    private static let kBatterySupply = 50
+    private static let kHeliumSupply = 150
+    private static let kBandsSupply = 8
+    private static let kFoilSupply = 8
+
+    func sectGlider(_ glider: Glider, _ rect: QDRect, _ scrutinize: Bool) -> Bool {
+        var glideBounds = glider.dest
+        if glider.mode == GC.gliderBurning {
+            glideBounds.top += 6
+        }
+        if scrutinize {
+            glideBounds.left += 5
+            glideBounds.top += 5
+            glideBounds.right -= 5
+            glideBounds.bottom -= 5
+        }
+        if rect.bottom < glideBounds.top { return false }
+        if rect.top > glideBounds.bottom { return false }
+        if rect.right < glideBounds.left { return false }
+        if rect.left > glideBounds.right { return false }
+        return true
+    }
+
+    func gliderInRect(_ glider: Glider, _ rect: QDRect) -> Bool {
+        let b = glider.dest
+        if b.top < rect.top { return false }
+        if b.bottom > rect.bottom { return false }
+        if b.left < rect.left { return false }
+        if b.right > rect.right { return false }
+        return true
+    }
+
+    /// GliderHitTop: foil bounce logic against dissolve objects.
+    func gliderHitTop(_ glider: Glider, _ rect: QDRect) -> Bool {
+        var glideBounds = QDRect(
+            top: glider.dest.top + 5, left: glider.dest.left + 5,
+            bottom: glider.dest.bottom - 5, right: glider.dest.right - 5)
+        glideBounds.left = Int16(Int(glideBounds.left) - glider.wasHVel)
+        glideBounds.right = Int16(Int(glideBounds.right) - glider.wasHVel)
+
+        var hitTop = true
+        if rect.bottom < glideBounds.top {
+            hitTop = false
+        } else if rect.top > glideBounds.bottom {
+            hitTop = false
+        } else if rect.right < glideBounds.left {
+            hitTop = false
+        } else if rect.left > glideBounds.right {
+            hitTop = false
+        }
+
+        if !hitTop {
+            playSound(Snd.foilHit, 400)
+            foilTotal -= 1
+            if foilTotal <= 0 {
+                startGliderFoilLosing(glider)
+            }
+            glideBounds.left = Int16(Int(glideBounds.left) + glider.wasHVel)
+            glideBounds.right = Int16(Int(glideBounds.right) + glider.wasHVel)
+            let offset: Int
+            if glider.hVel > 0 {
+                offset = 2 + Int(glideBounds.right) - Int(rect.left)
+            } else {
+                offset = 2 + Int(glideBounds.left) - Int(rect.right)
+            }
+            glider.hVel = -glider.hVel - offset
+        }
+        return hitTop
+    }
+
+    func bounceGlider(_ glider: Glider, _ rect: QDRect) {
+        let glideBounds = glider.dest
+        if (Int(rect.right) - Int(glideBounds.left)) < (Int(glideBounds.right) - Int(rect.left)) {
+            glider.hVel = Int(rect.right) - Int(glideBounds.left)
+        } else {
+            glider.hVel = Int(rect.left) - Int(glideBounds.right)
+        }
+        if foilTotal > 0 {
+            playSound(Snd.foilHit, 400)
+        } else {
+            playSound(Snd.hitWall, 100)
+        }
+    }
+
+    // MARK: - Room escape checks
+
+    func checkEscapeUp(_ glider: Glider) {
+        if topOpen {
+            if Int(glider.dest.top) < GC.noCeilingLimit {
+                moveRoomToRoom(glider, where: GC.above)
+            }
+        } else if thisBackground == GC.dirt {
+            let leftTile = Int(glider.dest.left) >> 6
+            let rightTile = Int(glider.dest.right) >> 6
+            if leftTile >= 0, leftTile < 8, rightTile >= 0, rightTile < 8,
+               (thisTiles[leftTile] == 5 || thisTiles[leftTile] == 6),
+               (thisTiles[rightTile] == 5 || thisTiles[rightTile] == 6) {
+                if Int(glider.dest.top) < GC.noCeilingLimit {
+                    moveRoomToRoom(glider, where: GC.above)
+                }
+            } else {
+                glider.vVel = GC.ceilingLimit - Int(glider.dest.top)
+            }
+        } else {
+            glider.vVel = GC.ceilingLimit - Int(glider.dest.top)
+        }
+    }
+
+    func checkEscapeDown(_ glider: Glider) {
+        func hitFloor() {
+            if glider.ignoreGround {
+                if Int(glider.dest.bottom) > GC.noFloorLimit {
+                    moveRoomToRoom(glider, where: GC.below)
+                }
+            } else {
+                glider.vVel = GC.floorLimit - Int(glider.dest.bottom)
+                startGliderFadingOut(glider)
+                playSound(Snd.fadeOut, 901)
+            }
+        }
+
+        if bottomOpen {
+            if Int(glider.dest.bottom) > GC.noFloorLimit {
+                moveRoomToRoom(glider, where: GC.below)
+            }
+        } else if thisBackground == GC.dirt {
+            let leftTile = Int(glider.dest.left) >> 6
+            let rightTile = Int(glider.dest.right) >> 6
+            if leftTile >= 0, leftTile < 8, rightTile >= 0, rightTile < 8,
+               (thisTiles[leftTile] == 2 || thisTiles[leftTile] == 3),
+               (thisTiles[rightTile] == 2 || thisTiles[rightTile] == 3) {
+                if Int(glider.dest.bottom) > GC.noFloorLimit {
+                    moveRoomToRoom(glider, where: GC.below)
+                }
+            } else {
+                hitFloor()
+            }
+        } else {
+            hitFloor()
+        }
+    }
+
+    func checkRoofCollision(_ glider: Glider) {
+        let offset = (Int(glider.dest.left) + GC.halfGliderWide) >> 6
+        guard offset >= 0, offset <= 7, !glider.sliding else { return }
+        let tileOver = thisTiles[offset]
+        let x = Int(glider.dest.left) + GC.halfGliderWide - (offset << 6)
+        var collides = false
+        switch tileOver {
+        case 1:
+            collides = x > (250 - Int(glider.dest.bottom))
+        case 2:
+            collides = x > (186 - Int(glider.dest.bottom))
+        case 5:
+            collides = (64 - x) > (186 - Int(glider.dest.bottom))
+        case 6:
+            collides = (64 - x) > (250 - Int(glider.dest.bottom))
+        default:
+            collides = true
+        }
+        if collides {
+            glider.vVel = GC.floorLimit - Int(glider.dest.bottom)
+            startGliderFadingOut(glider)
+            playSound(Snd.fadeOut, 901)
+        }
+    }
+
+    func checkEscapeLeft(_ glider: Glider) {
+        if leftThresh == GC.leftWallLimit {
+            if glider.ignoreLeft {
+                if Int(glider.dest.left) < GC.noLeftWallLimit {
+                    moveRoomToRoom(glider, where: GC.toLeft)
+                }
+            } else {
+                if foilTotal > 0 {
+                    playSound(Snd.foilHit, 400)
+                } else {
+                    playSound(Snd.hitWall, 100)
+                }
+                let offset = GC.leftWallLimit - Int(glider.dest.left)
+                glider.hVel = -glider.hVel + offset
+            }
+        } else {
+            moveRoomToRoom(glider, where: GC.toLeft)
+        }
+    }
+
+    func checkEscapeRight(_ glider: Glider) {
+        if rightThresh == GC.rightWallLimit {
+            if glider.ignoreRight {
+                if Int(glider.dest.right) > GC.noRightWallLimit {
+                    moveRoomToRoom(glider, where: GC.toRight)
+                }
+            } else {
+                if foilTotal > 0 {
+                    playSound(Snd.foilHit, 400)
+                } else {
+                    playSound(Snd.hitWall, 100)
+                }
+                let offset = GC.rightWallLimit - Int(glider.dest.right)
+                glider.hVel = -glider.hVel + offset
+            }
+        } else {
+            moveRoomToRoom(glider, where: GC.toRight)
+        }
+    }
+
+    func checkGliderInRoom(_ glider: Glider) {
+        guard glider.mode == GC.gliderNormal || glider.mode == GC.gliderFaceLeft
+                || glider.mode == GC.gliderFaceRight || glider.mode == GC.gliderBurning else {
+            return
+        }
+
+        func burnOut() {
+            glider.wasMode = 0
+            startGliderFadingOut(glider)
+            playSound(Snd.fadeOut, 901)
+        }
+
+        if Int(glider.dest.top) < GC.ceilingLimit {
+            if glider.mode == GC.gliderBurning {
+                burnOut()
+            } else {
+                checkEscapeUp(glider)
+            }
+        } else if Int(glider.dest.bottom) > GC.floorLimit {
+            if glider.mode == GC.gliderBurning {
+                burnOut()
+            } else {
+                checkEscapeDown(glider)
+            }
+        } else if thisBackground == GC.roof, Int(glider.dest.bottom) > GC.roofLimit {
+            checkRoofCollision(glider)
+        }
+
+        if Int(glider.dest.left) < leftThresh {
+            if glider.mode == GC.gliderBurning {
+                burnOut()
+            } else {
+                checkEscapeLeft(glider)
+            }
+        } else if Int(glider.dest.right) > rightThresh {
+            if glider.mode == GC.gliderBurning {
+                burnOut()
+            } else {
+                checkEscapeRight(glider)
+            }
+        }
+    }
+
+    // MARK: - Rewards
+
+    func handleRewards(_ glider: Glider, _ hotIndex: Int) {
+        let whoLinked = hotSpots[hotIndex].who
+        let bounds = hotSpots[hotIndex].bounds
+        guard let object = masterObjects[whoLinked].theObject else { return }
+        let objectNum = masterObjects[whoLinked].objectNum
+
+        switch object.what {
+        case ObjectWhat.redClock:
+            if setObjectState(room: thisRoomNumber, object: objectNum, action: 0, local: whoLinked) {
+                playSound(Snd.beeps, 800)
+                restoreFromSavedMap(where_: thisRoomNumber, who: objectNum, doSparkle: false)
+                addFlyingPoint(bounds, points: 100, hVel: glider.hVel / 2, vVel: glider.vVel / 2)
+                glider.hVel /= 4
+                glider.vVel /= 4
+                theScore += GC.redClockPoints
+                redrawAllGrease()
+            }
+            hotSpots[hotIndex].isOn = false
+        case ObjectWhat.blueClock:
+            if setObjectState(room: thisRoomNumber, object: objectNum, action: 0, local: whoLinked) {
+                playSound(Snd.buzzer, 801)
+                restoreFromSavedMap(where_: thisRoomNumber, who: objectNum, doSparkle: false)
+                addFlyingPoint(bounds, points: 300, hVel: glider.hVel / 2, vVel: glider.vVel / 2)
+                glider.hVel /= 4
+                glider.vVel /= 4
+                theScore += GC.blueClockPoints
+                redrawAllGrease()
+            }
+            hotSpots[hotIndex].isOn = false
+        case ObjectWhat.yellowClock:
+            if setObjectState(room: thisRoomNumber, object: objectNum, action: 0, local: whoLinked) {
+                playSound(Snd.ding, 802)
+                restoreFromSavedMap(where_: thisRoomNumber, who: objectNum, doSparkle: false)
+                addFlyingPoint(bounds, points: 500, hVel: glider.hVel / 2, vVel: glider.vVel / 2)
+                glider.hVel /= 4
+                glider.vVel /= 4
+                theScore += GC.yellowClockPoints
+                redrawAllGrease()
+            }
+            hotSpots[hotIndex].isOn = false
+        case ObjectWhat.cuckoo:
+            if setObjectState(room: thisRoomNumber, object: objectNum, action: 0, local: whoLinked) {
+                playSound(Snd.cuckoo, 805)
+                restoreFromSavedMap(where_: thisRoomNumber, who: objectNum, doSparkle: false)
+                stopPendulum(where_: thisRoomNumber, who: objectNum)
+                addFlyingPoint(bounds, points: 1000, hVel: glider.hVel / 2, vVel: glider.vVel / 2)
+                glider.hVel /= 4
+                glider.vVel /= 4
+                theScore += GC.cuckooClockPoints
+                redrawAllGrease()
+            }
+            hotSpots[hotIndex].isOn = false
+        case ObjectWhat.paper:
+            if setObjectState(room: thisRoomNumber, object: objectNum, action: 0, local: whoLinked) {
+                playSound(Snd.energize, 803)
+                restoreFromSavedMap(where_: thisRoomNumber, who: objectNum, doSparkle: false)
+                addSparkle(bounds)
+                glider.hVel /= 2
+                glider.vVel /= 2
+                mortals += 1
+                onScoreChanged()
+                redrawAllGrease()
+            }
+            hotSpots[hotIndex].isOn = false
+        case ObjectWhat.battery:
+            if setObjectState(room: thisRoomNumber, object: objectNum, action: 0, local: whoLinked) {
+                playSound(Snd.energize, 803)
+                restoreFromSavedMap(where_: thisRoomNumber, who: objectNum, doSparkle: false)
+                addSparkle(bounds)
+                glider.hVel /= 2
+                glider.vVel /= 2
+                if batteryTotal > 0 {
+                    batteryTotal += Self.kBatterySupply
+                } else {
+                    batteryTotal = Self.kBatterySupply
+                }
+                onScoreChanged()
+                redrawAllGrease()
+            }
+            hotSpots[hotIndex].isOn = false
+        case ObjectWhat.bands:
+            if setObjectState(room: thisRoomNumber, object: objectNum, action: 0, local: whoLinked) {
+                playSound(Snd.energize, 803)
+                restoreFromSavedMap(where_: thisRoomNumber, who: objectNum, doSparkle: false)
+                addSparkle(bounds)
+                glider.hVel /= 2
+                glider.vVel /= 2
+                bandsTotal += Self.kBandsSupply
+                onScoreChanged()
+                redrawAllGrease()
+            }
+            hotSpots[hotIndex].isOn = false
+        case ObjectWhat.greaseRt, ObjectWhat.greaseLf:
+            if setObjectState(room: thisRoomNumber, object: objectNum, action: 0, local: whoLinked) {
+                spillGrease(who: masterObjects[whoLinked].dynaNum, index: masterObjects[whoLinked].hotNum)
+            }
+            hotSpots[hotIndex].isOn = false
+        case ObjectWhat.foil:
+            if setObjectState(room: thisRoomNumber, object: objectNum, action: 0, local: whoLinked) {
+                playSound(Snd.energize, 803)
+                restoreFromSavedMap(where_: thisRoomNumber, who: objectNum, doSparkle: false)
+                addSparkle(bounds)
+                glider.hVel /= 2
+                glider.vVel /= 2
+                foilTotal += Self.kFoilSupply
+                startGliderFoilGoing(glider)
+                onScoreChanged()
+                redrawAllGrease()
+            }
+            hotSpots[hotIndex].isOn = false
+        case ObjectWhat.invisBonus:
+            var points = 0
+            if case let .bonus(_, _, p, _, _) = object.data {
+                points = Int(p)
+            }
+            if setObjectState(room: thisRoomNumber, object: objectNum, action: 0, local: whoLinked) {
+                playSound(Snd.bonus, 812)
+                addFlyingPoint(bounds, points: points, hVel: glider.hVel / 2, vVel: glider.vVel / 2)
+                glider.hVel /= 4
+                glider.vVel /= 4
+                theScore += points
+            }
+            hotSpots[hotIndex].isOn = false
+        case ObjectWhat.star:
+            if setObjectState(room: thisRoomNumber, object: objectNum, action: 0, local: whoLinked) {
+                playSound(Snd.energize, 803)
+                restoreFromSavedMap(where_: thisRoomNumber, who: objectNum, doSparkle: false)
+                addSparkle(bounds)
+                stopStar(where_: thisRoomNumber, who: objectNum)
+                numStarsRemaining -= 1
+                if numStarsRemaining <= 0 {
+                    flagGameOver(.wonHouse)
+                }
+                redrawAllGrease()
+                theScore += GC.starPoints
+            }
+            hotSpots[hotIndex].isOn = false
+        case ObjectWhat.helium:
+            if setObjectState(room: thisRoomNumber, object: objectNum, action: 0, local: whoLinked) {
+                playSound(Snd.energize, 803)
+                restoreFromSavedMap(where_: thisRoomNumber, who: objectNum, doSparkle: false)
+                addSparkle(bounds)
+                glider.hVel /= 2
+                glider.vVel /= 2
+                if batteryTotal < 0 {
+                    batteryTotal -= Self.kHeliumSupply
+                } else {
+                    batteryTotal = -Self.kHeliumSupply
+                }
+                onScoreChanged()
+                redrawAllGrease()
+            }
+            hotSpots[hotIndex].isOn = false
+        default:
+            break
+        }
+    }
+
+    // MARK: - Switches
+
+    func handleSwitches(_ hotIndex: Int) {
+        if hotSpots[hotIndex].stillOver {
+            return
+        }
+        let whoLinked = hotSpots[hotIndex].who
+        let roomLinked = masterObjects[whoLinked].roomLink
+        let objectLinked = masterObjects[whoLinked].objectLink
+        let linkIndex = masterObjects[whoLinked].localLink
+        guard let switchObject = masterObjects[whoLinked].theObject else { return }
+        var switchType: Int16 = GC.toggle
+        if case let .switchObj(_, _, _, _, type) = switchObject.data {
+            switchType = Int16(type)
+        }
+
+        if setObjectState(room: roomLinked, object: objectLinked, action: switchType, local: linkIndex) {
+            var newRect = hotSpots[hotIndex].bounds
+            switch switchObject.what {
+            case ObjectWhat.lightSwitch:
+                playSound(Snd.switchSnd, 700)
+                drawLightSwitch(newRect, state: newState)
+            case ObjectWhat.machineSwitch:
+                playSound(Snd.switchSnd, 700)
+                drawMachineSwitch(newRect, state: newState)
+            case ObjectWhat.thermostat:
+                playSound(Snd.switchSnd, 700)
+                drawThermostat(newRect, state: newState)
+            case ObjectWhat.powerSwitch:
+                playSound(Snd.switchSnd, 700)
+                drawPowerSwitch(newRect, state: newState)
+            case ObjectWhat.knifeSwitch:
+                playSound(Snd.switchSnd, 700)
+                drawKnifeSwitch(newRect, state: newState)
+            default:
+                break
+            }
+            copyRectBackToWork(&newRect)
+
+            if linkIndex != -1, let linkedObj = masterObjects[linkIndex].theObject {
+                switch linkedObj.what {
+                case ObjectWhat.redClock, ObjectWhat.blueClock, ObjectWhat.yellowClock,
+                     ObjectWhat.paper, ObjectWhat.battery, ObjectWhat.bands,
+                     ObjectWhat.foil, ObjectWhat.star, ObjectWhat.helium:
+                    restoreFromSavedMap(where_: roomLinked, who: objectLinked, doSparkle: true)
+                case ObjectWhat.cuckoo:
+                    restoreFromSavedMap(where_: roomLinked, who: objectLinked, doSparkle: true)
+                    stopPendulum(where_: roomLinked, who: objectLinked)
+                case ObjectWhat.greaseRt, ObjectWhat.greaseLf:
+                    spillGrease(who: masterObjects[linkIndex].dynaNum, index: masterObjects[linkIndex].hotNum)
+                case ObjectWhat.soundTrigger:
+                    playSound(Snd.trigger, 999)
+                case ObjectWhat.ceilingLight, ObjectWhat.lightBulb, ObjectWhat.tableLamp,
+                     ObjectWhat.hipLamp, ObjectWhat.decoLamp, ObjectWhat.flourescent,
+                     ObjectWhat.trackLight, ObjectWhat.invisLight:
+                    redrawRoomLighting()
+                case ObjectWhat.toaster:
+                    toggleToaster(masterObjects[linkIndex].dynaNum)
+                case ObjectWhat.macPlus:
+                    toggleMacPlus(masterObjects[linkIndex].dynaNum)
+                case ObjectWhat.guitar:
+                    playSound(Snd.chord, 302)
+                case ObjectWhat.tv:
+                    toggleTV(masterObjects[linkIndex].dynaNum)
+                case ObjectWhat.coffee:
+                    toggleCoffee(masterObjects[linkIndex].dynaNum)
+                case ObjectWhat.outlet:
+                    toggleOutlet(masterObjects[linkIndex].dynaNum)
+                case ObjectWhat.vcr:
+                    toggleVCR(masterObjects[linkIndex].dynaNum)
+                case ObjectWhat.stereo:
+                    toggleStereos(masterObjects[linkIndex].dynaNum)
+                case ObjectWhat.microwave:
+                    toggleMicrowave(masterObjects[linkIndex].dynaNum)
+                case ObjectWhat.balloon, ObjectWhat.copterLf, ObjectWhat.copterRt,
+                     ObjectWhat.dartLf, ObjectWhat.dartRt, ObjectWhat.ball,
+                     ObjectWhat.drip, ObjectWhat.fish:
+                    toggleDinahActive(masterObjects[linkIndex].dynaNum)
+                default:
+                    break
+                }
+            }
+        }
+        hotSpots[hotIndex].stillOver = true
+    }
+
+    private func handleMicrowaveAction(_ hotIndex: Int, _ glider: Glider) {
+        if hotSpots[hotIndex].stillOver {
+            return
+        }
+        var killed = false
+        let whoLinked = hotSpots[hotIndex].who
+        guard let object = masterObjects[whoLinked].theObject,
+              case let .appliance(_, _, byte0, _, _, state) = object.data else { return }
+        if state != 0 {
+            let kills = Int(byte0)
+            if (kills & 0x0001) == 0x0001, bandsTotal > 0 {
+                bandsTotal = 0
+                killed = true
+                onScoreChanged()
+            }
+            if (kills & 0x0002) == 0x0002, batteryTotal != 0 {
+                batteryTotal = 0
+                killed = true
+                onScoreChanged()
+            }
+            if (kills & 0x0004) == 0x0004, foilTotal > 0 {
+                foilTotal = 0
+                killed = true
+                startGliderFoilLosing(glider)
+            }
+        }
+        if killed {
+            playSound(Snd.microwaved, 811)
+        }
+    }
+
+    // MARK: - Hot spot dispatch
+
+    func handleHotSpotCollision(_ glider: Glider, _ hotIndex: Int) {
+        func burnOut() {
+            glider.wasMode = 0
+            startGliderFadingOut(glider)
+            playSound(Snd.fadeOut, 901)
+        }
+
+        let action = hotSpots[hotIndex].action
+        let bounds = hotSpots[hotIndex].bounds
+
+        switch action {
+        case GC.liftIt:
+            glider.vDesiredVel = Self.kFloorVentLift
+        case GC.dropIt:
+            glider.vDesiredVel = Self.kCeilingVentDrop
+        case GC.pushItLeft:
+            glider.hDesiredVel += -Self.kFanStrength
+        case GC.pushItRight:
+            glider.hDesiredVel += Self.kFanStrength
+        case GC.dissolveIt:
+            if glider.mode != GC.gliderFadingOut {
+                if foilTotal > 0 || glider.mode == GC.gliderLosingFoil {
+                    if gliderHitTop(glider, bounds) {
+                        startGliderFadingOut(glider)
+                        playSound(Snd.fadeOut, 901)
+                    } else {
+                        if foilTotal > 0 {
+                            foilTotal -= 1
+                            if foilTotal <= 0 {
+                                startGliderFoilLosing(glider)
+                            }
+                        }
+                    }
+                } else {
+                    startGliderFadingOut(glider)
+                    playSound(Snd.fadeOut, 901)
+                }
+            }
+        case GC.rewardIt:
+            handleRewards(glider, hotIndex)
+        case GC.moveItUp:
+            if !glider.heldRight, gliderInRect(glider, bounds) {
+                if glider.mode == GC.gliderBurning {
+                    burnOut()
+                } else {
+                    startGliderGoingUpStairs(glider)
+                }
+            }
+        case GC.moveItDown:
+            if !glider.heldLeft, gliderInRect(glider, bounds) {
+                if glider.mode == GC.gliderBurning {
+                    burnOut()
+                } else {
+                    startGliderGoingDownStairs(glider)
+                }
+            }
+        case GC.switchIt:
+            handleSwitches(hotIndex)
+        case GC.shredIt:
+            if glider.mode != GC.gliderShredding, gliderInRect(glider, bounds) {
+                if foilTotal > 0 || glider.mode == GC.gliderLosingFoil {
+                    playSound(Snd.foilHit, 400)
+                    if foilTotal > 0 {
+                        foilTotal -= 1
+                        if foilTotal <= 0 {
+                            startGliderFoilLosing(glider)
+                        }
+                    }
+                } else {
+                    flagGliderShredding(glider, bounds: bounds)
+                }
+            }
+        case GC.strumIt:
+            if !hotSpots[hotIndex].stillOver {
+                playSound(Snd.chord, 302)
+                hotSpots[hotIndex].stillOver = true
+            }
+        case GC.triggerIt:
+            armTrigger(hotIndex)
+        case GC.burnIt:
+            if glider.mode != GC.gliderBurning, glider.mode != GC.gliderFadingOut {
+                if foilTotal > 0 || glider.mode == GC.gliderLosingFoil {
+                    glider.vDesiredVel = Self.kFloorVentLift
+                    if foilTotal > 0 {
+                        playSound(Snd.sizzle, 413)
+                        foilTotal -= 1
+                        if foilTotal <= 0 {
+                            startGliderFoilLosing(glider)
+                        }
+                    }
+                } else {
+                    flagGliderBurning(glider)
+                }
+            }
+        case GC.slideIt:
+            glider.sliding = true
+            glider.vVel = Int(bounds.top) - Int(glider.dest.bottom)
+        case GC.transportIt:
+            if glider.mode == GC.gliderBurning {
+                burnOut()
+            } else if gliderInRect(glider, bounds),
+                      glider.mode != GC.gliderTransporting,
+                      glider.mode != GC.gliderFadingOut {
+                startGliderTransporting(glider, who: hotSpots[hotIndex])
+            }
+        case GC.ignoreLeftWall:
+            glider.ignoreLeft = true
+        case GC.ignoreRightWall:
+            glider.ignoreRight = true
+        case GC.mailItLeft:
+            if glider.mode == GC.gliderBurning {
+                burnOut()
+            } else if gliderInRect(glider, bounds),
+                      glider.mode != GC.gliderMailOutRight,
+                      glider.mode != GC.gliderMailInLeft,
+                      glider.mode != GC.gliderFadingOut,
+                      (glider.facingRight && !glider.tipped) || (!glider.facingRight && glider.tipped) {
+                startGliderMailingIn(glider, bounds: bounds, who: hotSpots[hotIndex])
+                glider.mode = GC.gliderMailInLeft
+            }
+        case GC.mailItRight:
+            if glider.mode == GC.gliderBurning {
+                burnOut()
+            } else if gliderInRect(glider, bounds),
+                      glider.mode != GC.gliderMailOutLeft,
+                      glider.mode != GC.gliderMailInRight,
+                      glider.mode != GC.gliderFadingOut,
+                      (glider.facingRight && glider.tipped) || (!glider.facingRight && !glider.tipped) {
+                startGliderMailingIn(glider, bounds: bounds, who: hotSpots[hotIndex])
+                glider.mode = GC.gliderMailInRight
+            }
+        case GC.ductItDown:
+            if glider.mode == GC.gliderBurning {
+                burnOut()
+            } else if gliderInRect(glider, bounds),
+                      glider.mode != GC.gliderDuctingDown,
+                      glider.mode != GC.gliderFadingOut {
+                startGliderDuctingDown(glider, bounds: bounds, who: hotSpots[hotIndex])
+            }
+        case GC.ductItUp:
+            if glider.mode == GC.gliderBurning {
+                burnOut()
+            } else if gliderInRect(glider, bounds),
+                      glider.mode != GC.gliderDuctingUp,
+                      glider.mode != GC.gliderDuctingIn,
+                      glider.mode != GC.gliderFadingOut,
+                      !hotSpots[hotIndex].stillOver {
+                startGliderDuctingUp(glider, bounds: bounds, who: hotSpots[hotIndex])
+                hotSpots[hotIndex].stillOver = true
+            }
+        case GC.microwaveIt:
+            if gliderInRect(glider, bounds) {
+                handleMicrowaveAction(hotIndex, glider)
+            }
+        case GC.ignoreGround:
+            glider.ignoreGround = true
+        case GC.bounceIt:
+            bounceGlider(glider, bounds)
+        case GC.chimeIt:
+            if !hotSpots[hotIndex].stillOver {
+                strikeChime()
+                hotSpots[hotIndex].stillOver = true
+            }
+        case GC.webIt:
+            if gliderInRect(glider, bounds), glider.mode != GC.gliderBurning {
+                webGlider(glider, bounds)
+            } else if glider.mode == GC.gliderBurning, gliderInRect(glider, bounds) {
+                burnOut()
+            }
+        case GC.soundIt:
+            if !hotSpots[hotIndex].stillOver {
+                playSound(Snd.trigger, 999)
+                hotSpots[hotIndex].stillOver = true
+            }
+        default:
+            break
+        }
+    }
+
+    func checkForHotSpots() {
+        for i in hotSpots.indices {
+            if hotSpots[i].isOn {
+                if sectGlider(theGlider, hotSpots[i].bounds, hotSpots[i].doScrutinize) {
+                    handleHotSpotCollision(theGlider, i)
+                } else {
+                    hotSpots[i].stillOver = false
+                }
+            }
+        }
+    }
+
+    func handleInteraction() {
+        checkForHotSpots()
+        checkGliderInRoom(theGlider)
+    }
+
+    func webGlider(_ glider: Glider, _ webBounds: QDRect) {
+        let kKillWebbedGlider = 150
+        let hDist = ((Int(webBounds.right) - Int(glider.dest.right)) + (Int(webBounds.left) - Int(glider.dest.left))) >> 3
+        let vDist = ((Int(webBounds.bottom) - Int(glider.dest.bottom)) + (Int(webBounds.top) - Int(glider.dest.top))) >> 3
+
+        if glider.hDesiredVel != 0 {
+            if evenFrame {
+                glider.hVel = hDist
+                glider.vVel = vDist
+                playSound(Snd.webTwang, 310)
+            }
+        } else {
+            glider.hDesiredVel = 0
+            glider.vDesiredVel = 0
+        }
+        glider.wasMode += 1
+        if glider.wasMode >= kKillWebbedGlider {
+            glider.wasMode = 0
+            startGliderFadingOut(glider)
+            playSound(Snd.fadeOut, 901)
+        }
+    }
+}

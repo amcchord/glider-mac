@@ -1,0 +1,255 @@
+import AppKit
+import Combine
+import CoreGraphics
+import Foundation
+
+/// Owns a running game: loads a house bundle, drives the 30 fps loop and
+/// publishes frames for the view layer.
+final class GameSession: ObservableObject {
+    enum Phase {
+        case banner
+        case playing
+        case paused
+        case gameOver(GameOutcome, score: Int)
+    }
+
+    let bundle: HouseBundle
+    let rt: HouseRuntime
+    let sprites: SpriteStore
+    let sounds: SoundPlayer
+    private(set) var play: GamePlay
+
+    @Published var frame: CGImage?
+    @Published var phase: Phase = .banner
+    @Published var bannerText: String = ""
+    @Published var trailerText: String = ""
+
+    private var timer: Timer?
+
+    init?(bundle: HouseBundle) {
+        self.bundle = bundle
+        guard let data = try? Data(contentsOf: bundle.houseDataURL),
+              let house = try? HouseFile.read(data) else {
+            return nil
+        }
+        var boundsRes: [Int: [Int]] = [:]
+        if let boundsURL = bundle.boundsURL,
+           let boundsData = try? Data(contentsOf: boundsURL),
+           let dict = try? JSONSerialization.jsonObject(with: boundsData) as? [String: [Int]] {
+            for (key, value) in dict {
+                if let id = Int(key) {
+                    boundsRes[id] = value
+                }
+            }
+        }
+
+        let mainImages = Bundle.main.resourceURL!
+            .appendingPathComponent("GameAssets").appendingPathComponent("Images")
+        let mainSounds = Bundle.main.resourceURL!
+            .appendingPathComponent("GameAssets").appendingPathComponent("Sounds")
+        let houseImages = bundle.imagesURL
+        let houseSounds = bundle.soundsURL
+
+        let sprites = SpriteStore(resolve: { id in
+            if let houseImages {
+                let url = houseImages.appendingPathComponent("\(id).png")
+                if FileManager.default.fileExists(atPath: url.path) {
+                    return url
+                }
+            }
+            let url = mainImages.appendingPathComponent("\(id).png")
+            if FileManager.default.fileExists(atPath: url.path) {
+                return url
+            }
+            return nil
+        })
+        self.sprites = sprites
+
+        let runtime = HouseRuntime(house: house, boundsResource: boundsRes) { id in
+            sprites.pictExists(id)
+        }
+        self.rt = runtime
+
+        self.sounds = SoundPlayer(urlForID: { id in
+            if let houseSounds {
+                let url = houseSounds.appendingPathComponent("\(id).wav")
+                if FileManager.default.fileExists(atPath: url.path) {
+                    return url
+                }
+            }
+            let url = mainSounds.appendingPathComponent("\(id).wav")
+            if FileManager.default.fileExists(atPath: url.path) {
+                return url
+            }
+            return nil
+        })
+
+        play = GamePlay(rt: runtime, sprites: sprites)
+        bannerText = house.banner.string
+        trailerText = house.trailer.string
+        wireCallbacks()
+    }
+
+    /// Advance past the banner when the user presses any key or clicks.
+    func dismissBanner() {
+        beginPlay()
+    }
+
+    private func wireCallbacks() {
+        play.playSound = { [weak self] index, priority in
+            self?.sounds.play(index, priority: priority)
+        }
+        play.onGameOver = { [weak self] outcome, score in
+            guard let self else { return }
+            self.stopTimer()
+            self.recordHighScore(score)
+            self.phase = .gameOver(outcome, score: score)
+        }
+    }
+
+    /// Sets up a fresh game and shows the house banner; call `beginPlay`
+    /// to start the action.
+    func startNewGame() {
+        stopTimer()
+        play = GamePlay(rt: rt, sprites: sprites)
+        wireCallbacks()
+        play.newGame()
+        frame = play.currentFrameImage()
+        if bannerText.isEmpty {
+            beginPlay()
+        } else {
+            phase = .banner
+        }
+    }
+
+    func beginPlay() {
+        guard case .banner = phase else { return }
+        phase = .playing
+        startTimer()
+    }
+
+    func togglePause() {
+        switch phase {
+        case .playing:
+            stopTimer()
+            phase = .paused
+        case .paused:
+            phase = .playing
+            startTimer()
+        default:
+            break
+        }
+    }
+
+    func quitGame() {
+        stopTimer()
+        phase = .gameOver(.quit, score: play.theScore)
+    }
+
+    private func startTimer() {
+        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / GC.framesPerSecond, repeats: true) { [weak self] _ in
+            self?.tick()
+        }
+        RunLoop.main.add(timer!, forMode: .common)
+    }
+
+    private func stopTimer() {
+        timer?.invalidate()
+        timer = nil
+    }
+
+    private func tick() {
+        guard case .playing = phase else { return }
+        if play.stepFrame() {
+            frame = play.currentFrameImage()
+        }
+    }
+
+    // MARK: - Input
+
+    func setInput(left: Bool, right: Bool, battery: Bool, band: Bool) {
+        play.input.leftHeld = left
+        play.input.rightHeld = right
+        play.input.batteryHeld = battery
+        play.input.bandHeld = band
+    }
+
+    // MARK: - Saved games
+
+    var hasSavedGame: Bool {
+        SavedGameStore.hasSave(for: bundle.name)
+    }
+
+    func saveGame() {
+        switch phase {
+        case .playing, .paused:
+            break
+        default:
+            return
+        }
+        let state = SavedGameState(
+            house: play.rt.house,
+            roomNumber: play.thisRoomNumber,
+            gliderDest: play.theGlider.dest,
+            facingRight: play.theGlider.facingRight,
+            score: play.theScore,
+            mortals: play.mortals,
+            battery: play.batteryTotal,
+            bands: play.bandsTotal,
+            foil: play.foilTotal,
+            starsRemaining: play.numStarsRemaining)
+        try? SavedGameStore.save(state, houseName: bundle.name)
+    }
+
+    func resumeSavedGame() {
+        guard let state = SavedGameStore.load(houseName: bundle.name) else {
+            startNewGame()
+            return
+        }
+        stopTimer()
+        rt.house = state.house
+        play = GamePlay(rt: rt, sprites: sprites)
+        wireCallbacks()
+        play.newGame()
+        // Restore progress on top of the fresh setup.
+        play.theScore = state.score
+        play.displayedScore = state.score
+        play.mortals = state.mortals
+        play.batteryTotal = state.battery
+        play.bandsTotal = state.bands
+        play.foilTotal = state.foil
+        play.numStarsRemaining = state.starsRemaining
+        play.rt.house = state.house
+        play.forceThisRoom(state.roomNumber)
+        play.theGlider.dest = state.gliderDest
+        play.theGlider.whole = state.gliderDest
+        play.theGlider.facingRight = state.facingRight
+        play.theGlider.enteredRect = state.gliderDest
+        play.readyLevel()
+        play.startGliderFadingIn(play.theGlider)
+        play.renderFrame()
+        frame = play.currentFrameImage()
+        phase = .playing
+        startTimer()
+    }
+
+    // MARK: - High scores
+
+    private var scoresKey: String {
+        "highScores-\(bundle.name)"
+    }
+
+    var highScore: Int {
+        UserDefaults.standard.integer(forKey: scoresKey)
+    }
+
+    private func recordHighScore(_ score: Int) {
+        if score > highScore {
+            UserDefaults.standard.set(score, forKey: scoresKey)
+        }
+    }
+
+    deinit {
+        timer?.invalidate()
+    }
+}
