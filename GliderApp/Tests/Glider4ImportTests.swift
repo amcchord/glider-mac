@@ -142,6 +142,42 @@ final class Glider4ImportTests: XCTestCase {
         dumpFrame(play, "/tmp/glider4-balloons.png")
     }
 
+    func testBalloonSpawnsAreRandomized() throws {
+        let g4Houses = AssetStore.bundledGlider4Houses
+        guard let theHouse = g4Houses.first(where: { $0.name == "The House" }) else {
+            throw XCTSkip("The House missing")
+        }
+        let data = try Data(contentsOf: theHouse.url)
+        let bundle = try Glider4Bundle.makeBundle(from: data, name: theHouse.name)
+        guard let session = GameSession(bundle: bundle) else {
+            XCTFail("Could not open bundle")
+            return
+        }
+        let play = session.play
+        play.newGame()
+        // Room 4: "You're invited..." has balloons.
+        play.forceThisRoom(4)
+        play.determineRoomOpenings()
+        play.drawLocale()
+
+        // Watch several respawn cycles: spawn positions must vary.
+        var spawnLefts = Set<Int>()
+        var lastMoving = false
+        for _ in 0..<3000 {
+            play.stepFrame()
+            if let balloon = play.dinahs.first(where: { $0.type == ObjectWhat.balloon }) {
+                if balloon.moving, !lastMoving {
+                    spawnLefts.insert(Int(balloon.dest.left))
+                }
+                lastMoving = balloon.moving
+            }
+            if spawnLefts.count >= 3 {
+                break
+            }
+        }
+        XCTAssertGreaterThanOrEqual(spawnLefts.count, 2, "Balloon spawn position never varied: \(spawnLefts)")
+    }
+
     func testOutletAndPaintingRooms() throws {
         let g4Houses = AssetStore.bundledGlider4Houses
         guard let theHouse = g4Houses.first(where: { $0.name == "The House" }) else {

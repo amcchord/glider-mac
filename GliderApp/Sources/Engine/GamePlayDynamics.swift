@@ -319,7 +319,7 @@ extension GamePlay {
             d.whole = d.dest
         case ObjectWhat.balloon:
             d.dest = zeroCorner(SrcRects.balloonSrc[0])
-            d.dest.offset(dh: Int(rect.left), dv: 0)
+            d.dest.offset(dh: isGlider4Era ? randomInt(400) + 50 : Int(rect.left), dv: 0)
             d.dest.bottom = Int16(Self.kBalloonStart)
             d.dest.top = Int16(Self.kBalloonStart - SrcRects.balloonSrc[0].height)
             d.whole = d.dest
@@ -328,7 +328,7 @@ extension GamePlay {
             d.timer = d.count
         case ObjectWhat.copterLf, ObjectWhat.copterRt:
             d.dest = zeroCorner(SrcRects.copterSrc[0])
-            d.dest.offset(dh: Int(rect.left), dv: 0)
+            d.dest.offset(dh: isGlider4Era ? randomInt(256) + 256 : Int(rect.left), dv: 0)
             d.dest.top = Int16(Self.kCopterStart)
             d.dest.bottom = Int16(Self.kCopterStart + SrcRects.copterSrc[0].height)
             d.whole = d.dest
@@ -340,7 +340,8 @@ extension GamePlay {
         case ObjectWhat.dartLf, ObjectWhat.dartRt:
             d.dest = zeroCorner(SrcRects.dartSrc[0])
             if what == ObjectWhat.dartLf {
-                d.dest.offset(dh: GC.roomWide - SrcRects.dartSrc[0].width, dv: Int(rect.top))
+                let dartTop = isGlider4Era ? randomInt(150) : Int(rect.top)
+                d.dest.offset(dh: GC.roomWide - SrcRects.dartSrc[0].width, dv: dartTop)
                 d.hVel = -Self.kDartVelocity
                 d.frame = 0
             } else {
@@ -818,6 +819,12 @@ extension GamePlay {
                 dinahs[who].moving = false
                 dinahs[who].vVel = -2
                 dinahs[who].timer = dinahs[who].count
+                if isGlider4Era {
+                    // ResetAnimate: left := Randomize(400) + 50
+                    let width = dinahs[who].dest.width
+                    dinahs[who].dest.left = Int16(randomInt(400) + 50)
+                    dinahs[who].dest.right = Int16(Int(dinahs[who].dest.left) + width)
+                }
                 dinahs[who].dest.bottom = Int16(Self.kBalloonStart)
                 dinahs[who].dest.top = Int16(Self.kBalloonStart - SrcRects.balloonSrc[0].height)
                 dinahs[who].whole = dinahs[who].dest
@@ -880,6 +887,10 @@ extension GamePlay {
                 dinahs[who].vVel = 2
                 dinahs[who].hVel = dinahs[who].type == ObjectWhat.copterLf ? -1 : 1
                 dinahs[who].timer = dinahs[who].count
+                if isGlider4Era {
+                    // ResetAnimate: left := Randomize(256) + 256
+                    dinahs[who].position = randomInt(256) + 256
+                }
                 dinahs[who].dest.top = Int16(Self.kCopterStart)
                 dinahs[who].dest.bottom = Int16(Self.kCopterStart + SrcRects.copterSrc[0].height)
                 dinahs[who].dest.left = Int16(dinahs[who].position)
@@ -947,6 +958,10 @@ extension GamePlay {
                     dinahs[who].dest.right = Int16(SrcRects.dartSrc[0].width)
                 }
                 dinahs[who].timer = dinahs[who].count
+                if isGlider4Era {
+                    // ResetAnimate: top := Randomize(150)
+                    dinahs[who].position = randomInt(150)
+                }
                 dinahs[who].dest.top = Int16(dinahs[who].position)
                 dinahs[who].dest.bottom = Int16(dinahs[who].position + SrcRects.dartSrc[0].height)
                 dinahs[who].whole = dinahs[who].dest
