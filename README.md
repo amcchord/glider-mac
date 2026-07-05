@@ -1,33 +1,39 @@
 # Glider for Mac
 
-A native macOS remake of John Calhoun's classic Macintosh game **Glider PRO**,
-built in Swift from the original GPL sources, with the original artwork,
-sounds, and all the classic houses.
+A native macOS remake of John Calhoun's classic Macintosh games **Glider PRO**
+and **Glider 4.0**, built in Swift from the original GPL sources, with the
+original artwork, sounds, music, and every classic house.
 
-Fly a paper airplane through the rooms of a house, riding air vents, dodging
-darts and balloons, collecting stars.
+Fly a paper airplane through the rooms of a house — ride the updrafts from
+vents and candles, dodge darts, balloons and paper-shredders, flip switches,
+duct between rooms, and collect the stars.
 
 ![Slumberland](GliderApp/GameAssets/Images/1000.png)
 
-## Features
+## Highlights
 
-- **Plays the classic Glider PRO houses** — Slumberland, Teddy World,
-  Davis Station, Art Museum, and the rest of the GPL release are bundled,
-  complete with each house's custom artwork and sounds.
-- **Pixel-faithful engine** — the physics, object behaviors, collision rects,
-  and drawing code are ported line-by-line from the original C source
-  (`Reference/GliderPRO`), running at the original 30 fps timing on a crisp
-  integer-scaled 512×342 screen.
-- **Original file format** — houses are read and written byte-for-byte
-  compatible with the classic house format, verified by round-trip tests
-  against all 22 bundled houses.
-- **Built-in house editor** — room canvas with drag placement, an object
-  palette with all ~100 object kinds, an inspector for object properties and
-  switch/transport links, a house map, and one-click "Try Out" playtesting.
-- **Glider 4.0 houses, sights and sounds** — all 22 original Glider 4 houses
-  (*The House*, *House of the Rising Sun*, ...) are bundled and convert to
-  the PRO engine on the fly, carrying the Glider 4-era room backgrounds,
-  object artwork, sound effects, and looping music with them.
+- **All 22 classic Glider PRO houses** — Slumberland, Teddy World, Davis
+  Station, Art Museum, and the rest of the GPL release, complete with each
+  house's embedded custom artwork and sounds.
+- **All 22 original Glider 4.0 houses** — *The House*, *House of the Rising
+  Sun*, *Mad House*, and friends, converted on the fly to the PRO engine
+  while keeping their 1991-era room backgrounds, object artwork, sound
+  effects, and the accelerating duh-dum music.
+- **A pixel-faithful engine** — physics, collision rects, object behaviors,
+  and drawing code ported line-by-line from the original C source, running
+  at the original 30 fps timing on a crisp integer-scaled 512×342 screen.
+- **The original music** — the Glider PRO theme is sequenced from the same
+  seven sound segments the original chained together, and room-to-room
+  movement steers the score exactly like `SetMusicalMode` did.
+- **Byte-exact house files** — houses are read and written in the original
+  binary format, verified by round-trip tests against every bundled house.
+  Houses built here open in real Glider PRO and vice versa.
+- **A built-in house editor** — live room canvas with drag placement, a
+  palette of ~100 object kinds, an inspector for object properties and
+  switch/transport links, a clickable house map, and one-click "Try Out"
+  playtesting from any room.
+- **Modern conveniences** — saved games, per-house best scores, pause,
+  music/airflow toggles, and remappable keys.
 
 ## Controls
 
@@ -35,8 +41,12 @@ darts and balloons, collecting stars.
 | --- | --- |
 | Left / Right arrows | Tilt and glide |
 | Down arrow | Battery boost / helium |
-| Space or Up arrow | Fire rubber band |
+| Space | Fire rubber band |
 | Tab or Escape | Pause |
+
+Remap the four gameplay keys via **Options ▸ Controls…** (⌘⇧K). Music
+(⌘⇧M) and the classic Show Airflow overlay (⌘⇧A) also live in the Options
+menu.
 
 ## Building
 
@@ -46,43 +56,52 @@ Requires Xcode 15+ and [XcodeGen](https://github.com/yonaskolb/XcodeGen)
 ```bash
 cd GliderApp
 xcodegen generate
-xcodebuild -project Glider.xcodeproj -scheme Glider build
+xcodebuild -project Glider.xcodeproj -scheme Glider -configuration Release build
 ```
 
-The built `Glider.app` is fully self-contained — all art, sounds, and houses
-are inside the bundle.
+The built `Glider.app` is fully self-contained — all art, sounds, music, and
+houses live inside the bundle. Run the test suite with:
+
+```bash
+xcodebuild -project Glider.xcodeproj -scheme Glider test
+```
 
 ## Regenerating game assets
 
-The original resources are extracted from the GPL source releases:
+All game assets are extracted from the GPL source releases and committed to
+the repo, so this step is only needed when changing the pipeline:
 
 ```bash
 git clone https://github.com/softdorothy/GliderPRO Reference/GliderPRO
 git clone https://github.com/softdorothy/Glider4   Reference/Glider4
 python3 -m venv Tools/.venv
-Tools/.venv/bin/pip install rsrcfork pillow
+Tools/.venv/bin/pip install -r Tools/requirements.txt
 Tools/.venv/bin/python Tools/extract_assets.py
 ```
 
-This decodes the `Glider PRO.r` resource file (PICT images to PNG, snd
-resources to WAV) and unpacks every BinHex'd classic house — data fork,
-custom art, sounds, and room-bounds resources — into
-`GliderApp/GameAssets/`.
+This decodes the `Glider PRO.r` Rez file (PICT images → PNG, snd resources →
+WAV), unpacks every BinHex'd classic house (data fork, custom art, sounds,
+room-bounds resources), extracts the Glider 4 art/sound resources, and
+re-cuts the Glider 4 sprites into PRO sheet layouts.
 
 ## Project layout
 
-- `GliderApp/Sources/Engine` — platform-agnostic game engine (house file
-  I/O, physics, object behaviors, software renderer). No AppKit; ports to
-  iOS unchanged.
-- `GliderApp/Sources/App` — macOS shell: house picker, game screen,
-  sound playback, saved games.
+- `GliderApp/Sources/Engine` — the platform-agnostic game engine: house file
+  I/O, physics, object behaviors, and a software renderer (CoreGraphics +
+  Foundation only, no AppKit — it ports to iOS unchanged).
+- `GliderApp/Sources/App` — the macOS shell: house picker, game screen,
+  sound/music playback, settings, saved games.
 - `GliderApp/Sources/Editor` — the house editor.
-- `Tools/` — Python asset-extraction pipeline.
-- `Reference/` — the original GPL sources (not part of the app).
+- `GliderApp/GameAssets` — extracted art, sounds, and houses (committed).
+- `Tools/` — the Python asset-extraction pipeline.
+- `Reference/` — the original GPL sources (git-ignored; clone as above).
+
+See [AGENTS.md](AGENTS.md) for a deep dive into the architecture, the
+porting conventions, and how the Glider 4 conversion works.
 
 ## Credits
 
-Glider, Glider PRO, and all original artwork and sounds are by
+Glider, Glider PRO, and all original artwork, sounds, and music are by
 **John Calhoun**, originally published by Casady & Greene, and released
 under the GPL at [softdorothy](https://github.com/softdorothy). This remake
 is a tribute to one of the all-time great Mac games.
