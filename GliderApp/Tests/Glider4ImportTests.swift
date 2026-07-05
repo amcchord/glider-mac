@@ -1,3 +1,4 @@
+import ImageIO
 import XCTest
 
 @testable import Glider
@@ -13,6 +14,70 @@ final class Glider4ImportTests: XCTestCase {
             .appendingPathComponent("Reference/Glider4/Houses")
             .appendingPathComponent(name)
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    func testBundledGlider4HousesPlayWithEraAssets() throws {
+        let g4Houses = AssetStore.bundledGlider4Houses
+        XCTAssertFalse(g4Houses.isEmpty, "No bundled Glider 4 houses")
+        guard let theHouse = g4Houses.first(where: { $0.name == "The House" }) else {
+            XCTFail("The House missing")
+            return
+        }
+        let data = try Data(contentsOf: theHouse.url)
+        let bundle = try Glider4Bundle.makeBundle(from: data, name: theHouse.name)
+
+        // Era artwork and sounds must be in the bundle.
+        XCTAssertTrue(FileManager.default.fileExists(
+            atPath: bundle.url.appendingPathComponent("images/3000.png").path),
+            "Glider 4 room backgrounds missing")
+        XCTAssertTrue(FileManager.default.fileExists(
+            atPath: bundle.url.appendingPathComponent("images/4000.png").path),
+            "Glider 4 object sheet override missing")
+        XCTAssertTrue(FileManager.default.fileExists(
+            atPath: bundle.url.appendingPathComponent("sounds/\(1000 + Snd.fadeOut).wav").path),
+            "Glider 4 sound overrides missing")
+
+        // And the house must be playable with them.
+        guard let session = GameSession(bundle: bundle) else {
+            XCTFail("Could not open converted bundle")
+            return
+        }
+        let play = session.play
+        play.newGame()
+
+        // The floor vents in the first room must have working air columns
+        // (Glider 4 amount fields are absolute coordinates).
+        let vents = play.hotSpots.filter { $0.action == GC.liftIt && $0.isOn }
+        XCTAssertFalse(vents.isEmpty, "First room's floor vents are not lifting")
+        if let vent = vents.first {
+            XCTAssertGreaterThan(vent.bounds.height, 100, "Vent air column too short: \(vent.bounds)")
+        }
+
+        play.input.rightHeld = true
+        var reachedAnotherRoom = false
+        for frame in 0..<600 {
+            if !play.stepFrame() {
+                break
+            }
+            if play.thisRoomNumber != 0 {
+                reachedAnotherRoom = true
+            }
+            if frame == 40 || frame == 150 || frame == 290 {
+                dumpFrame(play, "/tmp/glider4-thehouse-\(frame).png")
+            }
+        }
+        XCTAssertTrue(reachedAnotherRoom, "Glider never left the first room")
+        XCTAssertNotNil(play.currentFrameImage())
+    }
+
+    private func dumpFrame(_ play: GamePlay, _ path: String) {
+        guard let img = play.currentFrameImage(),
+              let dest = CGImageDestinationCreateWithURL(
+                URL(fileURLWithPath: path) as CFURL, "public.png" as CFString, 1, nil) else {
+            return
+        }
+        CGImageDestinationAddImage(dest, img, nil)
+        CGImageDestinationFinalize(dest)
     }
 
     func testImportTheHouse() throws {

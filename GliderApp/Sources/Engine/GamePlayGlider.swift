@@ -92,7 +92,7 @@ extension GamePlay {
         transRoom = masterObjects[whoLinked].roomLink
         let objLinked = masterObjects[whoLinked].objectLink
         linkedToWhat = rt.whatAreWeLinkedTo(room: transRoom, object: objLinked)
-        if transRoom >= 0, objLinked >= 0,
+        if transRoom >= 0, objLinked >= 0, objLinked < GC.maxRoomObs,
            let obj = rt.house.rooms[transRoom].objects[objLinked] {
             transRect = rt.objectRect(obj, customPictSize: customPictRect)
         }
@@ -135,7 +135,7 @@ extension GamePlay {
         transRoom = masterObjects[whoLinked].roomLink
         let objLinked = masterObjects[whoLinked].objectLink
         linkedToWhat = rt.whatAreWeLinkedTo(room: transRoom, object: objLinked)
-        if transRoom >= 0, objLinked >= 0,
+        if transRoom >= 0, objLinked >= 0, objLinked < GC.maxRoomObs,
            let obj = rt.house.rooms[transRoom].objects[objLinked] {
             transRect = rt.objectRect(obj, customPictSize: customPictRect)
         }
@@ -156,7 +156,7 @@ extension GamePlay {
         transRoom = masterObjects[whoLinked].roomLink
         let objLinked = masterObjects[whoLinked].objectLink
         linkedToWhat = rt.whatAreWeLinkedTo(room: transRoom, object: objLinked)
-        if transRoom >= 0, objLinked >= 0,
+        if transRoom >= 0, objLinked >= 0, objLinked < GC.maxRoomObs,
            let obj = rt.house.rooms[transRoom].objects[objLinked] {
             transRect = rt.objectRect(obj, customPictSize: customPictRect)
         }
@@ -174,16 +174,23 @@ extension GamePlay {
 
     func startGliderTransporting(_ glider: Glider, who: HotSpot) {
         playSound(Snd.transOut, 906)
+        let whoLinked = who.who
+        // Imported Glider 4 houses mark "leave the house" transports with a
+        // sentinel object link; reaching one wins the house.
+        if masterObjects[whoLinked].objectLink == Int(Glider4Importer.exitHouseWho) {
+            glider.dontDraw = true
+            flagGameOver(.wonHouse)
+            return
+        }
         if glider.mode == GC.gliderGoingFoil {
             deckGliderInFoil(glider)
         } else if glider.mode == GC.gliderLosingFoil {
             removeFoilFromGlider(glider)
         }
-        let whoLinked = who.who
         transRoom = masterObjects[whoLinked].roomLink
         let objLinked = masterObjects[whoLinked].objectLink
         linkedToWhat = rt.whatAreWeLinkedTo(room: transRoom, object: objLinked)
-        if transRoom >= 0, objLinked >= 0,
+        if transRoom >= 0, objLinked >= 0, objLinked < GC.maxRoomObs,
            let obj = rt.house.rooms[transRoom].objects[objLinked] {
             transRect = rt.objectRect(obj, customPictSize: customPictRect)
         }

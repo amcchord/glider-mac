@@ -3,10 +3,21 @@ import Foundation
 /// Imports an original Glider 4.0 house file (fixed 13,830-byte format,
 /// THINK Pascal record layout) and converts it into a Glider PRO house.
 ///
-/// Glider 4 houses are a linear strip of up to 40 rooms; objects are mapped
-/// onto their closest Glider PRO equivalents.
+/// Glider 4 houses are a linear strip of up to 40 rooms. Object semantics
+/// are translated faithfully: vent/fan `amount` fields are absolute screen
+/// coordinates for the far end of the air column, ducts / exit rects /
+/// stairs carry destination room numbers, and clocks award their `amount`
+/// as points.
 enum Glider4Importer {
     static let fileSize = 13830
+
+    /// Sentinel `who` value marking a transport that exits (wins) the house.
+    static let exitHouseWho: UInt8 = 254
+
+    // Glider 4 vertical geometry: rooms use the full 342-tall screen
+    // (ceiling 24, floor 325); PRO rooms are 322 tall. The imported
+    // backgrounds are cropped 13 px off the top, and objects shift to match.
+    static let vShift = -13
 
     struct G4Object {
         var objectIs = 0
@@ -26,6 +37,18 @@ enum Glider4Importer {
         var objects: [G4Object] = []
     }
 
+    private struct PendingTransport {
+        var roomIndex: Int  // converted room index
+        var slot: Int  // converted object slot of the transport
+        var destRoom: Int  // 1-based Glider 4 room number (0/out of range = exit)
+    }
+
+    private struct ConvertedRoom {
+        var room: Room
+        var arrivalSlot: Int  // preferred landing object (duct or pad)
+        var pending: [PendingTransport] = []
+    }
+
     static func looksLikeGlider4House(_ data: Data) -> Bool {
         guard data.count == fileSize else { return false }
         var r = BinaryReader(data)
@@ -33,10 +56,7 @@ enum Glider4Importer {
         return version == 0x0100
     }
 
-    static func importHouse(_ data: Data, name: String) throws -> House {
-        guard data.count == fileSize else {
-            throw HouseFileError.truncated
-        }
+    static func parseRooms(_ data: Data) throws -> (rooms: [G4Room], count: Int) {
         var r = BinaryReader(data)
         _ = try r.s16()  // version
         let numberOfRooms = Int(try r.s16())
@@ -80,96 +100,182 @@ enum Glider4Importer {
             }
             rooms.append(room)
         }
+        return (rooms, numberOfRooms)
+    }
 
-        // Build the PRO house: a single-floor strip of rooms.
+    static func importHouse(_ data: Data, name: String) throws -> House {
+        guard data.count == fileSize else {
+            throw HouseFileError.truncated
+        }
+        let (g4Rooms, numberOfRooms) = try parseRooms(data)
+        let roomCount = max(1, min(40, numberOfRooms))
+
         var house = House.empty(name: name)
         house.banner = PascalString("Welcome to \(name)! (imported from Glider 4.0)", capacity: 256)
         house.trailer = PascalString("You made it through \(name)!", capacity: 256)
         house.firstRoom = 0
         house.initial = QDPoint(v: 50, h: 24)
 
-        for (index, g4Room) in rooms.prefix(max(1, numberOfRooms)).enumerated() {
-            house.rooms.append(convertRoom(g4Room, suite: index))
+        var converted: [ConvertedRoom] = []
+        for (index, g4Room) in g4Rooms.prefix(roomCount).enumerated() {
+            converted.append(convertRoom(g4Room, suite: index))
         }
+
+        // Resolve duct / exit rect / stair destinations now that all rooms
+        // and their arrival slots exist.
+        for convertedRoom in converted {
+            for pending in convertedRoom.pending {
+                let destIndex = pending.destRoom - 1  // to 0-based
+                var combo = Int16(-1)
+                var who: UInt8 = 255
+                if destIndex >= 0, destIndex < converted.count {
+                    combo = Int16(HouseRuntime.mergeFloorSuite(floor: GC.numUndergroundFloors, suite: destIndex))
+                    who = UInt8(clamping: converted[destIndex].arrivalSlot)
+                } else {
+                    // Out-of-range destination: leaving the house (a win).
+                    combo = Int16(HouseRuntime.mergeFloorSuite(floor: GC.numUndergroundFloors, suite: pending.roomIndex))
+                    who = exitHouseWho
+                }
+                if var obj = converted[pending.roomIndex].room.objects[pending.slot],
+                   case let .transport(topLeft, tall, _, _, wide) = obj.data {
+                    obj.data = .transport(topLeft: topLeft, tall: tall, where_: combo, who: who, wide: wide)
+                    converted[pending.roomIndex].room.objects[pending.slot] = obj
+                }
+            }
+        }
+
+        house.rooms = converted.map(\.room)
         house.timeStamp = Int32(Date().timeIntervalSinceReferenceDate)
         return house
     }
 
-    private static func convertRoom(_ g4: G4Room, suite: Int) -> Room {
-        // Glider 4 draws rooms on the full 342-tall screen (floor at 325);
-        // PRO rooms are 322 tall (floor at 312). Shift objects up to match.
-        let vShift = -13
+    private static func convertRoom(_ g4: G4Room, suite: Int) -> ConvertedRoom {
+        // The Glider 4 room backgrounds (PICTs 200-209) travel with the
+        // imported house as custom backgrounds 3000-3009, so the original
+        // tile order applies directly.
+        let background = 3000 + max(0, min(9, g4.backPictID - 200))
+        let tiles = g4.tileOrder.map { Int16(max(0, min(7, $0))) }
 
-        var tiles: [Int16] = [0, 1, 1, 1, 1, 1, 1, 7]
+        // Custom backgrounds take wall openings from room.bounds
+        // (version 2.0 behavior): bounds >> 1 = code, 1 = left, 4 = right.
+        var boundsCode = 0
         if g4.leftOpen {
-            tiles[0] = 1
+            boundsCode |= 1
         }
         if g4.rightOpen {
-            tiles[7] = 1
+            boundsCode |= 4
         }
+        let bounds = Int16((boundsCode << 1) | 32)  // 32 = "is a structure"
 
         var room = Room(
             name: PascalString(g4.name.isEmpty ? "Room \(suite + 1)" : g4.name, capacity: 28),
-            bounds: 0, leftStart: 32, rightStart: 32, unusedByte: 0, visited: 0,
-            background: Int16(background(for: g4.backPictID)),
+            bounds: bounds, leftStart: 32, rightStart: 32, unusedByte: 0, visited: 0,
+            background: Int16(background),
             tiles: tiles,
             floor: 0, suite: Int16(suite), openings: 0, numObjects: 0,
             objects: [HouseObject?](repeating: nil, count: GC.maxRoomObs),
             rawObjectSlots: [])
 
-        var slot = 0
-        for g4Obj in g4.objects where g4Obj.objectIs != 0 && slot < GC.maxRoomObs {
-            if let converted = convertObject(g4Obj, suite: suite, vShift: vShift) {
-                room.objects[slot] = converted
+        // Glider 4 rooms are lit implicitly; give each room an invisible
+        // light in slot 0 so the PRO lighting model matches. Light switches
+        // in the room are wired to it.
+        room.objects[0] = HouseObject(
+            what: ObjectWhat.invisLight,
+            data: .light(topLeft: QDPoint(v: 8, h: 8), length: 0, byte0: 0, byte1: 0, initial: 1, state: 1))
+        let lightCombo = Int16(HouseRuntime.mergeFloorSuite(floor: GC.numUndergroundFloors, suite: suite))
+
+        var pending: [PendingTransport] = []
+        var arrivalSlot = -1  // first ON ceiling duct, if any
+        var slot = 1
+        for g4Obj in g4.objects where g4Obj.objectIs != 0 && slot < GC.maxRoomObs - 1 {
+            let results = convertObject(g4Obj, lightCombo: lightCombo)
+            for result in results {
+                guard slot < GC.maxRoomObs else { break }
+                room.objects[slot] = result.object
+                if let dest = result.transportDest {
+                    pending.append(PendingTransport(roomIndex: suite, slot: slot, destRoom: dest))
+                }
+                if result.isArrivalDuct, arrivalSlot == -1 {
+                    arrivalSlot = slot
+                }
                 slot += 1
             }
         }
-        room.objectsDidChange()
-        return room
-    }
 
-    private static func background(for backPictID: Int) -> Int {
-        // Glider 4's handful of backgrounds mapped onto PRO equivalents.
-        switch backPictID {
-        case 130:  // farm / outdoors
-            return GC.meadow
-        case 140, 141:
-            return GC.paneledRoom
-        default:
-            return GC.simpleRoom
+        // No ON duct to land on: add an inert arrival pad where Glider 4
+        // beams gliders in (left corner 232, at the ceiling).
+        if arrivalSlot == -1 {
+            if slot < GC.maxRoomObs {
+                room.objects[slot] = HouseObject(
+                    what: ObjectWhat.invisTrans,
+                    data: .transport(
+                        topLeft: QDPoint(v: Int16(24 + vShift), h: 232),
+                        tall: 20, where_: -1, who: 255, wide: 0))
+                arrivalSlot = slot
+            } else {
+                arrivalSlot = 0
+            }
         }
+
+        room.objectsDidChange()
+        return ConvertedRoom(room: room, arrivalSlot: arrivalSlot, pending: pending)
     }
 
-    private static func convertObject(_ g4: G4Object, suite: Int, vShift: Int) -> HouseObject? {
+    private struct ConvertedObject {
+        var object: HouseObject
+        var transportDest: Int? = nil
+        var isArrivalDuct = false
+    }
+
+    private static func convertObject(_ g4: G4Object, lightCombo: Int16) -> [ConvertedObject] {
         let bounds = g4.bounds.offsetBy(dh: 0, dv: vShift)
         let topLeft = QDPoint(v: bounds.top, h: bounds.left)
-        let amount = Int16(clamping: g4.amount)
 
-        func blower(_ what: Int16, distance: Int16, vector: UInt8 = 1) -> HouseObject {
-            HouseObject(
+        func one(_ obj: HouseObject) -> [ConvertedObject] {
+            [ConvertedObject(object: obj)]
+        }
+        func blower(_ what: Int16, distance: Int, vector: UInt8 = 1, on: Bool = true) -> [ConvertedObject] {
+            one(HouseObject(
                 what: what,
-                data: .blower(topLeft: topLeft, distance: max(16, distance), initial: g4.isOn ? 1 : 0,
-                              state: g4.isOn ? 1 : 0, vector: vector, tall: 8))
+                data: .blower(
+                    topLeft: topLeft, distance: Int16(clamping: max(8, distance)),
+                    initial: on ? 1 : 0, state: on ? 1 : 0, vector: vector, tall: 8)))
         }
-        func bonus(_ what: Int16, length: Int16 = 64, points: Int16 = 0) -> HouseObject {
-            HouseObject(
+        func bonus(_ what: Int16, length: Int16 = 64, points: Int16 = 0) -> [ConvertedObject] {
+            one(HouseObject(
                 what: what,
-                data: .bonus(topLeft: topLeft, length: length, points: points, state: 1, initial: 1))
+                data: .bonus(topLeft: topLeft, length: length, points: points, state: 1, initial: 1)))
         }
-        func furniture(_ what: Int16) -> HouseObject {
-            HouseObject(what: what, data: .furniture(bounds: bounds, pict: 0))
+        func furniture(_ what: Int16) -> [ConvertedObject] {
+            one(HouseObject(what: what, data: .furniture(bounds: bounds, pict: 0)))
         }
-        func appliance(_ what: Int16, height: Int16 = 64, delay: UInt8 = 10) -> HouseObject {
-            HouseObject(
+        func appliance(_ what: Int16, height: Int16 = 64, delay: UInt8 = 10) -> [ConvertedObject] {
+            one(HouseObject(
                 what: what,
                 data: .appliance(topLeft: topLeft, height: height, byte0: 0, delay: delay,
-                                 initial: g4.isOn ? 1 : 0, state: g4.isOn ? 1 : 0))
+                                 initial: 1, state: 1)))
         }
-        func enemy(_ what: Int16, length: Int16 = 64, delay: UInt8 = 10) -> HouseObject {
-            HouseObject(
+        func enemy(_ what: Int16, length: Int16 = 64, delay: UInt8 = 10) -> [ConvertedObject] {
+            one(HouseObject(
                 what: what,
                 data: .enemy(topLeft: topLeft, length: length, delay: delay, byte0: 0,
-                             initial: g4.isOn ? 1 : 0, state: g4.isOn ? 1 : 0))
+                             initial: 1, state: 1)))
+        }
+        func customPict(_ pictID: Int, at point: QDPoint) -> HouseObject {
+            HouseObject(
+                what: ObjectWhat.customPict,
+                data: .appliance(topLeft: point, height: Int16(pictID), byte0: 0, delay: 0, initial: 1, state: 1))
+        }
+        func invisTransport(_ rect: QDRect, dest: Int) -> ConvertedObject {
+            ConvertedObject(
+                object: HouseObject(
+                    what: ObjectWhat.invisTrans,
+                    data: .transport(
+                        topLeft: QDPoint(v: rect.top, h: rect.left),
+                        tall: Int16(clamping: max(8, rect.height)),
+                        where_: -1, who: 255,
+                        wide: UInt8(clamping: max(0, rect.width - 64)))),
+                transportDest: dest)
         }
 
         switch g4.objectIs {
@@ -178,66 +284,113 @@ enum Glider4Importer {
         case 2: return furniture(ObjectWhat.shelf)
         case 3: return furniture(ObjectWhat.books)
         case 4: return furniture(ObjectWhat.cabinet)
-        case 5: return nil  // exit rect: openings handled via tiles
+        case 5:
+            // extRct: invisible exit rect transporting to room `amount`.
+            return [invisTransport(bounds, dest: g4.amount)]
         case 6: return furniture(ObjectWhat.invisObstacle)
-        // Blowers
-        case 8: return blower(ObjectWhat.floorVent, distance: amount)
-        case 9: return blower(ObjectWhat.ceilingVent, distance: amount)
-        case 10: return blower(ObjectWhat.ceilingBlower, distance: amount)
-        case 11: return blower(ObjectWhat.stubby, distance: amount)
-        case 12: return blower(ObjectWhat.leftFan, distance: amount, vector: 8)
-        case 13: return blower(ObjectWhat.rightFan, distance: amount, vector: 2)
+
+        // Blowers: `amount` is the absolute far coordinate of the air column.
+        case 8:  // floor vent: column from y=amount down to the vent
+            return blower(ObjectWhat.floorVent, distance: Int(g4.bounds.top) - g4.amount)
+        case 9:  // ceiling vent: column from the vent down to y=amount
+            return blower(ObjectWhat.ceilingVent, distance: g4.amount - Int(g4.bounds.top))
+        case 10:  // ceiling duct: blows when on; suction transport when off
+            if g4.isOn {
+                var result = blower(ObjectWhat.ceilingBlower, distance: g4.amount - Int(g4.bounds.top))
+                result[0].isArrivalDuct = true
+                return result
+            }
+            var duct = invisTransport(bounds, dest: g4.extra)
+            // Suction zone matches the duct mouth.
+            if case let .transport(tl, _, where_, who, _) = duct.object.data {
+                duct.object.data = .transport(topLeft: tl, tall: 8, where_: where_, who: who,
+                                              wide: UInt8(clamping: max(0, bounds.width - 64)))
+            }
+            return [duct]
+        case 11:  // candle: burn zone only (Glider 4 candles never lift)
+            return blower(ObjectWhat.stubby, distance: 24)
+        case 12:  // left fan: wind from x=amount to the fan
+            return blower(ObjectWhat.leftFan, distance: Int(g4.bounds.left) - g4.amount, vector: 8, on: g4.isOn)
+        case 13:  // right fan: wind from the fan to x=amount
+            return blower(ObjectWhat.rightFan, distance: g4.amount - Int(g4.bounds.right), vector: 2, on: g4.isOn)
+
         // Table objects
-        case 16: return bonus(ObjectWhat.redClock)
+        case 16:
+            // Alarm clock: era art plus an invisible bonus worth `amount`.
+            var results: [ConvertedObject] = []
+            results.append(ConvertedObject(object: customPict(3101, at: topLeft)))
+            if g4.amount > 0 {
+                results.append(ConvertedObject(object: HouseObject(
+                    what: ObjectWhat.invisBonus,
+                    data: .bonus(topLeft: topLeft, length: 64, points: Int16(clamping: g4.amount),
+                                 state: 1, initial: 1))))
+            }
+            return results
         case 17: return bonus(ObjectWhat.paper)
         case 18:
-            return HouseObject(
+            return one(HouseObject(
                 what: ObjectWhat.greaseRt,
-                data: .bonus(topLeft: topLeft, length: max(32, amount), points: 0, state: 1, initial: 1))
-        case 19: return bonus(ObjectWhat.invisBonus, points: max(100, amount))
+                data: .bonus(topLeft: topLeft, length: Int16(clamping: max(32, g4.amount)), points: 0, state: 1, initial: 1)))
+        case 19: return bonus(ObjectWhat.invisBonus, points: Int16(clamping: max(100, g4.amount)))
         case 20: return bonus(ObjectWhat.battery)
         case 21: return bonus(ObjectWhat.bands)
+
         // Wall objects
         case 24:
-            return HouseObject(
+            // Wired to the room's implicit light (object slot 0).
+            return one(HouseObject(
                 what: ObjectWhat.lightSwitch,
-                data: .switchObj(topLeft: topLeft, delay: 0, where_: -1, who: 255, type: UInt8(GC.toggle)))
+                data: .switchObj(topLeft: topLeft, delay: 0, where_: lightCombo, who: 0, type: UInt8(GC.toggle))))
         case 25: return appliance(ObjectWhat.outlet, delay: UInt8(clamping: max(1, g4.amount / 6)))
         case 26:
-            return HouseObject(
+            return one(HouseObject(
                 what: ObjectWhat.thermostat,
-                data: .switchObj(topLeft: topLeft, delay: 0, where_: -1, who: 255, type: UInt8(GC.toggle)))
+                data: .switchObj(topLeft: topLeft, delay: 0, where_: -1, who: 255, type: UInt8(GC.toggle))))
         case 27: return appliance(ObjectWhat.shredder)
         case 28:
-            return HouseObject(
+            return one(HouseObject(
                 what: ObjectWhat.powerSwitch,
-                data: .switchObj(topLeft: topLeft, delay: 0, where_: -1, who: 255, type: UInt8(GC.toggle)))
+                data: .switchObj(topLeft: topLeft, delay: 0, where_: -1, who: 255, type: UInt8(GC.toggle))))
         case 29: return appliance(ObjectWhat.guitar)
+
         // Animated objects
-        case 32: return enemy(ObjectWhat.drip, length: max(32, amount))
-        case 33: return appliance(ObjectWhat.toaster, height: max(16, amount))
-        case 34: return enemy(ObjectWhat.ball, length: max(32, amount))
-        case 35: return enemy(ObjectWhat.fish, length: max(32, amount))
+        case 32: return enemy(ObjectWhat.drip, length: Int16(clamping: max(16, g4.amount - Int(g4.bounds.top))))
+        case 33: return appliance(ObjectWhat.toaster, height: Int16(clamping: max(16, Int(g4.bounds.top) - g4.amount)))
+        case 34: return enemy(ObjectWhat.ball, length: Int16(clamping: max(16, Int(g4.bounds.top) - g4.amount)))
+        case 35: return enemy(ObjectWhat.fish, length: Int16(clamping: max(16, 40)))
         case 36: return appliance(ObjectWhat.coffee)  // tea kettle
         case 37:
-            return HouseObject(what: ObjectWhat.wallWindow, data: .clutter(bounds: bounds, pict: 0))
+            return one(HouseObject(what: ObjectWhat.wallWindow, data: .clutter(bounds: bounds, pict: 0)))
+
         // Decor
         case 40:
-            return HouseObject(what: ObjectWhat.calendar, data: .clutter(bounds: bounds, pict: 0))
+            // The Glider 4 painting, carried along as custom art (pict 3100).
+            return one(customPict(3100, at: topLeft))
         case 41:
-            return HouseObject(what: ObjectWhat.mirror, data: .clutter(bounds: bounds, pict: 0))
+            return one(HouseObject(what: ObjectWhat.mirror, data: .clutter(bounds: bounds, pict: 0)))
         case 42: return furniture(ObjectWhat.wasteBasket)
         case 43: return appliance(ObjectWhat.macPlus)
+
+        // Stairs: era art plus an invisible transport on the trigger zone,
+        // destination room in `amount`.
         case 44:
-            return HouseObject(
-                what: ObjectWhat.upStairs,
-                data: .transport(topLeft: topLeft, tall: 0, where_: -1, who: 255, wide: 0))
+            let trigger = QDRect(
+                top: bounds.top, left: bounds.left + 32,
+                bottom: bounds.top + 8, right: bounds.right - 32)
+            return [
+                ConvertedObject(object: customPict(3102, at: topLeft)),
+                invisTransport(trigger, dest: g4.amount),
+            ]
         case 45:
-            return HouseObject(
-                what: ObjectWhat.downStairs,
-                data: .transport(topLeft: topLeft, tall: 0, where_: -1, who: 255, wide: 0))
+            let trigger = QDRect(
+                top: bounds.bottom - 8, left: bounds.left + 32,
+                bottom: bounds.bottom, right: bounds.right - 32)
+            return [
+                ConvertedObject(object: customPict(3103, at: topLeft)),
+                invisTransport(trigger, dest: g4.amount),
+            ]
         default:
-            return nil
+            return []
         }
     }
 }

@@ -24,8 +24,10 @@ darts and balloons, collecting stars.
 - **Built-in house editor** — room canvas with drag placement, an object
   palette with all ~100 object kinds, an inspector for object properties and
   switch/transport links, a house map, and one-click "Try Out" playtesting.
-- **Glider 4.0 import** — original Glider 4 houses (e.g. *The House*) can be
-  opened and are converted to the PRO format on the fly.
+- **Glider 4.0 houses, sights and sounds** — all 22 original Glider 4 houses
+  (*The House*, *House of the Rising Sun*, ...) are bundled and convert to
+  the PRO engine on the fly, carrying the Glider 4-era room backgrounds,
+  object artwork, sound effects, and looping music with them.
 
 ## Controls
 

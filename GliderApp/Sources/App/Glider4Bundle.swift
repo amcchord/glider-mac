@@ -1,0 +1,86 @@
+import Foundation
+
+/// Builds a playable .glider-house bundle from an original Glider 4.0 house
+/// file, carrying the Glider 4-era artwork and sounds along as per-house
+/// overrides so the game looks and sounds like 1991.
+enum Glider4Bundle {
+    /// Glider 4 snd resource ID -> PRO sound indices it should replace.
+    /// (Engine sound files are named 1000 + index.)
+    private static let soundMap: [Int: [Int]] = [
+        1001: [Snd.fadeOut],                    // Awww
+        1002: [Snd.fadeIn, Snd.transIn],        // Beam In
+        1003: [Snd.blowerOn, Snd.blowerOff],    // Blower On
+        1004: [Snd.bounce, Snd.bandRebound],    // Bounce
+        1005: [Snd.beeps, Snd.buzzer, Snd.ding],  // Alarm Clock (all clocks)
+        1006: [Snd.hitWall, Snd.paperCrunch],   // Glider Crunch
+        1007: [Snd.drip, Snd.drop],             // Drip
+        1008: [Snd.caughtFire],                 // Yeow!
+        1009: [Snd.energize],                   // Energize
+        1011: [Snd.fireBand],                   // Fire Band
+        1013: [Snd.bird],                       // Whistle
+        1014: [Snd.greaseSpill],                // Grease Spill
+        1015: [Snd.chord, Snd.chord2],          // Guitar Strum
+        1016: [Snd.dontExit],                   // Hey!
+        1018: [Snd.switchSnd],                  // Click
+        1019: [Snd.pop],                        // Pop!
+        1020: [Snd.shred],                      // Shred
+        1021: [Snd.scoreTik],                   // Score Tick
+        1022: [Snd.toastLand],                  // Toast Land
+        1023: [Snd.toastLaunch],                // Toast Launch
+        1024: [Snd.zap],                        // Zap
+        1025: [Snd.coffee, Snd.hiss],           // Teapot Whistle
+        1026: [Snd.tik, Snd.tok],               // Little Tick
+        1028: [Snd.transOut],                   // Carriage Return (whoosh)
+    ]
+
+    /// Converts and writes a bundle; returns the HouseBundle to open.
+    static func makeBundle(from data: Data, name: String) throws -> HouseBundle {
+        let house = try Glider4Importer.importHouse(data, name: name)
+
+        let bundleDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("\(name).glider-house", isDirectory: true)
+        try? FileManager.default.removeItem(at: bundleDir)
+        try FileManager.default.createDirectory(at: bundleDir, withIntermediateDirectories: true)
+        try HouseFile.write(house).write(to: bundleDir.appendingPathComponent("house.dat"))
+
+        guard let assets = Bundle.main.resourceURL?.appendingPathComponent("GameAssets") else {
+            return HouseBundle(name: name, url: bundleDir)
+        }
+
+        // Era artwork: the PRO-layout sheets recomposed from Glider 4 art.
+        let proArt = assets.appendingPathComponent("Glider4").appendingPathComponent("pro")
+        if FileManager.default.fileExists(atPath: proArt.path) {
+            let imagesDir = bundleDir.appendingPathComponent("images")
+            try FileManager.default.createDirectory(at: imagesDir, withIntermediateDirectories: true)
+            for file in (try? FileManager.default.contentsOfDirectory(at: proArt, includingPropertiesForKeys: nil)) ?? [] {
+                try? FileManager.default.copyItem(
+                    at: file, to: imagesDir.appendingPathComponent(file.lastPathComponent))
+            }
+        }
+
+        // The Glider 4 music loop (snd 1029), used instead of the PRO score.
+        let g4Music = assets.appendingPathComponent("Glider4")
+            .appendingPathComponent("sounds").appendingPathComponent("1029.wav")
+        if FileManager.default.fileExists(atPath: g4Music.path) {
+            try? FileManager.default.copyItem(
+                at: g4Music, to: bundleDir.appendingPathComponent("g4music.wav"))
+        }
+
+        // Era sounds mapped onto the effect slots the engine plays.
+        let g4Sounds = assets.appendingPathComponent("Glider4").appendingPathComponent("sounds")
+        if FileManager.default.fileExists(atPath: g4Sounds.path) {
+            let soundsDir = bundleDir.appendingPathComponent("sounds")
+            try FileManager.default.createDirectory(at: soundsDir, withIntermediateDirectories: true)
+            for (g4ID, proIndices) in soundMap {
+                let src = g4Sounds.appendingPathComponent("\(g4ID).wav")
+                guard FileManager.default.fileExists(atPath: src.path) else { continue }
+                for proIndex in proIndices {
+                    let dst = soundsDir.appendingPathComponent("\(1000 + proIndex).wav")
+                    try? FileManager.default.copyItem(at: src, to: dst)
+                }
+            }
+        }
+
+        return HouseBundle(name: name, url: bundleDir)
+    }
+}

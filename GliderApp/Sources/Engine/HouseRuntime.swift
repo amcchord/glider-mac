@@ -70,10 +70,11 @@ final class HouseRuntime {
     /// GetOriginalBounding: bounds code from the house 'bnds' resource.
     func originalBounding(_ pictID: Int) -> Int {
         guard let b = boundsResource[pictID] else { return 0 }
+        // bnds resource layout is {left, top, right, bottom} Booleans.
         var code = 0
         if b.count >= 4 {
-            if b[1] != 0 { code += 1 }  // left
-            if b[0] != 0 { code += 2 }  // top
+            if b[0] != 0 { code += 1 }  // left
+            if b[1] != 0 { code += 2 }  // top
             if b[2] != 0 { code += 4 }  // right
             if b[3] != 0 { code += 8 }  // bottom
         }

@@ -72,6 +72,20 @@ final class AssetStore {
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
+    /// The original Glider 4.0 houses (converted on demand when opened).
+    static var bundledGlider4Houses: [HouseBundle] {
+        let housesURL = Bundle.main.resourceURL!
+            .appendingPathComponent("GameAssets")
+            .appendingPathComponent("Glider4")
+            .appendingPathComponent("houses")
+        let contents = (try? FileManager.default.contentsOfDirectory(
+            at: housesURL, includingPropertiesForKeys: nil)) ?? []
+        return contents
+            .filter { $0.pathExtension == "glider4" }
+            .map { HouseBundle(name: $0.deletingPathExtension().lastPathComponent, url: $0) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
     func setHouse(_ bundle: HouseBundle?) {
         lock.lock()
         defer { lock.unlock() }

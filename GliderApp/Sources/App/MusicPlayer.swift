@@ -103,6 +103,28 @@ final class MusicPlayer {
         node.play()
     }
 
+    /// Loop a standalone music file (the Glider 4 theme for imported houses).
+    func playLoop(url: URL) {
+        guard isEnabled,
+              let file = try? AVAudioFile(forReading: url),
+              let buffer = AVAudioPCMBuffer(
+                pcmFormat: file.processingFormat,
+                frameCapacity: AVAudioFrameCount(file.length)),
+              (try? file.read(into: buffer)) != nil else {
+            return
+        }
+        // The loop must match the engine format the sequencer buffers use.
+        if buffers.isEmpty {
+            buffers.append(buffer)  // establishes the engine format
+        }
+        guard startEngineIfNeeded() else { return }
+        node.stop()
+        generation += 1
+        isPlaying = true
+        node.scheduleBuffer(buffer, at: nil, options: [.loops])
+        node.play()
+    }
+
     func stop() {
         generation += 1
         isPlaying = false

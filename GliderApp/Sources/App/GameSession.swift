@@ -113,9 +113,9 @@ final class GameSession: ObservableObject {
                 MusicPlayer.shared.prod()
             }
         }
-        play.onStereoToggled = { isOn in
+        play.onStereoToggled = { [weak self] isOn in
             if isOn {
-                MusicPlayer.shared.play(mode: .gameScore)
+                self?.startGameMusic()
             } else {
                 MusicPlayer.shared.stop()
             }
@@ -136,10 +136,24 @@ final class GameSession: ObservableObject {
         }
     }
 
+    /// The Glider 4 music loop bundled with imported houses, if present.
+    private var glider4MusicURL: URL? {
+        let url = bundle.url.appendingPathComponent("g4music.wav")
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    private func startGameMusic() {
+        if let g4Music = glider4MusicURL {
+            MusicPlayer.shared.playLoop(url: g4Music)
+        } else {
+            MusicPlayer.shared.play(mode: .gameScore)
+        }
+    }
+
     func beginPlay() {
         guard case .banner = phase else { return }
         phase = .playing
-        MusicPlayer.shared.play(mode: .gameScore)
+        startGameMusic()
         startTimer()
     }
 
@@ -151,7 +165,7 @@ final class GameSession: ObservableObject {
             phase = .paused
         case .paused:
             phase = .playing
-            MusicPlayer.shared.play(mode: .gameScore)
+            startGameMusic()
             startTimer()
         default:
             break

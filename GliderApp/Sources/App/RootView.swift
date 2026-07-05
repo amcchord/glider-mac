@@ -7,12 +7,24 @@ final class AppModel: ObservableObject {
 
     func openHouse(_ bundle: HouseBundle) {
         editorModel = nil
-        session = GameSession(bundle: bundle)
+        session = GameSession(bundle: resolveGlider4(bundle))
+    }
+
+    /// Raw Glider 4.0 house files are converted to a playable bundle with
+    /// era artwork and sounds.
+    private func resolveGlider4(_ bundle: HouseBundle) -> HouseBundle {
+        guard bundle.url.pathExtension == "glider4" || !bundle.url.hasDirectoryPath,
+              let data = try? Data(contentsOf: bundle.url),
+              Glider4Importer.looksLikeGlider4House(data),
+              let converted = try? Glider4Bundle.makeBundle(from: data, name: bundle.name) else {
+            return bundle
+        }
+        return converted
     }
 
     func editHouse(_ bundle: HouseBundle) {
         session = nil
-        editorModel = EditorModel(bundle: bundle)
+        editorModel = EditorModel(bundle: resolveGlider4(bundle))
     }
 
     func backToPicker() {
@@ -45,6 +57,7 @@ struct RootView: View {
 struct HousePickerView: View {
     @EnvironmentObject var model: AppModel
     @State private var houses: [HouseBundle] = []
+    @State private var glider4Houses: [HouseBundle] = []
     @State private var selection: HouseBundle?
     @State private var musicEnabled = MusicPlayer.shared.isEnabled
 
@@ -66,12 +79,22 @@ struct HousePickerView: View {
                 Text("Houses")
                     .font(.title2.bold())
                     .padding(.top, 16)
-                List(houses, selection: Binding(
+                List(selection: Binding(
                     get: { selection?.id },
-                    set: { id in selection = houses.first { $0.id == id } }
-                )) { house in
-                    Text(house.name)
-                        .tag(house.id)
+                    set: { id in
+                        selection = (houses + glider4Houses).first { $0.id == id }
+                    }
+                )) {
+                    Section("Glider PRO") {
+                        ForEach(houses) { house in
+                            Text(house.name).tag(house.id)
+                        }
+                    }
+                    Section("Glider 4.0") {
+                        ForEach(glider4Houses) { house in
+                            Text(house.name).tag(house.id)
+                        }
+                    }
                 }
                 .listStyle(.inset)
 
@@ -117,6 +140,7 @@ struct HousePickerView: View {
         .frame(minWidth: 720, minHeight: 480)
         .onAppear {
             houses = AssetStore.bundledHouses
+            glider4Houses = AssetStore.bundledGlider4Houses
             selection = houses.first { $0.name == "Slumberland" } ?? houses.first
             MusicPlayer.shared.play(mode: .wholeScore)
         }
@@ -141,14 +165,10 @@ struct HousePickerView: View {
         panel.message = "Choose a Glider PRO house, .glider-house bundle, or Glider 4.0 house"
         if panel.runModal() == .OK, let url = panel.url {
             let name = url.deletingPathExtension().lastPathComponent
-            // Glider 4.0 house files are converted on the fly.
+            // Glider 4.0 house files are converted on the fly, bringing the
+            // Glider 4-era artwork and sounds along.
             if let data = try? Data(contentsOf: url), Glider4Importer.looksLikeGlider4House(data),
-               let converted = try? Glider4Importer.importHouse(data, name: name) {
-                let tempDir = FileManager.default.temporaryDirectory
-                    .appendingPathComponent("\(name).glider-house", isDirectory: true)
-                try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-                try? HouseFile.write(converted).write(to: tempDir.appendingPathComponent("house.dat"))
-                let bundle = HouseBundle(name: "\(name) (Glider 4)", url: tempDir)
+               let bundle = try? Glider4Bundle.makeBundle(from: data, name: name) {
                 model.openHouse(bundle)
                 model.session?.startNewGame()
                 return
