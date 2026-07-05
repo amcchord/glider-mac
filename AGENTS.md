@@ -1,8 +1,9 @@
-# Agent Guide — Glider for Mac
+# Agent Guide — Glider for Mac & iPhone
 
-A native Swift/macOS remake of Glider PRO (and Glider 4.0) built from John
-Calhoun's GPL sources. This file explains how the project is organized, how
-to build and test it, and the conventions that keep the port faithful.
+A native Swift remake of Glider PRO (and Glider 4.0) built from John
+Calhoun's GPL sources, shipping as a macOS app and a landscape-only iPhone
+app that share one engine. This file explains how the project is organized,
+how to build and test it, and the conventions that keep the port faithful.
 
 ## The one-sentence mental model
 
@@ -16,8 +17,10 @@ match it.
 ```bash
 cd GliderApp
 xcodegen generate     # REQUIRED after adding/removing any source file
-xcodebuild -project Glider.xcodeproj -scheme Glider build
-xcodebuild -project Glider.xcodeproj -scheme Glider test
+xcodebuild -project Glider.xcodeproj -scheme Glider build        # macOS
+xcodebuild -project Glider.xcodeproj -scheme Glider test         # all tests
+xcodebuild -project Glider.xcodeproj -scheme Glider-iOS \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build # iPhone
 ```
 
 - The Xcode project is **generated** from `GliderApp/project.yml` by
@@ -31,6 +34,15 @@ xcodebuild -project Glider.xcodeproj -scheme Glider test
 - Release builds are ad-hoc signed. A ready-to-run copy is typically kept
   at the workspace root (`Glider.app`, git-ignored) and zipped to the
   user's Desktop when they ask for a test build.
+- iPhone verification loop: build for the simulator, `simctl install` +
+  `simctl launch`, then `simctl io ... screenshot` and read the PNG. The
+  launch arguments `-autostartHouse <name>` (and optionally `-autoplay 1`)
+  jump straight into a house so no touch input is needed.
+- iPhone distribution: `Tools/testflight.sh` archives `Glider-iOS` with
+  automatic distribution signing and uploads to App Store Connect /
+  TestFlight (unique timestamp build number per run). It prefixes PATH
+  with `/usr/bin` because a Homebrew `rsync` breaks Xcode's IPA packaging
+  with a bare "Copy failed".
 
 ## Repository layout
 
@@ -43,9 +55,14 @@ Reference/               # GPL originals (git-ignored, re-cloneable)
 Tools/
   extract_assets.py      # one-shot asset pipeline (idempotent)
   glidertools/           # PICT decoder, snd->WAV, BinHex, Rez-text parser
+  notarize.sh            # macOS Developer ID signing + notarization
+  testflight.sh          # iOS archive + App Store Connect upload
   .venv/                 # python venv with rsrcfork + pillow
 GliderApp/
   project.yml            # XcodeGen definition (the real project file)
+  Info.plist             # macOS target plist
+  Info-iOS.plist         # iOS target plist (landscape-only, full screen)
+  Resources/Assets-iOS.xcassets  # iOS app icon
   GameAssets/            # extracted assets, committed, bundled into the app
     Images/<id>.png      # PICT resources from Glider PRO.r by resource ID
     Sounds/<id>.wav      # snd resources; effect files are 1000 + Snd index
@@ -54,10 +71,18 @@ GliderApp/
     Glider4/pro/             # G4 art re-cut into PRO sheet layouts (see below)
     Glider4/houses/*.glider4 # original G4 house files (13,830 bytes each)
   Sources/Engine/        # platform-agnostic engine (NO AppKit imports)
-  Sources/App/           # macOS shell
-  Sources/Editor/        # house editor
-  Tests/
+  Sources/Shared/        # cross-platform shell layer (session, audio, assets)
+  Sources/App/           # macOS shell (AppKit/menu bar specifics)
+  Sources/iOS/           # iPhone shell (touch controls, panels, picker)
+  Sources/Editor/        # house editor (macOS only)
+  Tests/                 # run in the macOS app host
 ```
+
+Targets (all defined in `project.yml`): `Glider` (macOS) compiles
+App + Editor + Engine + Shared; `Glider-iOS` compiles iOS + Engine +
+Shared; `GliderTests` hosts in the macOS app, so anything needing test
+coverage must live in Engine or Shared (that is why the touch-zone logic
+is in `Shared/TouchZones.swift`, not `Sources/iOS`).
 
 ## Engine architecture (Sources/Engine)
 
@@ -144,21 +169,51 @@ time by `Glider4Importer` + `Glider4Bundle`:
   duh-dum bass pulse. The presence of `g4music.wav` in a bundle is the
   "this is a Glider 4 house" marker.
 
-## App shell notes (Sources/App)
+## Shared shell layer (Sources/Shared)
+
+Everything both platforms need, Foundation/AVFoundation only:
+
+- `GameSession` owns a `GamePlay`, drives it with a 30 fps Timer, publishes
+  `CGImage` frames, and handles input, pause, saved games and high scores.
+- `SoundPlayer` / `MusicPlayer` — AVAudioEngine playback. `MusicPlayer`
+  sequences the PRO theme from sound segments 2000-2006 exactly like
+  `Music.c` (whole score on splash/game-over, sparse game score in play;
+  room transitions call `kick()`/`prod()`). Both restart their engines if
+  not running (iOS interruptions) and call `AudioSessionSetup` first,
+  which configures the `AVAudioSession` on iOS and no-ops on macOS.
+- `AssetStore` / `HouseBundle` — bundled-house discovery and per-house
+  image/sound override resolution by resource ID.
+- `Glider4Bundle`, `SavedGameStore`, `AppSettings` (music/airflow state).
+- `TouchZones.swift` — pure geometry/state for the iPhone tap zones
+  (kept here so the macOS-hosted tests can cover it).
+
+## macOS shell notes (Sources/App)
 
 - `AppModel` (in `RootView.swift`) routes between picker / game / editor;
   raw `.glider4` files are converted transparently in `openHouse`.
-- `GameSession` owns a `GamePlay`, drives it with a 30 fps Timer, publishes
-  `CGImage` frames; `PixelScreenNSView` presents them with
-  nearest-neighbor scaling and feeds keyboard events back.
-- `AppSettings.shared` holds music/airflow/controls-sheet state (persisted
-  via UserDefaults); `KeyBindings.current` stores the four gameplay key
-  codes. The Options menu in `GliderCommands` binds to these.
-- Music: `MusicPlayer.shared` sequences the PRO theme from sound segments
-  2000-2006 exactly like `Music.c` (whole score on splash/game-over, sparse
-  game score in play; room transitions call `kick()`/`prod()`).
-- High scores are UserDefaults; saved games are JSON snapshots of the whole
-  house + progress (`SavedGameStore`).
+- `PixelScreenNSView` presents frames with nearest-neighbor scaling and
+  feeds keyboard events back.
+- `KeyBindings.current` stores the four gameplay key codes (macOS virtual
+  key codes); the Options menu in `GliderCommands` binds to
+  `AppSettings.shared`, and `ControlsSheet` handles remapping.
+
+## iPhone shell notes (Sources/iOS)
+
+- Landscape-only, full-screen. `MobileAppModel` (in `MobileRootView.swift`)
+  routes picker / game; there is no editor on iOS. The picker lists
+  bundled houses and imports others via `.fileImporter` (copied out of the
+  security scope into tmp before opening).
+- Touch controls: the whole screen is one multi-touch layer
+  (`TouchControls.swift`). Left/right 20% columns (full height, corners
+  included) = move; top/bottom 20% of the middle = energize/fire; center
+  tap = pause (or begin/restart depending on phase). Each `UITouch` binds
+  to its zone at touch-down so simultaneous holds work; the engine's own
+  `fireHeld` latch makes a fire tap shoot exactly one band.
+- The pillarbox areas beside the 512×342 screen are themed control-legend
+  panels (`ControlPanelsView.swift`); glyphs brighten while their zone is
+  held. `PixelScreenUIView` mirrors the NSView presenter.
+- `-autostartHouse <name>` / `-autoplay 1` launch arguments exist for
+  headless simulator testing.
 
 ## Testing philosophy
 
@@ -167,6 +222,7 @@ time by `Glider4Importer` + `Glider4Bundle`:
 - `Glider4ImportTests` — era assets present, vents lift, candles burn+lift,
   glider can traverse rooms.
 - `RenderTests` — dump real frames to `/tmp` for eyeballing.
+- `TouchZoneTests` — iPhone tap-zone mapping and multi-touch state.
 
 When fixing gameplay bugs: reproduce with a focused test that drives
 `GamePlay.stepFrame()` directly (no UI needed), read the original C/Pascal
@@ -178,7 +234,9 @@ to determine correct behavior, fix, and keep the test.
   to `main` when the user asks for a checkpoint or a feature lands.
 - When the user asks for a test build: build Release, copy `Glider.app` to
   the workspace root, and `ditto -c -k --keepParent` a zip to
-  `~/Desktop/Glider.zip`.
+  `~/Desktop/Glider.zip`. For an iPhone build, run `Tools/testflight.sh`
+  and let TestFlight distribute it (team 7PTN7E8EDS, bundle ID
+  `com.mcchord.glider`, app record already exists in App Store Connect).
 - The user play-tests against childhood memory of the originals — treat
   their reports as ground truth, then confirm the mechanism in the original
   source before fixing.
@@ -188,8 +246,9 @@ to determine correct behavior, fix, and keep the test.
 
 - Two-player "him & her" mode, QuickTime movies on in-game TVs, idle demo
   playback, and room-transition wipes are not implemented.
-- The iPad/iPhone port is anticipated: keep `Sources/Engine` free of
-  AppKit; only `PixelScreenNSView`, sound/music players, and the SwiftUI
-  shell should need platform work.
-- Proper Developer ID signing/notarization if distribution goes beyond the
-  user's own machines.
+- iOS: no house editor, no game controller support, and no iPad-tailored
+  layout yet (the iPhone UI runs scaled on iPad; `TARGETED_DEVICE_FAMILY`
+  is iPhone-only). Keep `Sources/Engine` and `Sources/Shared` free of
+  AppKit/UIKit so both shells stay thin.
+- App Store release beyond TestFlight needs screenshots/metadata — and a
+  think about the GPLv2-vs-App Store question first.

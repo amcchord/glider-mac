@@ -1,8 +1,9 @@
-# Glider for Mac
+# Glider for Mac & iPhone
 
-A native macOS remake of John Calhoun's classic Macintosh games **Glider PRO**
+A native remake of John Calhoun's classic Macintosh games **Glider PRO**
 and **Glider 4.0**, built in Swift from the original GPL sources, with the
-original artwork, sounds, music, and every classic house.
+original artwork, sounds, music, and every classic house. It ships as a
+macOS app and a landscape iPhone app that share one engine.
 
 Fly a paper airplane through the rooms of a house — ride the updrafts from
 vents and candles, dodge darts, balloons and paper-shredders, flip switches,
@@ -34,6 +35,10 @@ duct between rooms, and collect the stars.
   playtesting from any room.
 - **Modern conveniences** — saved games, per-house best scores, pause,
   music/airflow toggles, and remappable keys.
+- **An iPhone version** — the same engine and houses on a landscape,
+  full-screen iPhone app with multi-touch tap-zone controls, themed
+  side panels that double as the control legend, and house import from
+  the Files app. Distributed to testers via TestFlight.
 
 ## Controls
 
@@ -47,6 +52,18 @@ duct between rooms, and collect the stars.
 Remap the four gameplay keys via **Options ▸ Controls…** (⌘⇧K). Music
 (⌘⇧M) and the classic Show Airflow overlay (⌘⇧A) also live in the Options
 menu.
+
+On iPhone (held horizontally), the screen is divided into tap zones:
+
+| Zone | Action |
+| --- | --- |
+| Left / right edges (hold) | Tilt and glide |
+| Top edge (hold) | Battery boost / helium |
+| Bottom edge (tap) | Fire rubber band |
+| Center (tap) | Pause / resume |
+
+The side panels beside the game screen show the icons for each zone and
+light up while a zone is held.
 
 ## Building
 
@@ -65,6 +82,17 @@ houses live inside the bundle. Run the test suite with:
 ```bash
 xcodebuild -project Glider.xcodeproj -scheme Glider test
 ```
+
+The iPhone app builds from the same project:
+
+```bash
+xcodebuild -project Glider.xcodeproj -scheme Glider-iOS \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build
+```
+
+`Tools/testflight.sh` archives the iOS app and uploads it to App Store
+Connect for TestFlight distribution (requires the team's signing
+credentials); `Tools/notarize.sh` produces a notarized macOS zip.
 
 ## Regenerating game assets
 
@@ -88,10 +116,14 @@ re-cuts the Glider 4 sprites into PRO sheet layouts.
 
 - `GliderApp/Sources/Engine` — the platform-agnostic game engine: house file
   I/O, physics, object behaviors, and a software renderer (CoreGraphics +
-  Foundation only, no AppKit — it ports to iOS unchanged).
+  Foundation only — compiled unchanged into both apps).
+- `GliderApp/Sources/Shared` — the cross-platform shell layer: game
+  session, sound/music playback, asset stores, saved games, settings.
 - `GliderApp/Sources/App` — the macOS shell: house picker, game screen,
-  sound/music playback, settings, saved games.
-- `GliderApp/Sources/Editor` — the house editor.
+  menu bar, key bindings.
+- `GliderApp/Sources/iOS` — the iPhone shell: touch controls, control
+  panels, house picker, Files-app import.
+- `GliderApp/Sources/Editor` — the house editor (macOS only).
 - `GliderApp/GameAssets` — extracted art, sounds, and houses (committed).
 - `Tools/` — the Python asset-extraction pipeline.
 - `Reference/` — the original GPL sources (git-ignored; clone as above).
