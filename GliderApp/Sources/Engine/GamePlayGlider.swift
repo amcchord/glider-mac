@@ -146,7 +146,12 @@ extension GamePlay {
     }
 
     func startGliderDuctingUp(_ glider: Glider, bounds: QDRect, who: HotSpot) {
-        playSound(Snd.transOut, 906)
+        if isGlider4Era {
+            // Glider 4 moveIt plays the "Hey!" sound (DoTheSound(16)).
+            playSound(Snd.dontExit, 906)
+        } else {
+            playSound(Snd.transOut, 906)
+        }
         // Imported Glider 4 ducts with an out-of-range destination exit
         // (win) the house, like out-of-range exit rects and stairs.
         if masterObjects[who.who].objectLink == Int(Glider4Importer.exitHouseWho) {
@@ -181,7 +186,12 @@ extension GamePlay {
     }
 
     func startGliderTransporting(_ glider: Glider, who: HotSpot) {
-        playSound(Snd.transOut, 906)
+        if isGlider4Era {
+            // Glider 4 moveIt (exit rects, ducts) plays the "Hey!" sound.
+            playSound(Snd.dontExit, 906)
+        } else {
+            playSound(Snd.transOut, 906)
+        }
         let whoLinked = who.who
         // Imported Glider 4 houses mark "leave the house" transports with a
         // sentinel object link; reaching one wins the house (the final room
