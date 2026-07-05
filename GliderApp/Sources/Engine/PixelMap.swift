@@ -196,4 +196,30 @@ final class PixelMap {
     func fillWhite(_ r: QDRect) {
         colorRect(r, 0)
     }
+
+    /// Tile a small pattern image over a rect (QuickDraw PenPixPat fills),
+    /// aligned to the map origin like classic pattern fills.
+    func drawTiled(_ pattern: CGImage, in r: QDRect) {
+        let tileW = pattern.width
+        let tileH = pattern.height
+        guard tileW > 0, tileH > 0 else { return }
+        context.saveGState()
+        context.clip(to: [cgRectPublic(r)])
+        var y = (Int(r.top) / tileH) * tileH
+        while y < Int(r.bottom) {
+            var x = (Int(r.left) / tileW) * tileW
+            while x < Int(r.right) {
+                copyBits(from: pattern,
+                         srcRect: QDRect(x: 0, y: 0, width: tileW, height: tileH),
+                         destRect: QDRect(x: x, y: y, width: tileW, height: tileH))
+                x += tileW
+            }
+            y += tileH
+        }
+        context.restoreGState()
+    }
+
+    private func cgRectPublic(_ r: QDRect) -> CGRect {
+        CGRect(x: Int(r.left), y: Int(r.top), width: r.width, height: r.height)
+    }
 }

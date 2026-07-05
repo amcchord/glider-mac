@@ -297,7 +297,7 @@ extension GamePlay {
             d.whole = d.dest
             d.timer = isOn ? 200 : 0
         case ObjectWhat.outlet:
-            d.dest = zeroCorner(SrcRects.outletSrc[0])
+            d.dest = zeroCorner((rt.outletFrames ?? SrcRects.outletSrc)[0])
             d.dest.offset(dh: Int(rect.left), dv: Int(rect.top))
             d.whole = d.dest
             d.hVel = numLights
@@ -697,7 +697,7 @@ extension GamePlay {
                 }
             }
             if dinahs[who].position != 0 || dinahs[who].hVel > 0 {
-                workMap.copyBits(from: sprites.image(GC.appliancePictID)!, srcRect: SrcRects.outletSrc[dinahs[who].frame], destRect: dinahs[who].dest)
+                workMap.copyBits(from: sprites.image(GC.appliancePictID)!, srcRect: (rt.outletFrames ?? SrcRects.outletSrc)[dinahs[who].frame], destRect: dinahs[who].dest)
             } else {
                 workMap.paintRect(dinahs[who].dest)
             }

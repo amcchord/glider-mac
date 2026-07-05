@@ -109,6 +109,64 @@ final class Glider4ImportTests: XCTestCase {
         XCTAssertFalse(lifts.isEmpty, "Candles are not lifting")
     }
 
+    func testBalloonRoomHasAnimatedHazards() throws {
+        let g4Houses = AssetStore.bundledGlider4Houses
+        guard let theHouse = g4Houses.first(where: { $0.name == "The House" }) else {
+            throw XCTSkip("The House missing")
+        }
+        let data = try Data(contentsOf: theHouse.url)
+        let bundle = try Glider4Bundle.makeBundle(from: data, name: theHouse.name)
+        guard let session = GameSession(bundle: bundle) else {
+            XCTFail("Could not open bundle")
+            return
+        }
+        let play = session.play
+        play.newGame()
+        // Room 4: "You're invited..." has balloons via the room animation.
+        play.forceThisRoom(4)
+        play.determineRoomOpenings()
+        play.drawLocale()
+        let balloons = play.dinahs.filter { $0.type == ObjectWhat.balloon && $0.active }
+        XCTAssertFalse(balloons.isEmpty, "Balloon room has no active balloons")
+
+        // Let them fly and verify one starts moving.
+        var anyMoving = false
+        for _ in 0..<400 {
+            play.stepFrame()
+            if play.dinahs.contains(where: { $0.type == ObjectWhat.balloon && $0.moving }) {
+                anyMoving = true
+                break
+            }
+        }
+        XCTAssertTrue(anyMoving, "Balloons never launched")
+        dumpFrame(play, "/tmp/glider4-balloons.png")
+    }
+
+    func testOutletAndPaintingRooms() throws {
+        let g4Houses = AssetStore.bundledGlider4Houses
+        guard let theHouse = g4Houses.first(where: { $0.name == "The House" }) else {
+            throw XCTSkip("The House missing")
+        }
+        let data = try Data(contentsOf: theHouse.url)
+        let bundle = try Glider4Bundle.makeBundle(from: data, name: theHouse.name)
+        guard let session = GameSession(bundle: bundle) else {
+            XCTFail("Could not open bundle")
+            return
+        }
+        let play = session.play
+        play.newGame()
+        // Room 13: "Power station..." (outlets); room 1: painting on the wall.
+        for (room, name) in [(13, "outlet"), (1, "painting")] {
+            play.forceThisRoom(room)
+            play.determineRoomOpenings()
+            play.drawLocale()
+            for _ in 0..<40 {
+                play.stepFrame()
+            }
+            dumpFrame(play, "/tmp/glider4-\(name).png")
+        }
+    }
+
     func testImportTheHouse() throws {
         guard let url = glider4HouseURL("The House") else {
             throw XCTSkip("Reference Glider 4 houses not available")

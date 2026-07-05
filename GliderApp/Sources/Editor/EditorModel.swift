@@ -55,7 +55,7 @@ final class EditorModel: ObservableObject {
             sprites.pictExists(id)
         }
         if FileManager.default.fileExists(atPath: bundle.url.appendingPathComponent("g4music.wav").path) {
-            runtime.objectRectOverrides[ObjectWhat.yellowClock] = QDRect(x: 0, y: 42, width: 32, height: 28)
+            applyGlider4Overrides(runtime)
         }
         self.rt = runtime
         renderer = GamePlay(rt: runtime, sprites: sprites)
@@ -93,6 +93,7 @@ final class EditorModel: ObservableObject {
         }
         // Render with the play renderer for a faithful preview.
         renderer = GamePlay(rt: rt, sprites: sprites)
+        renderer.isGlider4Era = !rt.objectRectOverrides.isEmpty
         renderer.forceThisRoom(roomIndex)
         renderer.determineRoomOpenings()
         renderer.drawLocale()

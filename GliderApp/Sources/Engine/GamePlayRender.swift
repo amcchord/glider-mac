@@ -57,24 +57,29 @@ extension GamePlay {
         takingTheStairs = false
     }
 
-    /// The classic "Show Air" option: dithered columns over every active
-    /// lift/drop/push zone.
+    /// The classic Show Air option, using Glider 4's blue wavy 'ppat'
+    /// patterns: 9128 for vertical air (vents/ducts), 9129 for fans.
     func drawAirColumns() {
+        let verticalPattern = sprites.sansWhiteImage(9128)
+        let horizontalPattern = sprites.sansWhiteImage(9129)
         for spot in hotSpots where spot.isOn {
+            let pattern: CGImage?
             switch spot.action {
-            case GC.liftIt, GC.dropIt, GC.pushItLeft, GC.pushItRight:
-                var r = spot.bounds
-                if r.left < 0 { r.left = 0 }
-                if r.top < 0 { r.top = 0 }
-                if Int(r.right) > GC.roomWide { r.right = Int16(GC.roomWide) }
-                if Int(r.bottom) > GC.tileHigh { r.bottom = Int16(GC.tileHigh) }
-                guard r.width > 0, r.height > 0 else { continue }
-                let path = CGMutablePath()
-                path.addRect(CGRect(x: Int(r.left), y: Int(r.top), width: r.width, height: r.height))
-                backMap.ditherFill(path: path)
+            case GC.liftIt, GC.dropIt:
+                pattern = verticalPattern
+            case GC.pushItLeft, GC.pushItRight:
+                pattern = horizontalPattern
             default:
-                break
+                continue
             }
+            guard let pattern else { continue }
+            var r = spot.bounds
+            if r.left < 0 { r.left = 0 }
+            if r.top < 0 { r.top = 0 }
+            if Int(r.right) > GC.roomWide { r.right = Int16(GC.roomWide) }
+            if Int(r.bottom) > GC.tileHigh { r.bottom = Int16(GC.tileHigh) }
+            guard r.width > 0, r.height > 0 else { continue }
+            backMap.drawTiled(pattern, in: r)
         }
     }
 
@@ -159,10 +164,12 @@ extension GamePlay {
                     if isLit {
                         drawSimpleBlowers(what, itsRect)
                     }
+                    // Glider 4's flame sits just above the candle's top.
+                    let flameV = Int(itsRect.top) + (isGlider4Era ? 2 : 7)
                     if redraw {
                         reBackUpFlames(where_: roomNum, who: i)
                     } else {
-                        addCandleFlame(where_: roomNum, who: i, h: Int(itsRect.left) + 14, v: Int(itsRect.top) + 7)
+                        addCandleFlame(where_: roomNum, who: i, h: Int(itsRect.left) + 14, v: flameV)
                     }
                 case ObjectWhat.stubby:
                     if isLit {
@@ -1212,7 +1219,10 @@ extension GamePlay {
     }
 
     func drawCustPictSansWhite(_ pictID: Int, _ rect: QDRect) {
-        guard let img = sprites.sansWhiteImage(pictID) else { return }
+        // Glider 4 drew its custom art (paintings, stairs) fully opaque;
+        // PRO custom picts treat white as transparent.
+        let img = isGlider4Era ? sprites.image(pictID) : sprites.sansWhiteImage(pictID)
+        guard let img else { return }
         backMap.copyBits(from: img, srcRect: QDRect(x: 0, y: 0, width: img.width, height: img.height), destRect: rect)
     }
 

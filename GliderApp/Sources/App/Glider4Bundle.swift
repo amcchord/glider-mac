@@ -3,6 +3,16 @@ import Foundation
 /// Builds a playable .glider-house bundle from an original Glider 4.0 house
 /// file, carrying the Glider 4-era artwork and sounds along as per-house
 /// overrides so the game looks and sounds like 1991.
+/// Object geometry adjustments for imported Glider 4 houses: era art keeps
+/// its native size (clock 32x28, candle 32x21, outlet 32x25 in an added
+/// sheet column).
+func applyGlider4Overrides(_ rt: HouseRuntime) {
+    rt.objectRectOverrides[ObjectWhat.yellowClock] = QDRect(x: 0, y: 42, width: 32, height: 28)
+    rt.objectRectOverrides[ObjectWhat.candle] = QDRect(x: 0, y: 179, width: 32, height: 21)
+    rt.objectRectOverrides[ObjectWhat.outlet] = QDRect(x: 80, y: 22, width: 32, height: 25)
+    rt.outletFrames = (0..<4).map { QDRect(x: 80, y: 22 + $0 * 25, width: 32, height: 25) }
+}
+
 enum Glider4Bundle {
     /// Glider 4 snd resource ID -> PRO sound indices it should replace.
     /// (Engine sound files are named 1000 + index.)

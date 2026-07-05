@@ -155,6 +155,51 @@ def extract_glider4() -> None:
     print(f"glider4: {n_pict} images, {n_snd} sounds")
 
 
+def extract_air_patterns() -> None:
+    """Decode the Glider 4 'ppat' air patterns (128 vertical, 129 horizontal)
+    into tiling PNGs used by the Show Airflow option (Images/9128, 9129)."""
+    import struct
+    from PIL import Image
+
+    res = parse_rez_text(os.path.join(ROOT, "Reference", "Glider4", "Glider_405", "Glider.r"))
+    ppats = {r.id: r.data for r in res if r.type == "ppat"}
+    images_dir = os.path.join(OUT, "Images")
+    for rid, data in sorted(ppats.items()):
+        _, pat_map, pat_data = struct.unpack(">hII", data[0:10])
+        pm = data[pat_map:pat_map + 50]
+        row_bytes = struct.unpack(">H", pm[4:6])[0] & 0x3FFF
+        top, left, bottom, right = struct.unpack(">hhhh", pm[6:14])
+        pixel_size = struct.unpack(">h", pm[32:34])[0]
+        pm_table = struct.unpack(">I", pm[42:46])[0]
+        w, h = right - left, bottom - top
+        ct_size = struct.unpack(">h", data[pm_table + 6:pm_table + 8])[0]
+        clut = {}
+        for i in range(ct_size + 1):
+            off = pm_table + 8 + i * 8
+            value, r_, g_, b_ = struct.unpack(">HHHH", data[off:off + 8])
+            clut[value] = (r_ >> 8, g_ >> 8, b_ >> 8)
+        img = Image.new("RGBA", (w, h))
+        pixels = data[pat_data:pat_data + row_bytes * h]
+        for y in range(h):
+            row = pixels[y * row_bytes:(y + 1) * row_bytes]
+            for x in range(w):
+                if pixel_size == 2:
+                    val = (row[x // 4] >> (6 - 2 * (x % 4))) & 3
+                elif pixel_size == 4:
+                    val = (row[x // 2] >> (4 - 4 * (x % 2))) & 0xF
+                elif pixel_size == 1:
+                    val = (row[x // 8] >> (7 - (x % 8))) & 1
+                else:
+                    val = row[x]
+                r_, g_, b_ = clut.get(val, (255, 255, 255))
+                # The original paints these transparent-pen: white pattern
+                # pixels leave the wall untouched.
+                a_ = 0 if (r_, g_, b_) == (255, 255, 255) else 255
+                img.putpixel((x, y), (r_, g_, b_, a_))
+        img.save(os.path.join(images_dir, f"{9000 + rid}.png"))
+    print(f"air patterns: {sorted(ppats.keys())}")
+
+
 def compose_glider4_pro_art() -> None:
     """Re-cut the Glider 4 sprite sheets into the Glider PRO sheet layout.
 
@@ -182,45 +227,48 @@ def compose_glider4_pro_art() -> None:
         piece = art.resize((r - l, b - t), Image.LANCZOS)
         dest.paste(piece, (l, t))
 
-    def compose(pro_id, pastes, extra=None):
-        """pastes: list of (g4box, probox); writes pro_id.png and mask.
-        extra: list of (art_image, mask_image, (x, y)) pasted verbatim."""
+    def widen(img, width, fill):
+        if img.width >= width:
+            return img
+        canvas = Image.new("RGBA", (width, img.height), fill)
+        canvas.paste(img, (0, 0))
+        return canvas
+
+    def compose(pro_id, pastes, canvas_width=None):
+        """pastes: list of (g4box, probox); writes pro_id.png and mask."""
         base = Image.open(os.path.join(main_images, f"{pro_id}.png")).convert("RGBA")
         base_mask_path = os.path.join(main_images, f"{pro_id + 1000}.png")
         base_mask = None
         if os.path.exists(base_mask_path):
             base_mask = Image.open(base_mask_path).convert("RGBA")
+        if canvas_width:
+            base = widen(base, canvas_width, (0, 0, 0, 255))
+            if base_mask is not None:
+                base_mask = widen(base_mask, canvas_width, (255, 255, 255, 255))
         for g4box, probox in pastes:
             paste_scaled(base, crop(sheet, *g4box), probox)
             if base_mask is not None:
                 paste_scaled(base_mask, crop(masks, *g4box), probox)
-        for art, mask, origin in extra or []:
-            base.paste(art, origin)
-            if base_mask is not None:
-                base_mask.paste(mask, origin)
         base.save(os.path.join(prodir, f"{pro_id}.png"))
         if base_mask is not None:
             base_mask.save(os.path.join(prodir, f"{pro_id + 1000}.png"))
 
     # Blower sheet: vents, ducts, fans, candle, flames. The Glider 4 candle
-    # art (32x21) sits at the top of the PRO candle slot (32x30) so the
-    # engine's flame anchor (left+14, top+7) still lines up.
-    candle_slot = Image.new("RGBA", (32, 30), (255, 255, 255, 255))
-    candle_slot.paste(crop(sheet, 112, 30, 144, 51), (0, 9))
-    candle_mask_slot = Image.new("RGBA", (32, 30), (255, 255, 255, 255))
-    candle_mask_slot.paste(crop(masks, 112, 30, 144, 51), (0, 9))
+    # art (32x21) is pasted unscaled; the engine uses a 32x21 rect override
+    # for it in imported houses.
     compose(4000, [
         ((0, 111, 48, 124), (0, 0, 48, 11)),      # floor vent
         ((0, 84, 48, 96), (0, 11, 48, 22)),        # ceiling vent
         ((0, 97, 48, 110), (0, 37, 48, 52)),       # ceiling duct -> ceiling blower
         ((0, 206, 35, 261), (0, 69, 40, 124)),     # left fan
         ((0, 262, 35, 316), (0, 124, 40, 179)),    # right fan
+        ((112, 30, 144, 51), (0, 179, 32, 200)),   # candle (unscaled 32x21)
         ((144, 189, 160, 201), (32, 179, 48, 194)),   # flame 1
         ((144, 202, 160, 214), (32, 194, 48, 209)),   # flame 2
         ((144, 215, 160, 227), (32, 209, 48, 224)),   # flame 3
         ((144, 189, 160, 201), (32, 224, 48, 239)),   # flame 4 (repeat)
         ((144, 202, 160, 214), (32, 239, 48, 254)),   # flame 5 (repeat)
-    ], extra=[(candle_slot, candle_mask_slot, (0, 179))])
+    ])
 
     # Furniture sheet: table top base, shelf bracket, waste basket.
     compose(4001, [
@@ -244,15 +292,17 @@ def compose_glider4_pro_art() -> None:
         ((112, 199, 144, 228), (32, 297, 64, 324)),  # grease fallen
     ])
 
-    # Appliance sheet: shredder, toaster, outlet + spark frames.
+    # Appliance sheet: shredder, toaster, and the outlet frames at native
+    # 32x25 size in an added column (the engine overrides the outlet rects
+    # for imported houses). Canvas widens from 80 to 112.
     compose(4005, [
         ((48, 46, 112, 70), (0, 0, 73, 22)),        # shredder
         ((0, 147, 38, 174), (0, 22, 48, 49)),       # toaster
-        ((160, 264, 192, 289), (64, 22, 80, 46)),   # outlet
-        ((160, 290, 192, 315), (64, 46, 80, 70)),   # outlet spark 1
-        ((160, 316, 192, 341), (64, 70, 80, 94)),   # outlet spark 2
-        ((160, 290, 192, 315), (64, 94, 80, 118)),  # outlet spark 3
-    ])
+        ((160, 264, 192, 289), (80, 22, 112, 47)),  # outlet
+        ((160, 290, 192, 315), (80, 47, 112, 72)),  # outlet spark 1
+        ((160, 316, 192, 341), (80, 72, 112, 97)),  # outlet spark 2
+        ((160, 290, 192, 315), (80, 97, 112, 122)),  # outlet spark 3
+    ], canvas_width=112)
 
     # Toast frames.
     compose(4009, [((304, 84 + i * 32, 336, 115 + i * 32), (0, i * 29, 32, (i + 1) * 29)) for i in range(6)])
@@ -287,9 +337,11 @@ def compose_glider4_pro_art() -> None:
         art.putalpha(alpha)
         return art
 
-    # The painting has no entry in the mask sheet; it draws fine with white
-    # treated as transparent (its frame and art contain no pure white).
-    crop(sheet, 408, 53, 510, 146).save(os.path.join(prodir, "3100.png"))
+    # The painting is drawn fully opaque in Glider 4 (plain CopyBits);
+    # export it as RGBA with a solid alpha channel so the engine keeps it.
+    painting = crop(sheet, 408, 53, 510, 146).convert("RGBA")
+    painting.putalpha(255)
+    painting.save(os.path.join(prodir, "3100.png"))
     masked_rgba((112, 0, 144, 29)).save(os.path.join(prodir, "3101.png"))    # alarm clock
     # Stairs as standalone custom picts (161 x 254, from PICTs 198/199).
     up_full = Image.open(os.path.join(g4dir, "images", "198.png")).convert("RGBA")
@@ -313,4 +365,5 @@ if __name__ == "__main__":
     extract_main_resources()
     extract_houses()
     extract_glider4()
+    extract_air_patterns()
     compose_glider4_pro_art()

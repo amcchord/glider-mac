@@ -11,6 +11,8 @@ final class HouseRuntime {
     /// Per-house replacements for object source rects (imported Glider 4
     /// houses enlarge the yellow-clock slot to fit the era art).
     var objectRectOverrides: [Int16: QDRect] = [:]
+    /// Replacement outlet animation frames (Glider 4 outlets are 32x25).
+    var outletFrames: [QDRect]? = nil
     /// IDs of PICT resources available (used by custom backgrounds).
     var pictExists: (Int) -> Bool
 

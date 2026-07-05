@@ -34,6 +34,9 @@ enum Glider4Importer {
         var tileOrder = [Int](repeating: 0, count: 8)
         var leftOpen = false
         var rightOpen = false
+        var animateKind = -1  // 0 = darts, 1 = copters, 2 = balloons
+        var animateNumber = 0
+        var animateDelay = 0
         var objects: [G4Object] = []
     }
 
@@ -84,9 +87,9 @@ enum Glider4Importer {
             }
             room.leftOpen = try r.u8() != 0
             room.rightOpen = try r.u8() != 0
-            _ = try r.s16()  // animateKind
-            _ = try r.s16()  // animateNumber
-            _ = try r.s32()  // animateDelay
+            room.animateKind = Int(try r.s16())
+            room.animateNumber = Int(try r.s16())
+            room.animateDelay = Int(try r.s32())
             _ = try r.s16()  // conditionCode
             for _ in 0..<16 {
                 var obj = G4Object()
@@ -199,6 +202,46 @@ enum Glider4Importer {
                     arrivalSlot = slot
                 }
                 slot += 1
+            }
+        }
+
+        // Room-level animated hazards (G-PlayUtils ResetAnimate): darts
+        // enter from the right at random heights, copters drop from random
+        // spots up top, balloons rise from the bottom.
+        if g4.animateKind >= 0, g4.animateNumber > 0 {
+            // animateDelay is in ticks; PRO enemy delay units are ~6 ticks.
+            let delay = UInt8(clamping: max(1, g4.animateDelay / 6))
+            let count = min(g4.animateNumber, 4)
+            for i in 0..<count {
+                guard slot < GC.maxRoomObs - 1 else { break }
+                let spread = count > 1 ? i : 0
+                var enemy: HouseObject?
+                switch g4.animateKind {
+                case 0:  // darts (from the right)
+                    let v = 20 + (150 / max(1, count)) * spread
+                    enemy = HouseObject(
+                        what: ObjectWhat.dartLf,
+                        data: .enemy(topLeft: QDPoint(v: Int16(v), h: 448), length: 0,
+                                     delay: delay, byte0: 0, initial: 1, state: 1))
+                case 1:  // copters (from up top)
+                    let h = 256 + (224 / max(1, count)) * spread
+                    enemy = HouseObject(
+                        what: ObjectWhat.copterLf,
+                        data: .enemy(topLeft: QDPoint(v: 8, h: Int16(h)), length: 0,
+                                     delay: delay, byte0: 0, initial: 1, state: 1))
+                case 2:  // balloons (from the bottom)
+                    let h = 50 + (400 / max(1, count)) * spread
+                    enemy = HouseObject(
+                        what: ObjectWhat.balloon,
+                        data: .enemy(topLeft: QDPoint(v: 280, h: Int16(h)), length: 0,
+                                     delay: delay, byte0: 0, initial: 1, state: 1))
+                default:
+                    break
+                }
+                if let enemy {
+                    room.objects[slot] = enemy
+                    slot += 1
+                }
             }
         }
 
