@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+#
+# testflight.sh - Archive the iOS app with App Store distribution signing
+# and upload the build to App Store Connect, where it lands in TestFlight.
+#
+# Prerequisites (one-time):
+#   - Apple Developer Program membership for team 7PTN7E8EDS.
+#   - An app record in App Store Connect with bundle ID com.mcchord.glider
+#     (https://appstoreconnect.apple.com -> Apps -> "+" -> New App -> iOS).
+#   - Authentication, either:
+#       a) Xcode signed into the Apple ID (Xcode > Settings > Accounts), or
+#       b) an App Store Connect API key: set ASC_KEY_PATH (the .p8 file),
+#          ASC_KEY_ID and ASC_ISSUER_ID (from App Store Connect > Users and
+#          Access > Integrations).
+#
+# Each upload gets a unique build number (UTC timestamp) so re-running never
+# collides with a previous build. Idempotent: safe to re-run end to end.
+
+set -euo pipefail
+
+# Xcode's IPA packaging shells out to rsync with flags only the system
+# openrsync understands; a Homebrew rsync earlier in PATH breaks the export
+# with a bare "Copy failed". Prefer the system binaries for this script.
+export PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PROJECT_DIR="$ROOT_DIR/GliderApp"
+DIST_DIR="$ROOT_DIR/dist"
+ARCHIVE="$DIST_DIR/Glider-iOS.xcarchive"
+EXPORT_PLIST="$DIST_DIR/ExportOptions-TestFlight.plist"
+TEAM_ID="${TEAM_ID:-7PTN7E8EDS}"
+BUILD_NUMBER="${BUILD_NUMBER:-$(date -u +%Y%m%d%H%M)}"
+
+log() { printf '\n==> %s\n' "$*"; }
+die() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
+
+# ---------------------------------------------------------------------------
+# 0. Preflight: project and authentication
+# ---------------------------------------------------------------------------
+if [ ! -d "$PROJECT_DIR/Glider.xcodeproj" ]; then
+  log "Generating Xcode project"
+  (cd "$PROJECT_DIR" && xcodegen generate)
+fi
+
+AUTH_ARGS=()
+if [ -n "${ASC_KEY_PATH:-}" ]; then
+  [ -n "${ASC_KEY_ID:-}" ] || die "ASC_KEY_PATH is set but ASC_KEY_ID is not."
+  [ -n "${ASC_ISSUER_ID:-}" ] || die "ASC_KEY_PATH is set but ASC_ISSUER_ID is not."
+  [ -f "$ASC_KEY_PATH" ] || die "API key not found at $ASC_KEY_PATH."
+  AUTH_ARGS=(
+    -authenticationKeyPath "$ASC_KEY_PATH"
+    -authenticationKeyID "$ASC_KEY_ID"
+    -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+  )
+  log "Using App Store Connect API key $ASC_KEY_ID"
+else
+  log "Using Xcode's signed-in Apple ID for signing and upload"
+fi
+
+# ---------------------------------------------------------------------------
+# 1. Archive (Release, distribution signing)
+# ---------------------------------------------------------------------------
+log "Archiving Glider-iOS (build number $BUILD_NUMBER)"
+mkdir -p "$DIST_DIR"
+rm -rf "$ARCHIVE"
+xcodebuild archive \
+  -project "$PROJECT_DIR/Glider.xcodeproj" \
+  -scheme Glider-iOS \
+  -destination 'generic/platform=iOS' \
+  -archivePath "$ARCHIVE" \
+  -allowProvisioningUpdates \
+  ${AUTH_ARGS[@]+"${AUTH_ARGS[@]}"} \
+  CURRENT_PROJECT_VERSION="$BUILD_NUMBER"
+
+[ -d "$ARCHIVE" ] || die "Archive was not produced."
+
+# ---------------------------------------------------------------------------
+# 2. Export and upload to App Store Connect
+# ---------------------------------------------------------------------------
+log "Writing export options"
+cat > "$EXPORT_PLIST" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>method</key>
+	<string>app-store-connect</string>
+	<key>destination</key>
+	<string>upload</string>
+	<key>teamID</key>
+	<string>$TEAM_ID</string>
+	<key>manageAppVersionAndBuildNumber</key>
+	<false/>
+</dict>
+</plist>
+PLIST
+
+log "Uploading to App Store Connect (this can take a few minutes)"
+xcodebuild -exportArchive \
+  -archivePath "$ARCHIVE" \
+  -exportOptionsPlist "$EXPORT_PLIST" \
+  -exportPath "$DIST_DIR" \
+  -allowProvisioningUpdates \
+  ${AUTH_ARGS[@]+"${AUTH_ARGS[@]}"}
+
+log "Done. Build $BUILD_NUMBER is processing in App Store Connect."
+log "TestFlight: https://appstoreconnect.apple.com -> Apps -> Glider -> TestFlight"

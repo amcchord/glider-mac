@@ -10,7 +10,7 @@ final class SoundPlayer {
     private var players: [AVAudioPlayerNode] = []
     private var nextPlayer = 0
     private var urlForID: (Int) -> URL?
-    private var started = false
+    private var connected = false
     var isMuted = false
 
     init(urlForID: @escaping (Int) -> URL?) {
@@ -22,17 +22,25 @@ final class SoundPlayer {
         }
     }
 
-    private func startIfNeeded(format: AVAudioFormat) {
-        guard !started else { return }
-        for node in players {
-            engine.connect(node, to: engine.mainMixerNode, format: format)
+    /// Connects the pool once, then (re)starts the engine whenever it is
+    /// not running — audio session interruptions on iOS stop it silently.
+    private func startIfNeeded(format: AVAudioFormat) -> Bool {
+        if !connected {
+            for node in players {
+                engine.connect(node, to: engine.mainMixerNode, format: format)
+            }
+            connected = true
         }
-        do {
-            try engine.start()
-            started = true
-        } catch {
-            NSLog("SoundPlayer: engine failed to start: \(error)")
+        if !engine.isRunning {
+            AudioSessionSetup.configureIfNeeded()
+            do {
+                try engine.start()
+            } catch {
+                NSLog("SoundPlayer: engine failed to start: \(error)")
+                return false
+            }
         }
+        return true
     }
 
     private func buffer(for soundIndex: Int) -> AVAudioPCMBuffer? {
@@ -59,8 +67,7 @@ final class SoundPlayer {
     /// important sounds; every sound gets its own voice from the pool.
     func play(_ soundIndex: Int, priority: Int) {
         guard !isMuted, let buffer = buffer(for: soundIndex) else { return }
-        startIfNeeded(format: buffer.format)
-        guard started else { return }
+        guard startIfNeeded(format: buffer.format) else { return }
         let node = players[nextPlayer]
         nextPlayer = (nextPlayer + 1) % players.count
         node.stop()

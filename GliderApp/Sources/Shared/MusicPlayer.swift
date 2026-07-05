@@ -41,7 +41,7 @@ final class MusicPlayer {
     private let engine = AVAudioEngine()
     private let node = AVAudioPlayerNode()
     private var buffers: [AVAudioPCMBuffer] = []
-    private var started = false
+    private var connected = false
     private var generation = 0
 
     private var mode = Mode.wholeScore
@@ -75,11 +75,14 @@ final class MusicPlayer {
 
     private func startEngineIfNeeded() -> Bool {
         guard !buffers.isEmpty else { return false }
-        if !started {
+        if !connected {
             engine.connect(node, to: engine.mainMixerNode, format: buffers[0].format)
+            connected = true
+        }
+        if !engine.isRunning {
+            AudioSessionSetup.configureIfNeeded()
             do {
                 try engine.start()
-                started = true
             } catch {
                 NSLog("MusicPlayer: engine failed to start: \(error)")
                 return false

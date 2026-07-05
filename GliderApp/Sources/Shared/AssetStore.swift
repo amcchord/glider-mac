@@ -1,5 +1,6 @@
-import AppKit
+import CoreGraphics
 import Foundation
+import ImageIO
 
 /// A house bundled with the app or opened from disk: the binary house data
 /// plus optional custom images/sounds that override the main game assets.

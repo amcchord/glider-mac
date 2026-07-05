@@ -1,0 +1,234 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// App-wide navigation state for iPhone: house picker or a running game
+/// (no editor on iOS).
+final class MobileAppModel: ObservableObject {
+    @Published var session: GameSession?
+
+    /// Returns false when the house could not be loaded.
+    @discardableResult
+    func openHouse(_ bundle: HouseBundle) -> Bool {
+        guard let newSession = GameSession(bundle: resolveGlider4(bundle)) else {
+            return false
+        }
+        session = newSession
+        newSession.startNewGame()
+        return true
+    }
+
+    /// Raw Glider 4.0 house files are converted to a playable bundle with
+    /// era artwork and sounds.
+    private func resolveGlider4(_ bundle: HouseBundle) -> HouseBundle {
+        guard bundle.url.pathExtension == "glider4" || !bundle.url.hasDirectoryPath,
+              let data = try? Data(contentsOf: bundle.url),
+              Glider4Importer.looksLikeGlider4House(data),
+              let converted = try? Glider4Bundle.makeBundle(from: data, name: bundle.name) else {
+            return bundle
+        }
+        return converted
+    }
+
+    func backToPicker() {
+        session = nil
+    }
+}
+
+struct MobileRootView: View {
+    @StateObject private var model = MobileAppModel()
+    @ObservedObject private var settings = AppSettings.shared
+
+    var body: some View {
+        Group {
+            if let session = model.session {
+                MobileGameView(session: session)
+                    .environmentObject(model)
+            } else {
+                MobileHousePickerView()
+                    .environmentObject(model)
+            }
+        }
+        .preferredColorScheme(.dark)
+        .statusBarHidden()
+        .onReceive(settings.$showAirflow) { show in
+            model.session?.play.showAirflow = show
+        }
+        .onReceive(settings.$musicEnabled) { enabled in
+            if enabled {
+                if let session = model.session {
+                    session.resumeMusicForCurrentPhase()
+                } else {
+                    MusicPlayer.shared.play(mode: .wholeScore)
+                }
+            }
+        }
+    }
+}
+
+/// The splash screen with the classic artwork and the list of houses.
+/// Tapping a house starts it immediately.
+struct MobileHousePickerView: View {
+    @EnvironmentObject var model: MobileAppModel
+    @ObservedObject private var settings = AppSettings.shared
+    @State private var houses: [HouseBundle] = []
+    @State private var glider4Houses: [HouseBundle] = []
+    @State private var showImporter = false
+    @State private var showOpenError = false
+    @State private var didAutostart = false
+
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack {
+                Spacer(minLength: 0)
+                if let splash = splashImage {
+                    Image(uiImage: splash)
+                        .resizable()
+                        .interpolation(.none)
+                        .aspectRatio(contentMode: .fit)
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity)
+            .background(Color.black)
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Houses")
+                        .font(.title2.bold())
+                    Spacer()
+                    Button {
+                        settings.musicEnabled.toggle()
+                    } label: {
+                        Image(systemName: musicIconName)
+                    }
+                    Button {
+                        showImporter = true
+                    } label: {
+                        Image(systemName: "folder")
+                    }
+                }
+                .padding(.top, 12)
+                .padding(.horizontal, 16)
+
+                List {
+                    Section("Glider PRO") {
+                        ForEach(houses) { house in
+                            houseRow(house)
+                        }
+                    }
+                    Section("Glider 4.0") {
+                        ForEach(glider4Houses) { house in
+                            houseRow(house)
+                        }
+                    }
+                }
+                .listStyle(.plain)
+            }
+            .frame(width: 300)
+            .background(PanelTheme.base)
+        }
+        .ignoresSafeArea(edges: [.top, .bottom])
+        .onAppear {
+            houses = AssetStore.bundledHouses
+            glider4Houses = AssetStore.bundledGlider4Houses
+            MusicPlayer.shared.play(mode: .wholeScore)
+            autostartIfRequested()
+        }
+        .onDisappear {
+            MusicPlayer.shared.stop()
+        }
+        .fileImporter(
+            isPresented: $showImporter,
+            allowedContentTypes: [.item, .folder],
+            allowsMultipleSelection: false
+        ) { result in
+            if case let .success(urls) = result, let url = urls.first {
+                importHouse(url)
+            }
+        }
+        .alert("Couldn't open that house.", isPresented: $showOpenError) {
+            Button("OK", role: .cancel) {}
+        }
+    }
+
+    private var musicIconName: String {
+        if settings.musicEnabled {
+            return "speaker.wave.2.fill"
+        }
+        return "speaker.slash"
+    }
+
+    private func houseRow(_ house: HouseBundle) -> some View {
+        Button {
+            if !model.openHouse(house) {
+                showOpenError = true
+            }
+        } label: {
+            HStack {
+                Text(house.name)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .listRowBackground(Color.clear)
+    }
+
+    private var splashImage: UIImage? {
+        let url = Bundle.main.resourceURL!
+            .appendingPathComponent("GameAssets")
+            .appendingPathComponent("Images")
+            .appendingPathComponent("\(GC.splash8BitPICT).png")
+        return UIImage(contentsOfFile: url.path)
+    }
+
+    /// Development hook: `simctl launch ... -autostartHouse <name> [-autoplay 1]`
+    /// jumps straight into a house so the simulator can be driven headlessly.
+    private func autostartIfRequested() {
+        guard !didAutostart,
+              let name = UserDefaults.standard.string(forKey: "autostartHouse"),
+              let house = (houses + glider4Houses).first(where: { $0.name == name }) else {
+            return
+        }
+        didAutostart = true
+        if model.openHouse(house), UserDefaults.standard.bool(forKey: "autoplay") {
+            model.session?.beginPlay()
+        }
+    }
+
+    /// Copy the picked file (or .glider-house directory) out of its
+    /// security scope, then open it like the Mac's "Open Other" flow.
+    private func importHouse(_ url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer {
+            if scoped {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+        let name = url.deletingPathExtension().lastPathComponent
+        let dst = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Imported", isDirectory: true)
+            .appendingPathComponent(url.lastPathComponent)
+        try? FileManager.default.removeItem(at: dst)
+        do {
+            try FileManager.default.createDirectory(
+                at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: url, to: dst)
+        } catch {
+            showOpenError = true
+            return
+        }
+        var opened = false
+        if let data = try? Data(contentsOf: dst),
+           Glider4Importer.looksLikeGlider4House(data),
+           let bundle = try? Glider4Bundle.makeBundle(from: data, name: name) {
+            opened = model.openHouse(bundle)
+        } else {
+            opened = model.openHouse(HouseBundle(name: name, url: dst))
+        }
+        if !opened {
+            showOpenError = true
+        }
+    }
+}
