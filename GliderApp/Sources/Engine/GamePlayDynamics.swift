@@ -859,6 +859,11 @@ extension GamePlay {
                     dinahs[who].frame = 6
                     dinahs[who].vVel = Self.kEnemyDropSpeed
                     playSound(Snd.pop, 407)
+                    if isGlider4Era {
+                        // Shot hazards pay 100 x (3 - kind): balloons 100.
+                        theScore += 100
+                        onScoreChanged()
+                    }
                 } else {
                     dinahs[who].dest.offset(dh: 0, dv: dinahs[who].vVel)
                     dinahs[who].whole = dinahs[who].dest
@@ -925,6 +930,11 @@ extension GamePlay {
                     dinahs[who].hVel = 0
                     dinahs[who].vVel = Self.kEnemyDropSpeed
                     playSound(Snd.paperCrunch, 410)
+                    if isGlider4Era {
+                        // Shot hazards pay 100 x (3 - kind): copters 200.
+                        theScore += 200
+                        onScoreChanged()
+                    }
                 } else {
                     dinahs[who].dest.offset(dh: dinahs[who].hVel, dv: dinahs[who].vVel)
                     dinahs[who].whole = dinahs[who].dest
@@ -991,6 +1001,11 @@ extension GamePlay {
                     dinahs[who].hVel = 0
                     dinahs[who].vVel = Self.kEnemyDropSpeed
                     playSound(Snd.paperCrunch, 410)
+                    if isGlider4Era {
+                        // Shot hazards pay 100 x (3 - kind): darts 300.
+                        theScore += 300
+                        onScoreChanged()
+                    }
                 } else {
                     dinahs[who].dest.offset(dh: dinahs[who].hVel, dv: dinahs[who].vVel)
                     dinahs[who].whole = dinahs[who].dest

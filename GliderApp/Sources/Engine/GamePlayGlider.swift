@@ -307,7 +307,12 @@ extension GamePlay {
         glider.hDesiredVel = 0
         glider.vDesiredVel = 0
         glider.frame = 0
-        glider.wasMode = 60  // kFramesToBurn
+        if isGlider4Era {
+            // Glider 4 burns for 300 ticks (five seconds) before fading out.
+            glider.wasMode = 150
+        } else {
+            glider.wasMode = 60  // kFramesToBurn
+        }
         glider.tipped = false
     }
 
@@ -424,6 +429,12 @@ extension GamePlay {
     private static let kShredderCountdown = -68
 
     func moveGlider(_ glider: Glider, wasSliding: Bool = false) {
+        if isGlider4Era, g4WindowOpen {
+            // An open window in Glider 4 buffets the glider: MoveGlider
+            // adds Randomize(11)-5 to the lift and shift every frame.
+            glider.hDesiredVel += randomInt(11) - 5
+            glider.vDesiredVel += randomInt(11) - 5
+        }
         if glider.hVel > glider.hDesiredVel {
             glider.hVel -= Self.kHImpulse
             if glider.hVel < glider.hDesiredVel {

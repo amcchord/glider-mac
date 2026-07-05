@@ -632,8 +632,16 @@ extension GamePlay {
             glider.vDesiredVel = Self.kCeilingVentDrop
         case GC.pushItLeft:
             glider.hDesiredVel += -Self.kFanStrength
+            // Glider 4's turnItLeft: fan wind spins the glider to face
+            // downwind (G-PlayActive's turnRt2Lf mode).
+            if isGlider4Era, glider.mode == GC.gliderNormal {
+                insureGliderFacingLeft(glider)
+            }
         case GC.pushItRight:
             glider.hDesiredVel += Self.kFanStrength
+            if isGlider4Era, glider.mode == GC.gliderNormal {
+                insureGliderFacingRight(glider)
+            }
         case GC.dissolveIt:
             if glider.mode != GC.gliderFadingOut {
                 if foilTotal > 0 || glider.mode == GC.gliderLosingFoil {
@@ -688,7 +696,14 @@ extension GamePlay {
                 }
             }
         case GC.strumIt:
-            if !hotSpots[hotIndex].stillOver {
+            if isGlider4Era {
+                // Glider 4's playIt: the guitar re-strums every 120 ticks
+                // for as long as the glider touches the strings.
+                if g4LoopsThruRoom >= g4NextStrumFrame {
+                    playSound(Snd.chord, 302)
+                    g4NextStrumFrame = g4LoopsThruRoom + 60
+                }
+            } else if !hotSpots[hotIndex].stillOver {
                 playSound(Snd.chord, 302)
                 hotSpots[hotIndex].stillOver = true
             }

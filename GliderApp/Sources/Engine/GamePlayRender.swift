@@ -49,6 +49,8 @@ extension GamePlay {
         backMap.paintRect(workRect)
         numLights = rt.numberOfLights(localNumbers[GC.centralRoom])
         drawRoomBackground(localNumbers[GC.centralRoom])
+        mirrorRects.removeAll()
+        g4WindowOpen = false
         drawARoomsObjects(redraw: false)
         // Glider 4 dark rooms hide the air columns too.
         let hideAir = isGlider4Era && numLights == 0
@@ -502,6 +504,9 @@ extension GamePlay {
                     if isLit {
                         drawMirror(itsRect)
                     }
+                    if !redraw {
+                        mirrorRects.append(itsRect.insetBy(dh: 4, dv: 4))
+                    }
                 case ObjectWhat.mousehole, ObjectWhat.faucet:
                     if isLit {
                         drawSimpleClutter(what, itsRect)
@@ -515,6 +520,9 @@ extension GamePlay {
                         var open = false
                         if case let .clutter(_, pict) = obj.data, pict != 0 {
                             open = true
+                        }
+                        if open {
+                            g4WindowOpen = true
                         }
                         if isLit {
                             drawGlider4Window(itsRect, open: open)
@@ -1934,6 +1942,25 @@ extension GamePlay {
         }
     }
 
+    /// DrawReflection: the glider's image in wall mirrors, clipped to the
+    /// mirror glass. Glider 4 offsets the reflection up-left by (16, 32);
+    /// PRO by (20, 16).
+    func drawReflection(_ glider: Glider) {
+        guard !glider.dontDraw else { return }
+        let sheetID = showFoil ? GC.gliderFoilPictID : GC.gliderPictID
+        guard let sheet = sprites.maskedSheet(sheetID, maskID: GC.gliderPictID + 1000) else { return }
+        var dest = glider.dest
+        if isGlider4Era {
+            dest.offset(dh: -16, dv: -32)
+        } else {
+            dest.offset(dh: -20, dv: -16)
+        }
+        workMap.withClip(mirrorRects) {
+            workMap.copyBits(from: sheet, srcRect: glider.src, destRect: dest)
+        }
+        addBackRect(dest)
+    }
+
     func renderGlider(_ glider: Glider) {
         guard !glider.dontDraw else { return }
         let which = glider.facingRight ? 0 : 1
@@ -2046,6 +2073,9 @@ extension GamePlay {
     /// RenderFrame: draw all dynamic layers into the work map, compose the
     /// final frame, then restore the background behind the sprites.
     func renderFrame() {
+        if !mirrorRects.isEmpty {
+            drawReflection(theGlider)
+        }
         handleGrease()
         renderPendulums()
         if evenFrame {

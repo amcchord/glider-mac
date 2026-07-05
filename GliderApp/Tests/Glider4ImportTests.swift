@@ -584,6 +584,95 @@ final class Glider4ImportTests: XCTestCase {
             "Glider did not keep its position through the stair trip")
     }
 
+    func testMirrorReflectsGlider() throws {
+        let session = try makeTheHouseSession()
+        let play = session.play
+        play.newGame()
+
+        // Room 4 (index 3), "Looking at you...": a large wall mirror.
+        play.forceThisRoom(3)
+        play.determineRoomOpenings()
+        play.drawLocale()
+        XCTAssertFalse(play.mirrorRects.isEmpty, "Mirror room built no mirror region")
+
+        // Park the glider so its reflection offset (-16, -32) lands inside
+        // the mirror glass, then compare the glass pixels with and without
+        // the glider present.
+        let glass = play.mirrorRects[0]
+        let glider = play.theGlider
+        play.flagGliderNormal(glider)
+        glider.dest = QDRect(
+            x: Int(glass.left) + glass.width / 2, y: Int(glass.top) + glass.height / 2 + 32,
+            width: GC.gliderWide, height: GC.gliderHigh)
+        glider.whole = glider.dest
+        glider.destShadow.left = glider.dest.left
+        glider.destShadow.right = glider.dest.right
+
+        func glassPixels() -> [UInt8] {
+            play.renderFrame()
+            guard let img = play.currentFrameImage(),
+                  let cropped = img.cropping(to: CGRect(
+                    x: Int(glass.left), y: Int(glass.top) + GC.scoreboardTall,
+                    width: glass.width, height: glass.height)),
+                  let data = cropped.dataProvider?.data as Data? else {
+                return []
+            }
+            return [UInt8](data)
+        }
+
+        let withGlider = glassPixels()
+        glider.dontDraw = true
+        let withoutGlider = glassPixels()
+        XCTAssertFalse(withGlider.isEmpty)
+        XCTAssertNotEqual(withGlider, withoutGlider, "No reflection appears in the mirror")
+        glider.dontDraw = false
+        play.renderFrame()
+        dumpFrame(play, "/tmp/glider4-mirror.png")
+    }
+
+    func testOpenWindowBuffetsGlider() throws {
+        let session = try makeTheHouseSession()
+        let play = session.play
+        play.newGame()
+
+        // Room 5 (index 4), "You're invited...": has a wall window. Force
+        // it open, then confirm the drifting glider gets random shoves.
+        play.forceThisRoom(4)
+        for (slot, objOpt) in play.rt.house.rooms[4].objects.enumerated() {
+            guard var obj = objOpt, obj.what == ObjectWhat.wallWindow,
+                  case let .clutter(bounds, _) = obj.data else { continue }
+            obj.data = .clutter(bounds: bounds, pict: 1)
+            play.rt.house.rooms[4].objects[slot] = obj
+        }
+        play.rt.house.rooms[4].objectsDidChange()
+        play.determineRoomOpenings()
+        play.drawLocale()
+        XCTAssertTrue(play.g4WindowOpen, "Open window not detected")
+
+        let glider = play.theGlider
+        play.flagGliderNormal(glider)
+        glider.dest = QDRect(x: 232, y: 100, width: GC.gliderWide, height: GC.gliderHigh)
+        glider.whole = glider.dest
+        var horizontalMoves = Set<Int>()
+        for _ in 0..<60 {
+            play.stepFrame()
+            horizontalMoves.insert(Int(glider.dest.left))
+            if glider.mode != GC.gliderNormal {
+                break
+            }
+        }
+        XCTAssertGreaterThan(horizontalMoves.count, 1, "Turbulence never moved the glider sideways")
+    }
+
+    func testGlider4BurnLastsFiveSeconds() throws {
+        let session = try makeTheHouseSession()
+        let play = session.play
+        play.newGame()
+        let glider = play.theGlider
+        play.flagGliderBurning(glider)
+        XCTAssertEqual(glider.wasMode, 150, "Glider 4 burn should last 300 ticks (150 frames)")
+    }
+
     func testPowerSwitchWiredToFan() throws {
         guard let url = glider4HouseURL("The House") else {
             throw XCTSkip("Reference Glider 4 houses not available")

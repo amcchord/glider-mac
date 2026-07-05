@@ -101,6 +101,14 @@ final class GamePlay {
     // Restore-from-background rects processed after each present
     var back2WorkRects: [QDRect] = []
 
+    // Mirror glass rects in the current room (Render.c mirrorRgn): the
+    // glider's reflection is drawn clipped to these each frame.
+    var mirrorRects: [QDRect] = []
+
+    // Glider 4: an open wall window in the room buffets the glider with
+    // random turbulence every frame (G-PlayActive's MoveGlider).
+    var g4WindowOpen = false
+
     // Telephone / chimes ambience
     private var phoneNextRing = 0
     private var phoneRings = 0
@@ -127,6 +135,10 @@ final class GamePlay {
     // Pending Glider 4 stair trip: 0 none, 1 ascending, 2 descending. Set
     // when a stair transport fires, consumed on arrival in the next room.
     var g4StairArrival = 0
+
+    // Glider 4 guitars re-strum every 120 ticks while touched (playIt);
+    // the next frame count (in g4LoopsThruRoom time) a strum may play.
+    var g4NextStrumFrame = 0
 
     // Glider 4 lightning storm state, one entry per wall window in the
     // current room (G-PlayActive MonitorStorm).
@@ -385,6 +397,7 @@ final class GamePlay {
         let didntExitEntrance = exitSide == 0 || g4EntranceSide != exitSide
         let loops = g4LoopsThruRoom
         g4LoopsThruRoom = 0
+        g4NextStrumFrame = 0
         guard didntExitEntrance, thisRoom.visited == 0 else { return }
         rt.house.rooms[thisRoomNumber].visited = 1
 
