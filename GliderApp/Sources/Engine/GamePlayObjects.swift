@@ -81,11 +81,12 @@ extension GamePlay {
     /// master object. Returns the (last) hot spot index created.
     func createActiveRects(_ who: Int) -> Int {
         // Glider 4 air columns are 16 px wide for both floor and ceiling
-        // vents (G-PlayUtils ExtractEventRects: mid-8 to mid+8).
+        // vents (G-PlayUtils ExtractEventRects: mid-8 to mid+8), and its
+        // fan wind is a 20 px band starting 10 px below the fan's top.
         let kFloorColumnWide = isGlider4Era ? 16 : 4
         let kCeilingColumnWide = isGlider4Era ? 16 : 24
-        let kFanColumnThick = 16
-        let kFanColumnDown = 20
+        let kFanColumnThick = isGlider4Era ? 20 : 16
+        let kFanColumnDown = isGlider4Era ? 10 : 20
         let kDeadlyFlameHeight = 24
         let kStoolThick = 25
         let kShredderActiveHigh = 40

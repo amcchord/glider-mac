@@ -14,24 +14,24 @@ enum TouchZoneMap {
     /// Fraction of each screen edge given over to the hold zones.
     static let edgeFraction: CGFloat = 0.2
 
-    /// Zone for a touch location. The left/right columns run full height,
-    /// so the screen corners belong to movement; energize (top) and fire
-    /// (bottom) own the middle 60% of the width.
+    /// Zone for a touch location. Energize (top) and fire (bottom) rows
+    /// run the full width - including the side-panel corners where their
+    /// labels sit - and the move columns own the middle of each side.
     static func zone(at point: CGPoint, in size: CGSize) -> TouchZone {
         guard size.width > 0, size.height > 0 else {
             return .center
-        }
-        if point.x < size.width * edgeFraction {
-            return .moveLeft
-        }
-        if point.x > size.width * (1 - edgeFraction) {
-            return .moveRight
         }
         if point.y < size.height * edgeFraction {
             return .energize
         }
         if point.y > size.height * (1 - edgeFraction) {
             return .fire
+        }
+        if point.x < size.width * edgeFraction {
+            return .moveLeft
+        }
+        if point.x > size.width * (1 - edgeFraction) {
+            return .moveRight
         }
         return .center
     }

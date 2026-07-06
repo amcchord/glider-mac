@@ -602,15 +602,31 @@ final class GamePlay {
 
     /// Glider 4 arrivals: no fade-in animation. Transports (G-PlaySetUp's
     /// Transport) drop the glider at the arrival duct/pad corner already in
-    /// normal mode; stair trips keep the glider's position from the previous
-    /// room and let it drift in the ascending/descending mode.
+    /// normal mode. Stair trips spawn at the base of the destination
+    /// staircase (ScrollUp/ScrollDown): coming up, at the floor beside the
+    /// down stairs, drifting up-left; coming down, just below the ceiling
+    /// beside the up stairs, drifting down-right.
     func readyGliderFromTransitGlider4(_ glider: Glider) {
         let stairDirection = g4StairArrival
         g4StairArrival = 0
         switch stairDirection {
         case 1:
+            // ScrollUp: leftCorner = down stairs left + 64 (else 232);
+            // top = kFloorVert - 20.
+            let corner = glider4StairCorner(pictID: 3103)
+            glider.dest.left = Int16(corner)
+            glider.dest.right = Int16(corner + GC.gliderWide)
+            glider.dest.bottom = Int16(325 + Glider4Importer.vShift)
+            glider.dest.top = Int16(Int(glider.dest.bottom) - GC.gliderHigh)
             glider.mode = GC.gliderG4Ascending
         case 2:
+            // ScrollDown: leftCorner = up stairs left + 64 (else 232);
+            // top = kCeilingVert + 20.
+            let corner = glider4StairCorner(pictID: 3102)
+            glider.dest.left = Int16(corner)
+            glider.dest.right = Int16(corner + GC.gliderWide)
+            glider.dest.top = Int16(24 + 20 + Glider4Importer.vShift)
+            glider.dest.bottom = Int16(Int(glider.dest.top) + GC.gliderHigh)
             glider.mode = GC.gliderG4Descending
         default:
             glider.dest.left = transRect.left
@@ -623,6 +639,18 @@ final class GamePlay {
         glider.whole = glider.dest
         glider.wholeShadow = glider.destShadow
         glider.enteredRect = glider.dest
+    }
+
+    /// The x corner Glider 4 spawns stair arrivals at: 64 px into the
+    /// matching staircase art in the current room, or 232 without one.
+    private func glider4StairCorner(pictID: Int16) -> Int {
+        for objOpt in thisRoom.objects {
+            guard let obj = objOpt, obj.what == ObjectWhat.customPict,
+                  case let .appliance(topLeft, height, _, _, _, _) = obj.data,
+                  height == pictID else { continue }
+            return Int(topLeft.h) + 64
+        }
+        return 232
     }
 
     /// Is the object in `slot` a stair transport in an imported Glider 4

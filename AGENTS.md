@@ -204,11 +204,14 @@ Everything both platforms need, Foundation/AVFoundation only:
   bundled houses and imports others via `.fileImporter` (copied out of the
   security scope into tmp before opening).
 - Touch controls: the whole screen is one multi-touch layer
-  (`TouchControls.swift`). Left/right 20% columns (full height, corners
-  included) = move; top/bottom 20% of the middle = energize/fire; center
-  tap = pause (or begin/restart depending on phase). Each `UITouch` binds
-  to its zone at touch-down so simultaneous holds work; the engine's own
-  `fireHeld` latch makes a fire tap shoot exactly one band.
+ (`TouchControls.swift`). Top/bottom 20% rows (full width, panel corners
+ included - that's where the ENERGIZE/FIRE labels sit) = energize/fire;
+ left/right 20% columns of the middle = move; center tap = pause (or
+ begin/restart depending on phase). Each `UITouch` binds to its zone at
+ touch-down so simultaneous holds work; the engine's own `fireHeld`
+ latch makes a fire tap shoot exactly one band. Backgrounding the app
+ pauses and saves (`GameSession.handleAppBackgrounded`); the picker
+ offers a Continue row for the last house with a save.
 - The pillarbox areas beside the 512×342 screen are themed control-legend
   panels (`ControlPanelsView.swift`); glyphs brighten while their zone is
   held. `PixelScreenUIView` mirrors the NSView presenter.

@@ -182,6 +182,15 @@ final class GameSession: ObservableObject {
         }
     }
 
+    /// App moved to the background: pause the action and snapshot progress
+    /// so the player can pick up exactly where they left off.
+    func handleAppBackgrounded() {
+        if case .playing = phase {
+            togglePause()
+        }
+        saveGame()
+    }
+
     func togglePause() {
         switch phase {
         case .playing:
@@ -287,7 +296,7 @@ final class GameSession: ObservableObject {
         play.renderFrame()
         frame = play.currentFrameImage()
         phase = .playing
-        MusicPlayer.shared.play(mode: .gameScore)
+        startGameMusic()
         startTimer()
     }
 

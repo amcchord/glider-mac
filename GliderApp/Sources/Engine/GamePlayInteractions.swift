@@ -178,6 +178,14 @@ extension GamePlay {
                 if Int(glider.dest.left) < GC.noLeftWallLimit {
                     moveRoomToRoom(glider, where: GC.toLeft)
                 }
+            } else if isGlider4Era {
+                // GetItLegal: Glider 4 walls sit at the screen edge; the
+                // glider is pushed back inside, silently (velocities are
+                // rebuilt from the keys every frame, so no bounce).
+                let outside = -Int(glider.dest.left)
+                if outside > 0 {
+                    offsetGliderHorizontally(glider, by: outside)
+                }
             } else {
                 if foilTotal > 0 {
                     playSound(Snd.foilHit, 400)
@@ -198,6 +206,11 @@ extension GamePlay {
                 if Int(glider.dest.right) > GC.noRightWallLimit {
                     moveRoomToRoom(glider, where: GC.toRight)
                 }
+            } else if isGlider4Era {
+                let outside = GC.roomWide - Int(glider.dest.right)
+                if outside < 0 {
+                    offsetGliderHorizontally(glider, by: outside)
+                }
             } else {
                 if foilTotal > 0 {
                     playSound(Snd.foilHit, 400)
@@ -210,6 +223,13 @@ extension GamePlay {
         } else {
             moveRoomToRoom(glider, where: GC.toRight)
         }
+    }
+
+    private func offsetGliderHorizontally(_ glider: Glider, by offset: Int) {
+        glider.dest.offset(dh: offset, dv: 0)
+        glider.destShadow.offset(dh: offset, dv: 0)
+        glider.whole = glider.dest
+        glider.wholeShadow = glider.destShadow
     }
 
     func checkGliderInRoom(_ glider: Glider) {
@@ -631,16 +651,24 @@ extension GamePlay {
         case GC.dropIt:
             glider.vDesiredVel = Self.kCeilingVentDrop
         case GC.pushItLeft:
-            glider.hDesiredVel += -Self.kFanStrength
-            // Glider 4's turnItLeft: fan wind spins the glider to face
-            // downwind (G-PlayActive's turnRt2Lf mode).
-            if isGlider4Era, glider.mode == GC.gliderNormal {
-                insureGliderFacingLeft(glider)
+            // Glider 4 fan wind adds shiftAmount 7; PRO fans push harder.
+            if isGlider4Era {
+                glider.hDesiredVel += -7
+                // turnItLeft: the wind spins the glider to face downwind.
+                if glider.mode == GC.gliderNormal {
+                    insureGliderFacingLeft(glider)
+                }
+            } else {
+                glider.hDesiredVel += -Self.kFanStrength
             }
         case GC.pushItRight:
-            glider.hDesiredVel += Self.kFanStrength
-            if isGlider4Era, glider.mode == GC.gliderNormal {
-                insureGliderFacingRight(glider)
+            if isGlider4Era {
+                glider.hDesiredVel += 7
+                if glider.mode == GC.gliderNormal {
+                    insureGliderFacingRight(glider)
+                }
+            } else {
+                glider.hDesiredVel += Self.kFanStrength
             }
         case GC.dissolveIt:
             if glider.mode != GC.gliderFadingOut {
@@ -830,6 +858,12 @@ extension GamePlay {
     }
 
     func handleInteraction() {
+        // Glider 4 skips SearchRects during the stair ascend/descend drift
+        // (lifeNormal is false), so the glider can't re-trigger the stairs
+        // it just arrived beside.
+        if theGlider.mode == GC.gliderG4Ascending || theGlider.mode == GC.gliderG4Descending {
+            return
+        }
         checkForHotSpots()
         checkGliderInRoom(theGlider)
     }

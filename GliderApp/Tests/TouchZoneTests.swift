@@ -2,8 +2,9 @@ import XCTest
 
 @testable import Glider
 
-/// The iPhone tap-zone layout: left/right 20% columns move (full height,
-/// corners included), top/bottom 20% rows energize/fire, middle pauses.
+/// The iPhone tap-zone layout: top/bottom 20% rows energize/fire (full
+/// width, so the panel corners where their labels sit count), left/right
+/// 20% columns move, middle pauses.
 final class TouchZoneTests: XCTestCase {
     private let size = CGSize(width: 1000, height: 500)
 
@@ -15,11 +16,13 @@ final class TouchZoneTests: XCTestCase {
         XCTAssertEqual(TouchZoneMap.zone(at: CGPoint(x: 500, y: 250), in: size), .center)
     }
 
-    func testCornersBelongToMovement() {
-        XCTAssertEqual(TouchZoneMap.zone(at: CGPoint(x: 10, y: 10), in: size), .moveLeft)
-        XCTAssertEqual(TouchZoneMap.zone(at: CGPoint(x: 10, y: 490), in: size), .moveLeft)
-        XCTAssertEqual(TouchZoneMap.zone(at: CGPoint(x: 990, y: 10), in: size), .moveRight)
-        XCTAssertEqual(TouchZoneMap.zone(at: CGPoint(x: 990, y: 490), in: size), .moveRight)
+    func testCornersBelongToEnergizeAndFire() {
+        // The ENERGIZE and FIRE labels sit at the top and bottom of the
+        // side panels; touches there must trigger those actions.
+        XCTAssertEqual(TouchZoneMap.zone(at: CGPoint(x: 10, y: 10), in: size), .energize)
+        XCTAssertEqual(TouchZoneMap.zone(at: CGPoint(x: 990, y: 10), in: size), .energize)
+        XCTAssertEqual(TouchZoneMap.zone(at: CGPoint(x: 10, y: 490), in: size), .fire)
+        XCTAssertEqual(TouchZoneMap.zone(at: CGPoint(x: 990, y: 490), in: size), .fire)
     }
 
     func testTouchesBindToZoneAtTouchDown() {

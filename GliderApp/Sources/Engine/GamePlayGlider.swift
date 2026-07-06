@@ -435,7 +435,12 @@ extension GamePlay {
             glider.hDesiredVel += randomInt(11) - 5
             glider.vDesiredVel += randomInt(11) - 5
         }
-        if glider.hVel > glider.hDesiredVel {
+        if isGlider4Era {
+            // Glider 4 has no horizontal inertia either: forVel is set
+            // fresh each frame from the keys, fans and battery - the
+            // glider starts and stops on a dime.
+            glider.hVel = glider.hDesiredVel
+        } else if glider.hVel > glider.hDesiredVel {
             glider.hVel -= Self.kHImpulse
             if glider.hVel < glider.hDesiredVel {
                 glider.hVel = glider.hDesiredVel
@@ -472,7 +477,7 @@ extension GamePlay {
         glider.vDesiredVel = Self.kGravity
 
         if glider.hVel < 0 {
-            if glider.hVel < -Self.kMaxHVel {
+            if glider.hVel < -Self.kMaxHVel, !isGlider4Era {
                 glider.hVel = -Self.kMaxHVel
             }
             glider.wasHVel = glider.hVel
@@ -483,7 +488,7 @@ extension GamePlay {
             glider.destShadow.offset(dh: glider.hVel, dv: 0)
             glider.wholeShadow.left = glider.destShadow.left
         } else {
-            if glider.hVel > Self.kMaxHVel {
+            if glider.hVel > Self.kMaxHVel, !isGlider4Era {
                 glider.hVel = Self.kMaxHVel
             }
             glider.wasHVel = glider.hVel
@@ -1124,10 +1129,16 @@ extension GamePlay {
 
     func getInput() {
         if theGlider.mode == GC.gliderBurning {
+            // A burning Glider 4 glider creeps forward 1 px per frame
+            // (G-PlayActive: forVel := 1); PRO burns at full thrust.
+            var burnThrust = Self.kNormalThrust
+            if isGlider4Era {
+                burnThrust = 1
+            }
             if !theGlider.facingRight {
-                theGlider.hDesiredVel -= Self.kNormalThrust
+                theGlider.hDesiredVel -= burnThrust
             } else {
-                theGlider.hDesiredVel += Self.kNormalThrust
+                theGlider.hDesiredVel += burnThrust
             }
             return
         }
@@ -1175,7 +1186,15 @@ extension GamePlay {
     }
 
     private func doBatteryEngaged(_ glider: Glider) {
-        if !glider.facingRight {
+        if isGlider4Era {
+            // Glider 4's PushIt sets forVel to a flat 16 in the direction
+            // of travel, replacing the key thrust.
+            var direction = 1
+            if glider.facingRight == glider.tipped {
+                direction = -1
+            }
+            glider.hDesiredVel = direction * 16
+        } else if !glider.facingRight {
             if glider.tipped {
                 glider.hVel += Self.kHyperThrust
             } else {

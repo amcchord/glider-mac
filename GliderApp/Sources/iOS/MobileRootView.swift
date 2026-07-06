@@ -14,6 +14,7 @@ final class MobileAppModel: ObservableObject {
         }
         session = newSession
         newSession.startNewGame()
+        UserDefaults.standard.set(bundle.name, forKey: "lastPlayedHouse")
         return true
     }
 
@@ -37,6 +38,7 @@ final class MobileAppModel: ObservableObject {
 struct MobileRootView: View {
     @StateObject private var model = MobileAppModel()
     @ObservedObject private var settings = AppSettings.shared
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Group {
@@ -59,6 +61,13 @@ struct MobileRootView: View {
                 model.session?.resumeMusicForCurrentPhase()
             }
         }
+        .onChange(of: scenePhase) { _, newPhase in
+            // Leaving the app pauses the game and snapshots progress, so
+            // coming back (even after a relaunch) picks up where you were.
+            if newPhase == .background || newPhase == .inactive {
+                model.session?.handleAppBackgrounded()
+            }
+        }
     }
 }
 
@@ -69,6 +78,7 @@ struct MobileHousePickerView: View {
     @ObservedObject private var settings = AppSettings.shared
     @State private var houses: [HouseBundle] = []
     @State private var glider4Houses: [HouseBundle] = []
+    @State private var continueHouse: HouseBundle?
     @State private var showImporter = false
     @State private var showOpenError = false
     @State private var didAutostart = false
@@ -108,6 +118,31 @@ struct MobileHousePickerView: View {
                 .padding(.horizontal, 16)
 
                 List {
+                    if let continueHouse {
+                        Section {
+                            Button {
+                                if model.openHouse(continueHouse) {
+                                    model.session?.resumeSavedGame()
+                                } else {
+                                    showOpenError = true
+                                }
+                            } label: {
+                                HStack {
+                                    Image(systemName: "play.circle.fill")
+                                        .font(.title3)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text("Continue")
+                                            .fontWeight(.semibold)
+                                        Text(continueHouse.name)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                }
+                            }
+                            .listRowBackground(Color.clear)
+                        }
+                    }
                     Section("Glider PRO") {
                         ForEach(houses) { house in
                             houseRow(house)
@@ -129,6 +164,12 @@ struct MobileHousePickerView: View {
             houses = AssetStore.bundledHouses
             glider4Houses = AssetStore.bundledGlider4Houses
             MusicPlayer.shared.stop()
+            // Offer to pick up the last game left mid-house.
+            continueHouse = nil
+            if let lastName = UserDefaults.standard.string(forKey: "lastPlayedHouse"),
+               SavedGameStore.hasSave(for: lastName) {
+                continueHouse = (houses + glider4Houses).first { $0.name == lastName }
+            }
             autostartIfRequested()
         }
         .onDisappear {

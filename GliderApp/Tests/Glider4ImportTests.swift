@@ -559,7 +559,6 @@ final class Glider4ImportTests: XCTestCase {
             x: Int(hot.bounds.left) + (hot.bounds.width - GC.gliderWide) / 2,
             y: Int(hot.bounds.top) - 6, width: GC.gliderWide, height: GC.gliderHigh)
         glider.whole = glider.dest
-        let leftBefore = Int(glider.dest.left)
 
         var modes = Set<Int>()
         var arrivedRoom = -1
@@ -574,14 +573,16 @@ final class Glider4ImportTests: XCTestCase {
         XCTAssertNotEqual(arrivedRoom, -1, "Stairs never took the glider to the next room")
         dumpFrame(play, "/tmp/glider4-stair-arrival.png")
         XCTAssertFalse(modes.contains(GC.gliderTransportingIn), "Stair arrival regenerated the glider")
+        XCTAssertTrue(modes.contains(GC.gliderG4Ascending), "Glider never climbed after the stair trip")
         XCTAssertFalse(sounds.contains(Snd.dontExit), "Stairs played the Hey! sound")
         XCTAssertFalse(sounds.contains(Snd.transIn), "Stairs played the beam-in sound")
         XCTAssertFalse(sounds.contains(Snd.transOut), "Stairs played the beam-out sound")
-        // The position carries over from the previous room (with a short
-        // up-left drift) instead of resetting to the ceiling arrival pad.
-        XCTAssertLessThanOrEqual(
-            abs(Int(glider.dest.left) - leftBefore), 60,
-            "Glider did not keep its position through the stair trip")
+        // ScrollUp spawns the glider at the foot of the destination room's
+        // down staircase; it climbs until its top passes y=220 (G4 coords),
+        // ending in the lower middle of the room - never at the ceiling.
+        let finalTop = Int(glider.dest.top)
+        XCTAssertGreaterThan(finalTop, 150, "Glider arrived near the ceiling (top \(finalTop))")
+        XCTAssertLessThan(finalTop, 250, "Glider never climbed from the stair base (top \(finalTop))")
     }
 
     func testMirrorReflectsGlider() throws {
