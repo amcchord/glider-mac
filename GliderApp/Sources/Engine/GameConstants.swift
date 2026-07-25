@@ -301,6 +301,7 @@ enum GC {
     static let fadeInSequence: [Int] = [4, 5, 6, 7, 5, 6, 7, 8, 6, 7, 8, 9, 7, 8, 9, 10]
 
     static let initialGliders = 2
+    static let glider4InitialGliders = 4
     static let houseVersion: Int16 = 0x0200
 }
 

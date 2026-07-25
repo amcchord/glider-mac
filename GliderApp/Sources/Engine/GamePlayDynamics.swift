@@ -16,6 +16,26 @@ extension GamePlay {
     private static let kLengthOfZap = 30
     private static let kTicksPerFrame = 2
 
+    // Glider 4's three room hazards move at their own speeds (ResetAnimate
+    // in G-PlayUtils: dart horiOff -8 / vertOff 1, copter horiOff -4,
+    // balloon vertOff -3) - noticeably brisker than the PRO equivalents.
+    private static let kG4BalloonRise = -3
+    private static let kG4CopterDrift = 4
+    private static let kG4DartSpeed = 8
+    private static let kG4DartSink = 1
+
+    var copterDrift: Int {
+        isGlider4Era ? Self.kG4CopterDrift : 1
+    }
+
+    var dartSpeed: Int {
+        isGlider4Era ? Self.kG4DartSpeed : Self.kDartVelocity
+    }
+
+    var dartSink: Int {
+        isGlider4Era ? Self.kG4DartSink : 2
+    }
+
     // MARK: - Saved maps (DynamicMaps.c)
 
     @discardableResult
@@ -350,7 +370,7 @@ extension GamePlay {
             d.dest.bottom = Int16(Self.kBalloonStart)
             d.dest.top = Int16(Self.kBalloonStart - SrcRects.balloonSrc[0].height)
             d.whole = d.dest
-            d.vVel = -2
+            d.vVel = isGlider4Era ? Self.kG4BalloonRise : -2
             d.count = (delayValue() * 6) / Self.kTicksPerFrame
             d.timer = d.count
         case ObjectWhat.copterLf, ObjectWhat.copterRt:
@@ -359,7 +379,7 @@ extension GamePlay {
             d.dest.top = Int16(Self.kCopterStart)
             d.dest.bottom = Int16(Self.kCopterStart + SrcRects.copterSrc[0].height)
             d.whole = d.dest
-            d.hVel = what == ObjectWhat.copterLf ? -1 : 1
+            d.hVel = what == ObjectWhat.copterLf ? -copterDrift : copterDrift
             d.vVel = 2
             d.count = (delayValue() * 6) / Self.kTicksPerFrame
             d.timer = d.count
@@ -369,15 +389,15 @@ extension GamePlay {
             if what == ObjectWhat.dartLf {
                 let dartTop = isGlider4Era ? randomInt(150) : Int(rect.top)
                 d.dest.offset(dh: GC.roomWide - SrcRects.dartSrc[0].width, dv: dartTop)
-                d.hVel = -Self.kDartVelocity
+                d.hVel = -dartSpeed
                 d.frame = 0
             } else {
                 d.dest.offset(dh: 0, dv: Int(rect.top))
-                d.hVel = Self.kDartVelocity
+                d.hVel = dartSpeed
                 d.frame = 2
             }
             d.whole = d.dest
-            d.vVel = 2
+            d.vVel = dartSink
             d.count = (delayValue() * 6) / Self.kTicksPerFrame
             d.timer = d.count
             d.position = Int(d.dest.top)
@@ -561,11 +581,21 @@ extension GamePlay {
 
     func didBandHitDynamic(_ who: Int) -> Bool {
         let dinahRect = dinahs[who].dest
-        for band in bands {
+        for i in bands.indices {
+            let band = bands[i]
             if band.dest.bottom < dinahRect.top { continue }
             if band.dest.top > dinahRect.bottom { continue }
             if band.dest.right < dinahRect.left { continue }
             if band.dest.left > dinahRect.right { continue }
+            if isGlider4Era {
+                // Glider 4's HandleBand retires the band on the hit
+                // (phase := -1), so one band can only down one hazard.
+                // Removed here rather than flagged: handleDynamics runs
+                // before handleBands, which would tick a flagged mode back
+                // into the live 0...2 range before the sweep sees it.
+                addWorkRect(bands[i].dest)
+                bands.remove(at: i)
+            }
             return true
         }
         return false
@@ -691,8 +721,10 @@ extension GamePlay {
         if dinahs[who].position > 0 {
             dinahs[who].position -= 1
             if sectGlider(theGlider, dinahs[who].dest, false) {
+                // steamIt: liftAmount -7 (so -6 after the frame's gravity)
+                // and shiftAmount -7, the same strength as a fan.
                 theGlider.vDesiredVel = -6
-                theGlider.hDesiredVel -= 12
+                theGlider.hDesiredVel -= 7
             }
             if dinahs[who].position <= 0 {
                 dinahs[who].timer = max(1, dinahs[who].count)
@@ -888,7 +920,7 @@ extension GamePlay {
                     playSound(Snd.enemyOut, 409)
                 }
                 dinahs[who].moving = false
-                dinahs[who].vVel = -2
+                dinahs[who].vVel = isGlider4Era ? Self.kG4BalloonRise : -2
                 dinahs[who].timer = dinahs[who].count
                 if isGlider4Era {
                     // ResetAnimate: left := Randomize(400) + 50
@@ -963,7 +995,7 @@ extension GamePlay {
                 }
                 dinahs[who].moving = false
                 dinahs[who].vVel = 2
-                dinahs[who].hVel = dinahs[who].type == ObjectWhat.copterLf ? -1 : 1
+                dinahs[who].hVel = dinahs[who].type == ObjectWhat.copterLf ? -copterDrift : copterDrift
                 dinahs[who].timer = dinahs[who].count
                 if isGlider4Era {
                     // ResetAnimate: left := Randomize(256) + 256
@@ -1030,15 +1062,15 @@ extension GamePlay {
                     playSound(Snd.enemyOut, 409)
                 }
                 dinahs[who].moving = false
-                dinahs[who].vVel = 2
+                dinahs[who].vVel = dartSink
                 if dinahs[who].type == ObjectWhat.dartLf {
                     dinahs[who].frame = 0
-                    dinahs[who].hVel = -Self.kDartVelocity
+                    dinahs[who].hVel = -dartSpeed
                     dinahs[who].dest.right = Int16(GC.roomWide)
                     dinahs[who].dest.left = Int16(GC.roomWide - SrcRects.dartSrc[0].width)
                 } else {
                     dinahs[who].frame = 2
-                    dinahs[who].hVel = Self.kDartVelocity
+                    dinahs[who].hVel = dartSpeed
                     dinahs[who].dest.left = 0
                     dinahs[who].dest.right = Int16(SrcRects.dartSrc[0].width)
                 }
@@ -1217,10 +1249,14 @@ extension GamePlay {
     // MARK: - Rubber bands (RubberBands.c)
 
     private static let kRubberBandVelocity = 20
+    private static let kGlider4BandVelocity = 16
     private static let kBandFallCount = 4
     private static let kKillBandMode = -1
 
     func addBand(_ glider: Glider, h: Int, v: Int, facingRight: Bool) -> Bool {
+        if isGlider4Era {
+            return addGlider4Band(glider, facingRight: facingRight)
+        }
         guard bands.count < GC.maxRubberBands else { return false }
         var band = BandState()
         band.mode = 0
@@ -1240,6 +1276,28 @@ extension GamePlay {
         return true
     }
 
+    /// Glider 4's FireBand: one band in the air at a time, launched from the
+    /// nose at a flat 16 px per frame with no drop, no recoil and no bounce.
+    private func addGlider4Band(_ glider: Glider, facingRight: Bool) -> Bool {
+        guard bands.isEmpty else { return false }
+        var band = BandState()
+        band.mode = 0
+        band.count = 0
+        band.vVel = 0
+        let top = Int(glider.dest.top) + 6
+        var left = Int(glider.dest.left) - 16
+        band.hVel = -Self.kGlider4BandVelocity
+        if facingRight {
+            left = Int(glider.dest.right)
+            band.hVel = Self.kGlider4BandVelocity
+        }
+        band.dest = QDRect(top: Int16(top), left: Int16(left),
+                           bottom: Int16(top + 6), right: Int16(left + 16))
+        bands.append(band)
+        playSound(Snd.fireBand, 301)
+        return true
+    }
+
     func killAllBands() {
         bands.removeAll()
     }
@@ -1251,16 +1309,32 @@ extension GamePlay {
             if bands[i].mode > 2 {
                 bands[i].mode = 0
             }
-            bands[i].count += 1
-            if bands[i].count >= Self.kBandFallCount {
-                bands[i].vVel += 1
-                bands[i].count = 0
+            if !isGlider4Era {
+                bands[i].count += 1
+                if bands[i].count >= Self.kBandFallCount {
+                    bands[i].vVel += 1
+                    bands[i].count = 0
+                }
             }
             addWorkRect(bands[i].dest)
             bands[i].dest.offset(dh: bands[i].hVel, dv: bands[i].vVel)
-            checkBandCollision(i)
+            if isGlider4Era {
+                checkGlider4BandCollision(i)
+            } else {
+                checkBandCollision(i)
+            }
         }
         bands.removeAll { $0.mode == Self.kKillBandMode }
+    }
+
+    /// Glider 4's HandleBand only ever tests the band against the room's
+    /// animated hazards (the shooting is scored by the hazard handlers); it
+    /// flies straight through furniture, walls and the glider itself and is
+    /// retired once it leaves the screen.
+    private func checkGlider4BandCollision(_ who: Int) {
+        if Int(bands[who].dest.left) > GC.roomWide || Int(bands[who].dest.left) < -16 {
+            bands[who].mode = Self.kKillBandMode
+        }
     }
 
     private func checkBandCollision(_ who: Int) {

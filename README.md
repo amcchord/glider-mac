@@ -53,17 +53,20 @@ Remap the four gameplay keys via **Options ▸ Controls…** (⌘⇧K). Music
 (⌘⇧M) and the classic Show Airflow overlay (⌘⇧A) also live in the Options
 menu.
 
-On iPhone (held horizontally), the screen is divided into tap zones:
+On iPhone (held horizontally), each thumb gets a pad on the screen edge
+next to it, so steering combines freely with energizing and firing:
 
 | Zone | Action |
 | --- | --- |
-| Left / right edges (hold) | Tilt and glide |
-| Top edge (hold) | Battery boost / helium |
-| Bottom edge (tap) | Fire rubber band |
+| Left edge, outer half (hold) | Glide left |
+| Left edge, inner half (hold) | Glide right |
+| Right edge, upper part (hold) | Fire rubber bands |
+| Right edge, lower part (hold) | Battery boost / helium |
 | Center (tap) | Pause / resume |
 
-The side panels beside the game screen show the icons for each zone and
-light up while a zone is held.
+A thumb slides between the halves of its pad without lifting, and keeps
+whatever it is holding if it drifts off the pad. The pads are drawn over
+the panels beside the game screen and light up while held.
 
 ## Building
 

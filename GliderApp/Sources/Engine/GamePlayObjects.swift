@@ -87,7 +87,11 @@ extension GamePlay {
         let kCeilingColumnWide = isGlider4Era ? 16 : 24
         let kFanColumnThick = isGlider4Era ? 20 : 16
         let kFanColumnDown = isGlider4Era ? 10 : 20
-        let kDeadlyFlameHeight = 24
+        // Glider 4's candle burns when the glider's bottom drops past
+        // boundRect.bottom - 48; its candle art is 21 tall and the flame
+        // column ends at the candle's top, so the deadly band is the
+        // bottom 27 px of the column rather than PRO's 24.
+        let kDeadlyFlameHeight = isGlider4Era ? 27 : 24
         let kStoolThick = 25
         let kShredderActiveHigh = 40
 
@@ -134,7 +138,9 @@ extension GamePlay {
                 // flame column
                 var hOffset = halfWide(what) - kFloorColumnWide / 2
                 if what == ObjectWhat.candle {
-                    hOffset -= 2  // original offsets left by 2 via topLeft.h - 2
+                    // PRO offsets left by 2 via topLeft.h - 2; Glider 4's
+                    // FrameCandle builds the column as mid-12 ... mid+4.
+                    hOffset -= isGlider4Era ? 4 : 2
                 }
                 if what == ObjectWhat.stubby {
                     hOffset -= 1
@@ -409,6 +415,12 @@ extension GamePlay {
                 var bounds = zeroCorner(srcRect(what))
                 bounds.offset(dh: Int(topLeft.h), dv: Int(topLeft.v))
                 hotSpotNumber = addActiveRect(bounds, action: GC.ignoreIt, who: who, isOn: state != 0, doScrutinize: false)
+            case ObjectWhat.macPlus where isGlider4Era:
+                // In Glider 4 the Mac is furniture with teeth: macTsh is on
+                // the crashIt list, so flying into it kills you.
+                var bounds = zeroCorner(srcRect(what))
+                bounds.offset(dh: Int(topLeft.h), dv: Int(topLeft.v))
+                hotSpotNumber = addActiveRect(bounds, action: GC.dissolveIt, who: who, isOn: true, doScrutinize: true)
             case ObjectWhat.microwave:
                 var bounds = zeroCorner(srcRect(what))
                 bounds.offset(dh: Int(topLeft.h), dv: Int(topLeft.v))

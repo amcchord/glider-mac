@@ -10,29 +10,34 @@ struct MobileGameView: View {
     @StateObject private var touch = TouchControlsModel()
 
     var body: some View {
-        ZStack {
-            PanelTheme.base.ignoresSafeArea()
+        GeometryReader { geo in
+            // One layout drives the pad legend and the hit testing, so the
+            // labels always sit on the regions that trigger them.
+            let layout = TouchLayout.standard(for: geo.size)
+            ZStack {
+                PanelTheme.base
 
-            HStack(spacing: 0) {
-                ControlPanelView(side: .left, activeZones: touch.activeZones)
-                GameScreenView(session: session)
-                    .aspectRatio(
-                        CGSize(width: GC.roomWide, height: GC.tileHigh + GC.scoreboardTall),
-                        contentMode: .fit)
-                    .overlay(ScreenBevel())
-                    .layoutPriority(1)
-                ControlPanelView(side: .right, activeZones: touch.activeZones)
+                HStack(spacing: 0) {
+                    ControlPanelView()
+                    GameScreenView(session: session)
+                        .aspectRatio(
+                            CGSize(width: GC.roomWide, height: GC.tileHigh + GC.scoreboardTall),
+                            contentMode: .fit)
+                        .overlay(ScreenBevel())
+                        .layoutPriority(1)
+                    ControlPanelView()
+                }
+
+                ControlPadsView(layout: layout, activeZones: touch.activeZones)
+
+                TouchControlsView(session: session, model: touch, layout: layout)
+
+                overlay
             }
-            .background(PanelTheme.base.ignoresSafeArea())
-            // Keep panel glyphs clear of the camera housing on the notch
-            // side but use the full height; tap zones still cover everything.
-            .ignoresSafeArea(edges: .vertical)
-
-            TouchControlsView(session: session, model: touch)
-                .ignoresSafeArea()
-
-            overlay
+            .frame(width: geo.size.width, height: geo.size.height)
         }
+        .ignoresSafeArea()
+        .background(PanelTheme.base.ignoresSafeArea())
         .persistentSystemOverlays(.hidden)
         .defersSystemGestures(on: .all)
         .onAppear {
@@ -55,8 +60,10 @@ struct MobileGameView: View {
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 380)
                 }
-                Text("Hold the sides to move — tap anywhere to begin")
+                Text("Left thumb steers, right thumb fires and energizes — "
+                     + "tap anywhere to begin")
                     .font(.footnote)
+                    .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
                 HStack {
                     Button("Begin") {

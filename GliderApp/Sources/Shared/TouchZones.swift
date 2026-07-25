@@ -10,62 +10,178 @@ enum TouchZone: Hashable {
     case center
 }
 
-enum TouchZoneMap {
-    /// Fraction of each screen edge given over to the hold zones.
-    static let edgeFraction: CGFloat = 0.2
+/// Which thumb a touch belongs to. A touch is bound to a pad when it goes
+/// down and keeps that pad for its whole life, so a thumb that drifts off
+/// the pad while held never silently drops the control it is holding.
+enum TouchPad: Hashable {
+    case move   // left thumb: moveLeft | moveRight
+    case action // right thumb: fire | energize
+    case none   // anywhere else: a tap here pauses
+}
 
-    /// Zone for a touch location. Energize (top) and fire (bottom) rows
-    /// run the full width - including the side-panel corners where their
-    /// labels sit - and the move columns own the middle of each side.
-    static func zone(at point: CGPoint, in size: CGSize) -> TouchZone {
+/// Where the thumb pads sit on a given screen. One value drives both the
+/// hit testing and the drawn legend, so the labels always mark the zones
+/// they actually trigger.
+struct TouchLayout: Equatable {
+    var size: CGSize
+    /// Width of each pad, measured in from the screen edge.
+    var padWidth: CGFloat
+    /// Fraction of the height where the right pad changes from FIRE to
+    /// ENERGIZE. Energize gets the bigger, lower share: it is the
+    /// sustained control and the thumb already rests in that corner.
+    var actionSplit: CGFloat = 0.42
+
+    /// A center touch counts as a pause tap only if it is released within
+    /// this long and without wandering - so a finger resting on the glass
+    /// never pauses the game.
+    static let pauseTapMaxDuration: TimeInterval = 0.4
+    static let pauseTapMaxDrift: CGFloat = 24
+
+    /// Pads fill the pillarbox beside the 512-wide game screen, widened on
+    /// narrow phones (where the pillars nearly vanish) so a thumb still has
+    /// something to aim at.
+    static func standard(for size: CGSize) -> TouchLayout {
         guard size.width > 0, size.height > 0 else {
+            return TouchLayout(size: size, padWidth: 0)
+        }
+        let aspect = CGFloat(GC.roomWide) / CGFloat(GC.tileHigh + GC.scoreboardTall)
+        let gameWidth = min(size.width, size.height * aspect)
+        let pillar = (size.width - gameWidth) / 2
+        let padWidth = min(max(pillar, size.width * 0.17), size.width * 0.3)
+        return TouchLayout(size: size, padWidth: padWidth)
+    }
+
+    var actionSplitY: CGFloat { size.height * actionSplit }
+
+    func pad(at point: CGPoint) -> TouchPad {
+        guard size.width > 0, size.height > 0, padWidth > 0 else { return .none }
+        if point.x < padWidth {
+            return .move
+        }
+        if point.x > size.width - padWidth {
+            return .action
+        }
+        return .none
+    }
+
+    /// The zone a touch bound to `pad` is currently over. Outside the pad
+    /// there is no answer, so callers keep the previous zone.
+    func zone(in pad: TouchPad, at point: CGPoint) -> TouchZone? {
+        guard size.width > 0, size.height > 0 else { return nil }
+        switch pad {
+        case .move:
+            if point.x > padWidth / 2 {
+                return .moveRight
+            }
+            return .moveLeft
+        case .action:
+            if point.y < actionSplitY {
+                return .fire
+            }
+            return .energize
+        case .none:
             return .center
         }
-        if point.y < size.height * edgeFraction {
-            return .energize
+    }
+
+    /// Zone for a fresh touch. Center touches report `.center`; the caller
+    /// decides whether the eventual release is a pause tap.
+    func zone(at point: CGPoint) -> TouchZone {
+        zone(in: pad(at: point), at: point) ?? .center
+    }
+
+    /// Screen rect of a control zone, for drawing the legend.
+    func rect(of zone: TouchZone) -> CGRect {
+        switch zone {
+        case .moveLeft:
+            return CGRect(x: 0, y: 0, width: padWidth / 2, height: size.height)
+        case .moveRight:
+            return CGRect(x: padWidth / 2, y: 0, width: padWidth / 2, height: size.height)
+        case .fire:
+            return CGRect(x: size.width - padWidth, y: 0, width: padWidth, height: actionSplitY)
+        case .energize:
+            return CGRect(
+                x: size.width - padWidth, y: actionSplitY,
+                width: padWidth, height: size.height - actionSplitY)
+        case .center:
+            return CGRect(
+                x: padWidth, y: 0, width: max(0, size.width - padWidth * 2), height: size.height)
         }
-        if point.y > size.height * (1 - edgeFraction) {
-            return .fire
-        }
-        if point.x < size.width * edgeFraction {
-            return .moveLeft
-        }
-        if point.x > size.width * (1 - edgeFraction) {
-            return .moveRight
-        }
-        return .center
     }
 }
 
 /// Tracks which zones currently have an active touch. Each touch is bound
-/// to its zone at touch-down, so holding one control while tapping another
-/// works; the engine's own band latch makes a fire-zone tap shoot exactly
-/// one rubber band.
+/// to a pad at touch-down and then tracks within it, so a thumb can slide
+/// from left to right - or from fire to energize - without lifting, while
+/// drifting off the pad keeps whatever it was holding.
 struct TouchZoneState {
-    private var zonesByTouch: [AnyHashable: TouchZone] = [:]
+    private struct Touch {
+        var pad: TouchPad
+        var zone: TouchZone
+        var startedAt: TimeInterval
+        var startPoint: CGPoint
+        var drifted: Bool
+    }
+
+    private var touches: [AnyHashable: Touch] = [:]
 
     @discardableResult
-    mutating func touchBegan(_ id: AnyHashable, at point: CGPoint, in size: CGSize) -> TouchZone {
-        let zone = TouchZoneMap.zone(at: point, in: size)
-        zonesByTouch[id] = zone
+    mutating func touchBegan(
+        _ id: AnyHashable, at point: CGPoint, in layout: TouchLayout, at time: TimeInterval = 0
+    ) -> TouchZone {
+        let pad = layout.pad(at: point)
+        let zone = layout.zone(in: pad, at: point) ?? .center
+        touches[id] = Touch(
+            pad: pad, zone: zone, startedAt: time, startPoint: point, drifted: false)
         return zone
     }
 
+    /// Update a held touch as the finger moves. Returns true if its zone
+    /// changed, so callers can refresh the engine's input snapshot.
     @discardableResult
-    mutating func touchEnded(_ id: AnyHashable) -> TouchZone? {
-        zonesByTouch.removeValue(forKey: id)
+    mutating func touchMoved(_ id: AnyHashable, to point: CGPoint, in layout: TouchLayout) -> Bool {
+        guard var touch = touches[id] else { return false }
+        let dx = point.x - touch.startPoint.x
+        let dy = point.y - touch.startPoint.y
+        let maxDrift = TouchLayout.pauseTapMaxDrift
+        if (dx * dx + dy * dy) > (maxDrift * maxDrift) {
+            touch.drifted = true
+        }
+        var changed = false
+        if let zone = layout.zone(in: touch.pad, at: point), zone != touch.zone {
+            touch.zone = zone
+            changed = true
+        }
+        touches[id] = touch
+        return changed
+    }
+
+    /// Ends a touch. Returns its last zone, and whether releasing it was a
+    /// deliberate tap in the middle of the screen (the pause gesture).
+    @discardableResult
+    mutating func touchEnded(
+        _ id: AnyHashable, at time: TimeInterval = 0
+    ) -> (zone: TouchZone?, wasPauseTap: Bool) {
+        guard let touch = touches.removeValue(forKey: id) else { return (nil, false) }
+        let quick = (time - touch.startedAt) <= TouchLayout.pauseTapMaxDuration
+        let wasPauseTap = touch.pad == .none && !touch.drifted && quick
+        return (touch.zone, wasPauseTap)
     }
 
     mutating func reset() {
-        zonesByTouch.removeAll()
+        touches.removeAll()
     }
 
     func isActive(_ zone: TouchZone) -> Bool {
-        zonesByTouch.values.contains(zone)
+        touches.values.contains { $0.zone == zone }
     }
 
     var activeZones: Set<TouchZone> {
-        Set(zonesByTouch.values)
+        var zones = Set<TouchZone>()
+        for touch in touches.values where touch.pad != .none {
+            zones.insert(touch.zone)
+        }
+        return zones
     }
 
     var moveLeftHeld: Bool { isActive(.moveLeft) }

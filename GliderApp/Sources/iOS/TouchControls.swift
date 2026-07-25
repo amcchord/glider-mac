@@ -8,12 +8,16 @@ final class TouchControlsModel: ObservableObject {
     @Published var activeZones: Set<TouchZone> = []
 }
 
-/// Full-screen multi-touch layer. Every touch is bound to its zone at
-/// touch-down (left/right columns, top/bottom rows, center), so holding a
-/// movement zone while tapping energize or fire works naturally.
+/// Full-screen multi-touch layer. Each touch is bound to a thumb pad at
+/// touch-down and then tracks within it, so the left thumb can slide
+/// between left and right and the right thumb between fire and energize -
+/// and holds on both pads coexist, which is what makes "energize while
+/// moving" and "fire while moving" work at all.
 final class TouchControlsUIView: UIView {
     private var state = TouchZoneState()
+    var layout = TouchLayout(size: .zero, padWidth: 0)
     var onZoneDown: ((TouchZone) -> Void)?
+    var onPauseTap: (() -> Void)?
     var onStateChanged: ((TouchZoneState) -> Void)?
 
     override init(frame: CGRect) {
@@ -31,23 +35,39 @@ final class TouchControlsUIView: UIView {
             let zone = state.touchBegan(
                 ObjectIdentifier(touch),
                 at: touch.location(in: self),
-                in: bounds.size)
+                in: layout,
+                at: touch.timestamp)
             onZoneDown?(zone)
         }
         onStateChanged?(state)
     }
 
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        var changed = false
+        for touch in touches {
+            if state.touchMoved(
+                ObjectIdentifier(touch), to: touch.location(in: self), in: layout) {
+                changed = true
+            }
+        }
+        if changed {
+            onStateChanged?(state)
+        }
+    }
+
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        endTouches(touches)
+        for touch in touches {
+            let result = state.touchEnded(ObjectIdentifier(touch), at: touch.timestamp)
+            if result.wasPauseTap {
+                onPauseTap?()
+            }
+        }
+        onStateChanged?(state)
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        endTouches(touches)
-    }
-
-    private func endTouches(_ touches: Set<UITouch>) {
         for touch in touches {
-            state.touchEnded(ObjectIdentifier(touch))
+            state.touchEnded(ObjectIdentifier(touch), at: touch.timestamp)
         }
         onStateChanged?(state)
     }
@@ -58,11 +78,16 @@ final class TouchControlsUIView: UIView {
 struct TouchControlsView: UIViewRepresentable {
     @ObservedObject var session: GameSession
     let model: TouchControlsModel
+    let layout: TouchLayout
 
     func makeUIView(context: Context) -> TouchControlsUIView {
         let view = TouchControlsUIView(frame: .zero)
+        view.layout = layout
         view.onZoneDown = { zone in
             context.coordinator.zoneDown(zone)
+        }
+        view.onPauseTap = {
+            context.coordinator.pauseTapped()
         }
         view.onStateChanged = { state in
             context.coordinator.stateChanged(state)
@@ -72,6 +97,7 @@ struct TouchControlsView: UIViewRepresentable {
 
     func updateUIView(_ uiView: TouchControlsUIView, context: Context) {
         context.coordinator.session = session
+        uiView.layout = layout
     }
 
     func makeCoordinator() -> Coordinator {
@@ -87,23 +113,32 @@ struct TouchControlsView: UIViewRepresentable {
             self.model = model
         }
 
+        /// Touch-down anywhere dismisses the banner and the pause card -
+        /// those are modal, so there is nothing to hit by accident.
         func zoneDown(_ zone: TouchZone) {
             switch session.phase {
             case .banner:
                 session.beginPlay()
-            case .gameOver:
-                if zone == .center {
-                    session.startNewGame()
-                    if case .banner = session.phase {
-                        session.beginPlay()
-                    }
-                }
             case .paused:
                 session.togglePause()
+            case .gameOver, .playing:
+                break
+            }
+        }
+
+        /// A deliberate tap in the middle of the screen: pause, or start
+        /// over from the game-over card.
+        func pauseTapped() {
+            switch session.phase {
             case .playing:
-                if zone == .center {
-                    session.togglePause()
+                session.togglePause()
+            case .gameOver:
+                session.startNewGame()
+                if case .banner = session.phase {
+                    session.beginPlay()
                 }
+            case .banner, .paused:
+                break
             }
         }
 

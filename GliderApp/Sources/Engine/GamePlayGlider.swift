@@ -1113,6 +1113,13 @@ extension GamePlay {
             flagGliderNormal(glider)
             startGliderFadingIn(glider)
             glider.dest = glider.enteredRect
+            if isGlider4Era {
+                // ResetGlider always re-forms the glider high in the corner
+                // it entered the room from, not wherever it came in.
+                glider.dest = QDRect(
+                    x: g4EnteredLeft ? 0 : GC.roomWide - GC.gliderWide,
+                    y: 40, width: GC.gliderWide, height: GC.gliderHigh)
+            }
             glider.whole = glider.dest
             glider.destShadow.left = glider.dest.left
             glider.destShadow.right = glider.dest.right
@@ -1145,7 +1152,15 @@ extension GamePlay {
 
         theGlider.heldLeft = false
         theGlider.heldRight = false
-        if input.rightHeld {
+        if isGlider4Era, input.leftHeld {
+            // Glider 4's GetInput tests the left key first and never turns
+            // the glider around from the keyboard - only a fan can flip it
+            // (isRight is written nowhere else in G-PlayActive) - so both
+            // keys down simply means "left".
+            theGlider.hDesiredVel -= Self.kNormalThrust
+            theGlider.tipped = theGlider.facingRight
+            theGlider.heldLeft = true
+        } else if input.rightHeld {
             if input.leftHeld {
                 toggleGliderFacing(theGlider)
                 theGlider.heldLeft = true
@@ -1173,7 +1188,10 @@ extension GamePlay {
         }
 
         if input.bandHeld, bandsTotal > 0, theGlider.mode == GC.gliderNormal {
-            if !theGlider.fireHeld {
+            // Glider 4 gates firing on "is a band already in the air"
+            // (bandBorne) rather than on a fresh key press, so holding the
+            // fire control keeps launching bands as each one flies off.
+            if isGlider4Era || !theGlider.fireHeld {
                 if addBand(theGlider, h: Int(theGlider.dest.left) + 24, v: Int(theGlider.dest.top) + 10, facingRight: theGlider.facingRight) {
                     bandsTotal -= 1
                     theGlider.fireHeld = true

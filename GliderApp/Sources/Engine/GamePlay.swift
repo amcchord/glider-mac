@@ -129,6 +129,9 @@ final class GamePlay {
     // completed. Sides: 0 = whoCares, 1 top, 2 bottom, 3 left, 4 right.
     var g4LoopsThruRoom = 0
     var g4EntranceSide = 0
+    /// Glider 4's `enteredLeft`: which corner OffAMortal drops a fresh
+    /// glider into. Only the side-to-side room moves write it.
+    var g4EnteredLeft = true
     var g4BonusPauseFrames = 0
     var g4BonusText = ""
 
@@ -189,6 +192,7 @@ final class GamePlay {
         bands.removeAll()
         g4LoopsThruRoom = 0
         g4EntranceSide = 0
+        g4EnteredLeft = true
         g4BonusPauseFrames = 0
 
         initGlider()
@@ -209,7 +213,9 @@ final class GamePlay {
         numStarsRemaining = rt.countStars()
         theScore = 0
         displayedScore = 0
-        mortals = GC.initialGliders
+        // Glider 4 starts with mortals := 5 and ends the game at mortals < 1,
+        // i.e. five gliders; PRO's counter is "spares left", so 4.
+        mortals = isGlider4Era ? GC.glider4InitialGliders : GC.initialGliders
         batteryTotal = 0
         bandsTotal = 0
         foilTotal = 0
@@ -421,9 +427,11 @@ final class GamePlay {
             case GC.toRight:
                 glider4RoomExit(side: 4)
                 g4EntranceSide = 3
+                g4EnteredLeft = true
             case GC.toLeft:
                 glider4RoomExit(side: 3)
                 g4EntranceSide = 4
+                g4EnteredLeft = false
             case GC.above:
                 glider4RoomExit(side: 1)
                 g4EntranceSide = 2

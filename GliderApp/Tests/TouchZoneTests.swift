@@ -2,52 +2,116 @@ import XCTest
 
 @testable import Glider
 
-/// The iPhone tap-zone layout: top/bottom 20% rows energize/fire (full
-/// width, so the panel corners where their labels sit count), left/right
-/// 20% columns move, middle pauses.
+/// The iPhone thumb-pad layout: each side edge is a pad as wide as the
+/// pillarbox beside the game screen. The left pad steers (outer half LEFT,
+/// inner half RIGHT), the right pad acts (upper part FIRE, lower part
+/// ENERGIZE), and a quick tap in the middle pauses.
 final class TouchZoneTests: XCTestCase {
-    private let size = CGSize(width: 1000, height: 500)
+    // 1000x500 -> game screen 749 wide, pillars 126, so padWidth is
+    // 170 (the 0.17 floor): left pad 0...170 split at 85, right pad
+    // 830...1000 split at y = 210.
+    private let layout = TouchLayout.standard(for: CGSize(width: 1000, height: 500))
 
     func testZoneLayout() {
-        XCTAssertEqual(TouchZoneMap.zone(at: CGPoint(x: 50, y: 250), in: size), .moveLeft)
-        XCTAssertEqual(TouchZoneMap.zone(at: CGPoint(x: 950, y: 250), in: size), .moveRight)
-        XCTAssertEqual(TouchZoneMap.zone(at: CGPoint(x: 500, y: 30), in: size), .energize)
-        XCTAssertEqual(TouchZoneMap.zone(at: CGPoint(x: 500, y: 470), in: size), .fire)
-        XCTAssertEqual(TouchZoneMap.zone(at: CGPoint(x: 500, y: 250), in: size), .center)
+        // Left pad: x < 170, split at 85.
+        XCTAssertEqual(layout.zone(at: CGPoint(x: 40, y: 250)), .moveLeft)
+        XCTAssertEqual(layout.zone(at: CGPoint(x: 140, y: 250)), .moveRight)
+        // Right pad: x > 830, split at y = 210.
+        XCTAssertEqual(layout.zone(at: CGPoint(x: 950, y: 100)), .fire)
+        XCTAssertEqual(layout.zone(at: CGPoint(x: 950, y: 400)), .energize)
+        // Everything between the pads is the pause area.
+        XCTAssertEqual(layout.zone(at: CGPoint(x: 500, y: 250)), .center)
+        XCTAssertEqual(layout.zone(at: CGPoint(x: 500, y: 10)), .center)
+        XCTAssertEqual(layout.zone(at: CGPoint(x: 500, y: 490)), .center)
     }
 
-    func testCornersBelongToEnergizeAndFire() {
-        // The ENERGIZE and FIRE labels sit at the top and bottom of the
-        // side panels; touches there must trigger those actions.
-        XCTAssertEqual(TouchZoneMap.zone(at: CGPoint(x: 10, y: 10), in: size), .energize)
-        XCTAssertEqual(TouchZoneMap.zone(at: CGPoint(x: 990, y: 10), in: size), .energize)
-        XCTAssertEqual(TouchZoneMap.zone(at: CGPoint(x: 10, y: 490), in: size), .fire)
-        XCTAssertEqual(TouchZoneMap.zone(at: CGPoint(x: 990, y: 490), in: size), .fire)
+    func testPadsCoverFullHeightIncludingCorners() {
+        // Thumbs sit in the bottom corners; both corners of a pad must
+        // work, at any height.
+        XCTAssertEqual(layout.zone(at: CGPoint(x: 10, y: 10)), .moveLeft)
+        XCTAssertEqual(layout.zone(at: CGPoint(x: 10, y: 490)), .moveLeft)
+        XCTAssertEqual(layout.zone(at: CGPoint(x: 990, y: 10)), .fire)
+        XCTAssertEqual(layout.zone(at: CGPoint(x: 990, y: 490)), .energize)
     }
 
-    func testTouchesBindToZoneAtTouchDown() {
+    /// The whole point of the layout: one thumb steers while the other
+    /// energizes or fires, in every combination.
+    func testMoveCombinesWithEnergizeAndFire() {
         var state = TouchZoneState()
-        state.touchBegan("a", at: CGPoint(x: 950, y: 250), in: size)
-        XCTAssertTrue(state.moveRightHeld)
-        XCTAssertFalse(state.energizeHeld)
-
-        // A second finger taps energize while the first keeps holding right.
-        state.touchBegan("b", at: CGPoint(x: 500, y: 30), in: size)
-        XCTAssertTrue(state.moveRightHeld)
+        state.touchBegan("left", at: CGPoint(x: 40, y: 450), in: layout)
+        state.touchBegan("right", at: CGPoint(x: 950, y: 450), in: layout)
+        XCTAssertTrue(state.moveLeftHeld)
         XCTAssertTrue(state.energizeHeld)
+        XCTAssertFalse(state.fireHeld)
 
-        state.touchEnded("b")
-        XCTAssertTrue(state.moveRightHeld)
+        // Slide the action thumb up onto FIRE; the steer hold is untouched.
+        state.touchMoved("right", to: CGPoint(x: 950, y: 100), in: layout)
+        XCTAssertTrue(state.moveLeftHeld)
+        XCTAssertTrue(state.fireHeld)
         XCTAssertFalse(state.energizeHeld)
 
+        // And a third finger can hold energize at the same time.
+        state.touchBegan("third", at: CGPoint(x: 960, y: 480), in: layout)
+        XCTAssertTrue(state.moveLeftHeld)
+        XCTAssertTrue(state.fireHeld)
+        XCTAssertTrue(state.energizeHeld)
+    }
+
+    func testSlidingBetweenLeftAndRightWithoutLifting() {
+        var state = TouchZoneState()
+        state.touchBegan("a", at: CGPoint(x: 40, y: 400), in: layout)
+        XCTAssertTrue(state.moveLeftHeld)
+        XCTAssertTrue(state.touchMoved("a", to: CGPoint(x: 140, y: 400), in: layout))
+        XCTAssertTrue(state.moveRightHeld)
+        XCTAssertFalse(state.moveLeftHeld)
+        XCTAssertTrue(state.touchMoved("a", to: CGPoint(x: 40, y: 400), in: layout))
+        XCTAssertTrue(state.moveLeftHeld)
+    }
+
+    /// A thumb that wanders off its pad must keep holding what it held -
+    /// losing thrust because a finger drifted 10 px inward is maddening.
+    func testDriftingOffThePadKeepsTheHold() {
+        var state = TouchZoneState()
+        state.touchBegan("a", at: CGPoint(x: 950, y: 450), in: layout)
+        XCTAssertTrue(state.energizeHeld)
+        state.touchMoved("a", to: CGPoint(x: 600, y: 450), in: layout)
+        XCTAssertTrue(state.energizeHeld)
         state.touchEnded("a")
+        XCTAssertFalse(state.energizeHeld)
+    }
+
+    /// A touch that starts in the middle never becomes a control, however
+    /// far it slides.
+    func testCenterTouchNeverDrivesAControl() {
+        var state = TouchZoneState()
+        state.touchBegan("a", at: CGPoint(x: 500, y: 250), in: layout)
+        state.touchMoved("a", to: CGPoint(x: 950, y: 450), in: layout)
         XCTAssertEqual(state.activeZones, [])
+        XCTAssertFalse(state.energizeHeld)
+    }
+
+    func testQuickCenterTapPausesButRestingFingerDoesNot() {
+        var state = TouchZoneState()
+        state.touchBegan("tap", at: CGPoint(x: 500, y: 250), in: layout, at: 10)
+        XCTAssertTrue(state.touchEnded("tap", at: 10.1).wasPauseTap)
+
+        state.touchBegan("rest", at: CGPoint(x: 500, y: 250), in: layout, at: 20)
+        XCTAssertFalse(state.touchEnded("rest", at: 25).wasPauseTap)
+
+        // A tap that wanders is a swipe, not a pause.
+        state.touchBegan("swipe", at: CGPoint(x: 500, y: 250), in: layout, at: 30)
+        state.touchMoved("swipe", to: CGPoint(x: 620, y: 250), in: layout)
+        XCTAssertFalse(state.touchEnded("swipe", at: 30.1).wasPauseTap)
+
+        // And a release on a control pad is never a pause.
+        state.touchBegan("pad", at: CGPoint(x: 40, y: 250), in: layout, at: 40)
+        XCTAssertFalse(state.touchEnded("pad", at: 40.1).wasPauseTap)
     }
 
     func testTwoFingersInSameZone() {
         var state = TouchZoneState()
-        state.touchBegan("a", at: CGPoint(x: 50, y: 100), in: size)
-        state.touchBegan("b", at: CGPoint(x: 100, y: 400), in: size)
+        state.touchBegan("a", at: CGPoint(x: 40, y: 100), in: layout)
+        state.touchBegan("b", at: CGPoint(x: 60, y: 400), in: layout)
         XCTAssertTrue(state.moveLeftHeld)
         state.touchEnded("a")
         XCTAssertTrue(state.moveLeftHeld)

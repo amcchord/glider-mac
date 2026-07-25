@@ -163,6 +163,20 @@ time by `Glider4Importer` + `Glider4Bundle`:
   `GameAssets/Glider4/pro/` and copied into each converted bundle as
   per-house image overrides. Per-house images/sounds override the main
   assets **by resource ID** — that's the whole override mechanism.
+- Glider 4 flight is **not** PRO flight, and the differences are in
+  `isGlider4Era` branches rather than a second engine. The ones that
+  define the feel: velocity is direct in both axes (no inertia - gravity
+  is a flat 3 px/frame, vents clamp it to -6); the keyboard can never
+  turn the glider around (only fans flip `isRight`, so both keys down
+  means "left"); energize replaces the key thrust with a flat ±16 and
+  costs a battery unit per frame; rubber bands fly dead flat at 16, one
+  at a time, hitting only the room's animated hazards, with no gravity,
+  no bounce and no recoil, and auto-repeating while fire is held; the
+  game gives five gliders; a fresh glider re-forms at y=40 in the corner
+  the room was entered from. Hazards run at G4 speeds (dart 8/1, copter
+  drift 4, balloon 3) and the Mac Plus is lethal. `Glider4PlaytestTests`
+  covers all of this - it is the guard against the PRO behaviours
+  creeping back in.
 - Era sound: `Glider4Bundle.soundMap` maps G4 snd IDs onto PRO effect
   slots. Music follows the G4 model: theme once per room entry
   (`MusicPlayer.playGlider4` / `glider4RoomChanged`), then the accelerating
@@ -204,17 +218,26 @@ Everything both platforms need, Foundation/AVFoundation only:
   bundled houses and imports others via `.fileImporter` (copied out of the
   security scope into tmp before opening).
 - Touch controls: the whole screen is one multi-touch layer
- (`TouchControls.swift`). Top/bottom 20% rows (full width, panel corners
- included - that's where the ENERGIZE/FIRE labels sit) = energize/fire;
- left/right 20% columns of the middle = move; center tap = pause (or
- begin/restart depending on phase). Each `UITouch` binds to its zone at
- touch-down so simultaneous holds work; the engine's own `fireHeld`
- latch makes a fire tap shoot exactly one band. Backgrounding the app
- pauses and saves (`GameSession.handleAppBackgrounded`); the picker
- offers a Continue row for the last house with a save.
-- The pillarbox areas beside the 512×342 screen are themed control-legend
-  panels (`ControlPanelsView.swift`); glyphs brighten while their zone is
-  held. `PixelScreenUIView` mirrors the NSView presenter.
+  (`TouchControls.swift`), driven by a `TouchLayout` (in
+  `Shared/TouchZones.swift`) that `MobileGameView` derives from the real
+  screen size. Each screen edge is a thumb pad as wide as the pillarbox:
+  the left pad steers (outer half LEFT, inner half RIGHT), the right pad
+  fires above and energizes below, and a quick tap between them pauses.
+  A `UITouch` binds to a *pad* at touch-down and then tracks its zone
+  within that pad, so a thumb slides between halves without lifting and
+  keeps its hold if it drifts off the pad; touches that start in the
+  middle never become controls. Because the pads are on opposite edges,
+  move+energize and move+fire are simultaneous by construction - that is
+  the whole point of the layout, so do not shrink the pads back into a
+  single column. Backgrounding the app pauses and saves
+  (`GameSession.handleAppBackgrounded`); the picker offers a Continue row
+  for the last house with a save.
+- `ControlPanelsView.swift` draws the pillarbox fill plus `ControlPadsView`,
+  the legend. The legend is laid out from the *same* `TouchLayout` as the
+  hit testing, so labels always mark the regions that trigger them - keep
+  it that way. Steer glyphs sit low in their pads to clear the camera
+  housing, which lands halfway up whichever edge the phone rotated onto.
+  `PixelScreenUIView` mirrors the NSView presenter.
 - `-autostartHouse <name>` / `-autoplay 1` launch arguments exist for
   headless simulator testing.
 
