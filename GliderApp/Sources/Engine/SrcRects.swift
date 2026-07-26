@@ -189,6 +189,11 @@ enum SrcRects {
     static let greaseSrcLf: [QDRect] = [
         rect(0, 324, 32, 27), rect(32, 324, 32, 27), rect(0, 351, 32, 27), rect(32, 351, 32, 27),
     ]
+    // Native Glider 4 grease frames live in an added bonus-sheet column.
+    // The original cycle is standing, falling, fallen, fallen.
+    static let glider4GreaseSrc: [QDRect] = [
+        rect(88, 0, 32, 29), rect(88, 29, 32, 29), rect(88, 58, 32, 29), rect(88, 58, 32, 29),
+    ]
     static let starSrc: [QDRect] = (0..<6).map { rect(48, $0 * 31, 32, 31) }
     static let sparkleSrc: [QDRect] = {
         var s = [QDRect](repeating: .zero, count: GC.numSparkleModes)

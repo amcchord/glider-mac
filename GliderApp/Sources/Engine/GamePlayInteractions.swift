@@ -601,16 +601,23 @@ extension GamePlay {
     /// Glider 4 airOnIt: restore the room's air by forcing every vent and
     /// duct blower in the current room back on.
     private func glider4ThermostatTouched() {
+        var changed = false
         for i in 0..<numLocalMasterObjects {
             guard masterObjects[i].roomNum == thisRoomNumber,
                   let obj = masterObjects[i].theObject else { continue }
             switch obj.what {
             case ObjectWhat.floorVent, ObjectWhat.ceilingVent, ObjectWhat.ceilingBlower:
-                _ = setObjectState(room: thisRoomNumber, object: masterObjects[i].objectNum,
-                                   action: GC.forceOn, local: i)
+                if setObjectState(room: thisRoomNumber, object: masterObjects[i].objectNum,
+                                  action: GC.forceOn, local: i) {
+                    changed = true
+                }
             default:
                 break
             }
+        }
+        if changed {
+            drawAirflowIfVisible()
+            restoreWorkMap()
         }
     }
 
@@ -766,7 +773,14 @@ extension GamePlay {
             }
         case GC.slideIt:
             glider.sliding = true
-            glider.vVel = Int(bounds.top) - Int(glider.dest.bottom)
+            if isGlider4Era {
+                // G4 Collision(slideIt) aligns the grease top with the
+                // bottom of the 5-pixel-inset touchRect, plus one pixel.
+                let touchBottom = Int(glider.dest.bottom) - 5
+                glider.vVel = Int(bounds.top) - touchBottom + 1
+            } else {
+                glider.vVel = Int(bounds.top) - Int(glider.dest.bottom)
+            }
         case GC.transportIt:
             if glider.mode == GC.gliderBurning {
                 burnOut()

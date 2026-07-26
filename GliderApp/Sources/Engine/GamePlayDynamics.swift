@@ -1448,15 +1448,21 @@ extension GamePlay {
     @discardableResult
     func addGrease(where_: Int, who: Int, h: Int, v: Int, distance: Int, isRight: Bool) -> Int {
         guard grease.count < GC.maxGrease else { return -1 }
-        var src = QDRect(x: h, y: v, width: 32, height: 27)
-        let bounds = QDRect(x: 0, y: 0, width: 32, height: 27 * 4)
+        var frameHeight = 27
+        if isGlider4Era {
+            frameHeight = 29
+        }
+        var src = QDRect(x: h, y: v, width: 32, height: frameHeight)
+        let bounds = QDRect(x: 0, y: 0, width: 32, height: frameHeight * 4)
         let savedNum = backUpToSavedMap(bounds, where_: where_, who: who)
         guard savedNum != -1 else { return -1 }
-        backupGrease(&src, index: savedNum, isRight: isRight)
-        if isRight {
-            src.offset(dh: -8, dv: 0)
-        } else {
-            src.offset(dh: 8, dv: 0)
+        backupGrease(&src, index: savedNum, isRight: isRight, frameHeight: frameHeight)
+        if !isGlider4Era {
+            if isRight {
+                src.offset(dh: -8, dv: 0)
+            } else {
+                src.offset(dh: 8, dv: 0)
+            }
         }
         var g = GreaseState()
         g.who = who
@@ -1467,30 +1473,47 @@ extension GamePlay {
         g.frame = -1
         g.isRight = isRight
         if isRight {
-            g.start = Int(src.right) + 4
+            if isGlider4Era {
+                g.start = Int(src.right)
+            } else {
+                g.start = Int(src.right) + 4
+            }
             g.stop = Int(src.right) + distance
         } else {
-            g.start = Int(src.left) - 4
+            if isGlider4Era {
+                g.start = Int(src.left)
+            } else {
+                g.start = Int(src.left) - 4
+            }
             g.stop = Int(src.left) - distance
         }
         grease.append(g)
         return grease.count - 1
     }
 
-    private func backupGrease(_ src: inout QDRect, index: Int, isRight: Bool) {
+    private func backupGrease(_ src: inout QDRect, index: Int, isRight: Bool, frameHeight: Int) {
         guard let map = savedMaps[safe: index]?.map,
               let bonusSheet = sprites.maskedSheet(GC.bonusPictID) else { return }
-        var dest = QDRect(x: 0, y: 0, width: 32, height: 27)
+        var dest = QDRect(x: 0, y: 0, width: 32, height: frameHeight)
         for i in 0..<4 {
             map.copyBits(from: backMap, srcRect: src, destRect: dest)
-            let frameSrc = isRight ? SrcRects.greaseSrcRt[i] : SrcRects.greaseSrcLf[i]
-            map.copyBits(from: bonusSheet, srcRect: frameSrc, destRect: dest)
-            if isRight {
-                src.offset(dh: 2, dv: 0)
+            var frameSrc: QDRect
+            if isGlider4Era {
+                frameSrc = SrcRects.glider4GreaseSrc[i]
+            } else if isRight {
+                frameSrc = SrcRects.greaseSrcRt[i]
             } else {
-                src.offset(dh: -2, dv: 0)
+                frameSrc = SrcRects.greaseSrcLf[i]
             }
-            dest.offset(dh: 0, dv: 27)
+            map.copyBits(from: bonusSheet, srcRect: frameSrc, destRect: dest)
+            if !isGlider4Era {
+                if isRight {
+                    src.offset(dh: 2, dv: 0)
+                } else {
+                    src.offset(dh: -2, dv: 0)
+                }
+            }
+            dest.offset(dh: 0, dv: frameHeight)
         }
     }
 
@@ -1508,47 +1531,68 @@ extension GamePlay {
         for i in grease.indices {
             if grease[i].mode == 1 {  // falling
                 grease[i].frame += 1
+                if isGlider4Era, grease[i].frame == 0,
+                   grease[i].hotNum >= 0, grease[i].hotNum < hotSpots.count {
+                    hotSpots[grease[i].hotNum].action = GC.slideIt
+                    hotSpots[grease[i].hotNum].isOn = true
+                    let dest = grease[i].dest
+                    hotSpots[grease[i].hotNum].bounds = QDRect(
+                        top: Int16(Int(dest.bottom) - 5), left: dest.right,
+                        bottom: dest.bottom, right: dest.right)
+                }
                 if grease[i].frame >= 3 {
                     grease[i].frame = 3
                     grease[i].mode = 2  // spreading
                     if grease[i].hotNum >= 0, grease[i].hotNum < hotSpots.count {
                         hotSpots[grease[i].hotNum].action = GC.slideIt
                         hotSpots[grease[i].hotNum].isOn = true
-                        var src: QDRect
-                        if grease[i].isRight {
-                            src = QDRect(top: -2, left: 0, bottom: 0, right: 2)
-                        } else {
-                            src = QDRect(top: -2, left: -2, bottom: 0, right: 0)
+                        if !isGlider4Era {
+                            var src: QDRect
+                            if grease[i].isRight {
+                                src = QDRect(top: -2, left: 0, bottom: 0, right: 2)
+                            } else {
+                                src = QDRect(top: -2, left: -2, bottom: 0, right: 0)
+                            }
+                            src.offset(dh: grease[i].start, dv: Int(grease[i].dest.bottom))
+                            hotSpots[grease[i].hotNum].bounds = src
                         }
-                        src.offset(dh: grease[i].start, dv: Int(grease[i].dest.bottom))
-                        hotSpots[grease[i].hotNum].bounds = src
                     }
                 }
                 if let map = savedMaps[safe: grease[i].mapNum]?.map {
-                    let src = QDRect(x: 0, y: grease[i].frame * 27, width: 32, height: 27)
+                    var frameHeight = 27
+                    if isGlider4Era {
+                        frameHeight = 29
+                    }
+                    let src = QDRect(x: 0, y: grease[i].frame * frameHeight, width: 32, height: frameHeight)
                     workMap.copyBits(from: map, srcRect: src, destRect: grease[i].dest)
                     backMap.copyBits(from: map, srcRect: src, destRect: grease[i].dest)
                 }
-                if grease[i].isRight {
-                    grease[i].dest.offset(dh: 2, dv: 0)
-                } else {
-                    grease[i].dest.offset(dh: -2, dv: 0)
+                if !isGlider4Era {
+                    if grease[i].isRight {
+                        grease[i].dest.offset(dh: 2, dv: 0)
+                    } else {
+                        grease[i].dest.offset(dh: -2, dv: 0)
+                    }
                 }
             } else if grease[i].mode == 2 {  // spreading
+                var spreadStep = 2
+                if isGlider4Era {
+                    spreadStep = 1
+                }
                 var src: QDRect
                 if grease[i].isRight {
-                    src = QDRect(top: -2, left: 0, bottom: 0, right: 2)
+                    src = QDRect(top: -2, left: 0, bottom: 0, right: Int16(spreadStep))
                     src.offset(dh: grease[i].start, dv: Int(grease[i].dest.bottom))
-                    grease[i].start += 2
+                    grease[i].start += spreadStep
                     if grease[i].hotNum >= 0, grease[i].hotNum < hotSpots.count {
-                        hotSpots[grease[i].hotNum].bounds.right += 2
+                        hotSpots[grease[i].hotNum].bounds.right += Int16(spreadStep)
                     }
                 } else {
-                    src = QDRect(top: -2, left: -2, bottom: 0, right: 0)
+                    src = QDRect(top: -2, left: Int16(-spreadStep), bottom: 0, right: 0)
                     src.offset(dh: grease[i].start, dv: Int(grease[i].dest.bottom))
-                    grease[i].start -= 2
+                    grease[i].start -= spreadStep
                     if grease[i].hotNum >= 0, grease[i].hotNum < hotSpots.count {
-                        hotSpots[grease[i].hotNum].bounds.left -= 2
+                        hotSpots[grease[i].hotNum].bounds.left -= Int16(spreadStep)
                     }
                 }
                 backMap.paintRect(src)
@@ -1571,8 +1615,12 @@ extension GamePlay {
         guard !grease.isEmpty else { return }
         for g in grease {
             guard g.hotNum >= 0, g.hotNum < hotSpots.count else { continue }
-            let src = hotSpots[g.hotNum].bounds
-            if g.where_ == thisRoomNumber, src.height == 2, g.mode != 0 {
+            var src = hotSpots[g.hotNum].bounds
+            if isGlider4Era {
+                src.top = Int16(Int(src.bottom) - 2)
+            }
+            let expectedHeight = 2
+            if g.where_ == thisRoomNumber, src.height == expectedHeight, g.mode != 0 {
                 backMap.paintRect(src)
                 workMap.paintRect(src)
             }

@@ -4,12 +4,13 @@ import Foundation
 /// file, carrying the Glider 4-era artwork and sounds along as per-house
 /// overrides so the game looks and sounds like 1991.
 /// Object geometry adjustments for imported Glider 4 houses: era art keeps
-/// its native size (clock 32x28, candle 32x21, outlet 32x25 and tea kettle
-/// 41x30 in added appliance-sheet columns, switches 18x26 in an added
+/// its native size (clock 32x28, grease 32x29, candle 32x21, outlet 32x25
+/// and tea kettle 41x30 in added sheet columns, switches 18x26 in an added
 /// switch-sheet column).
 func applyGlider4Overrides(_ rt: HouseRuntime) {
     rt.isGlider4Era = true
     rt.objectRectOverrides[ObjectWhat.yellowClock] = QDRect(x: 0, y: 42, width: 32, height: 28)
+    rt.objectRectOverrides[ObjectWhat.greaseRt] = QDRect(x: 88, y: 0, width: 32, height: 29)
     rt.objectRectOverrides[ObjectWhat.candle] = QDRect(x: 0, y: 179, width: 32, height: 21)
     rt.objectRectOverrides[ObjectWhat.outlet] = QDRect(x: 80, y: 22, width: 32, height: 25)
     rt.objectRectOverrides[ObjectWhat.coffee] = QDRect(x: 80, y: 122, width: 41, height: 30)

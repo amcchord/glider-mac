@@ -431,10 +431,18 @@ enum Glider4Importer {
             return bonus(ObjectWhat.paper, points: Int16(clamping: g4.amount))
         case 18:
             // Grease: `amount` is the absolute x coordinate the spill
-            // reaches; PRO carries a spill distance.
+            // reaches; PRO carries a spill distance. Preserve whether a
+            // house saved it standing or already spilled.
+            var greaseState: UInt8 = 0
+            if g4.isOn {
+                greaseState = 1
+            }
             return one(HouseObject(
                 what: ObjectWhat.greaseRt,
-                data: .bonus(topLeft: topLeft, length: Int16(clamping: max(8, g4.amount - Int(g4.bounds.right))), points: 0, state: 1, initial: 1)))
+                data: .bonus(
+                    topLeft: topLeft,
+                    length: Int16(clamping: max(8, g4.amount - Int(g4.bounds.right))),
+                    points: 0, state: greaseState, initial: greaseState)))
         case 19:
             guard g4.amount >= 1 else { return [] }
             return bonus(ObjectWhat.invisBonus, points: Int16(clamping: g4.amount))

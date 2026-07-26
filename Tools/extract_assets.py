@@ -290,7 +290,13 @@ def compose_glider4_pro_art() -> None:
         ((112, 169, 144, 198), (0, 270, 32, 297)),  # grease falling 1
         ((112, 169, 144, 198), (0, 297, 32, 324)),  # grease falling 2
         ((112, 199, 144, 228), (32, 297, 64, 324)),  # grease fallen
-    ])
+        # Preserve G4's native 32x29 grease frames in an added column. The
+        # engine uses these for imported houses instead of PRO's 32x27,
+        # horizontally-shifted spill animation.
+        ((112, 139, 144, 168), (88, 0, 120, 29)),   # standing
+        ((112, 169, 144, 198), (88, 29, 120, 58)),  # falling
+        ((112, 199, 144, 228), (88, 58, 120, 87)),  # fallen
+    ], canvas_width=120)
 
     # Appliance sheet: shredder, toaster, the outlet frames at native
     # 32x25 size, and the tea kettle (41x30, takes over the coffee slot via

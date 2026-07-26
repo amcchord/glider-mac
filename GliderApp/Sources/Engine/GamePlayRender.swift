@@ -52,11 +52,7 @@ extension GamePlay {
         mirrorRects.removeAll()
         g4WindowOpen = false
         drawARoomsObjects(redraw: false)
-        // Glider 4 dark rooms hide the air columns too.
-        let hideAir = isGlider4Era && numLights == 0
-        if showAirflow && !hideAir {
-            drawAirColumns()
-        }
+        drawAirflowIfVisible()
         restoreWorkMap()
         shadowVisible = rt.shadowVisible(thisRoom)
         takingTheStairs = false
@@ -85,6 +81,15 @@ extension GamePlay {
             if Int(r.bottom) > GC.tileHigh { r.bottom = Int16(GC.tileHigh) }
             guard r.width > 0, r.height > 0 else { continue }
             backMap.drawTiled(pattern, in: r)
+        }
+    }
+
+    /// Air is part of the rebuilt room background. In Glider 4 it is not
+    /// visible until a dark room has been lit.
+    func drawAirflowIfVisible() {
+        let hideAir = isGlider4Era && numLights == 0
+        if showAirflow && !hideAir {
+            drawAirColumns()
         }
     }
 
@@ -129,6 +134,7 @@ extension GamePlay {
         if wasLit != isLit {
             drawRoomBackground(localNumbers[GC.centralRoom])
             drawARoomsObjects(redraw: true)
+            drawAirflowIfVisible()
             restoreWorkMap()
             shadowVisible = rt.shadowVisible(thisRoom)
         }
@@ -1155,6 +1161,18 @@ extension GamePlay {
 
     func drawGreaseRt(_ rect: QDRect, distance: Int, state: Bool) {
         var dest = rect
+        if isGlider4Era {
+            if state {
+                drawMasked(GC.bonusPictID, SrcRects.glider4GreaseSrc[0], dest)
+            } else {
+                drawMasked(GC.bonusPictID, SrcRects.glider4GreaseSrc[3], dest)
+                let spill = QDRect(
+                    top: Int16(Int(dest.bottom) - 2), left: dest.right,
+                    bottom: dest.bottom, right: Int16(Int(dest.right) + distance))
+                backMap.paintRect(spill)
+            }
+            return
+        }
         if state {
             drawMasked(GC.bonusPictID, SrcRects.greaseSrcRt[0], dest)
         } else {

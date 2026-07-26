@@ -80,6 +80,24 @@ final class Glider4ImportTests: XCTestCase {
         CGImageDestinationFinalize(dest)
     }
 
+    private func pixels(_ map: PixelMap, in rect: QDRect) -> [UInt8] {
+        guard let data = map.context.data else { return [] }
+        let left = max(0, Int(rect.left))
+        let top = max(0, Int(rect.top))
+        let right = min(map.width, Int(rect.right))
+        let bottom = min(map.height, Int(rect.bottom))
+        guard left < right, top < bottom else { return [] }
+        let bytes = data.assumingMemoryBound(to: UInt8.self)
+        let rowBytes = map.context.bytesPerRow
+        var result: [UInt8] = []
+        result.reserveCapacity((right - left) * (bottom - top) * 4)
+        for y in top..<bottom {
+            let start = y * rowBytes + left * 4
+            result.append(contentsOf: UnsafeBufferPointer(start: bytes + start, count: (right - left) * 4))
+        }
+        return result
+    }
+
     func testCandleRoomWithAirflow() throws {
         let g4Houses = AssetStore.bundledGlider4Houses
         guard let theHouse = g4Houses.first(where: { $0.name == "The House" }) else {
@@ -308,6 +326,7 @@ final class Glider4ImportTests: XCTestCase {
         }
         let play = session.play
         play.newGame()
+        play.showAirflow = true
 
         // Room 11 (index 10) starts with the lights out; its light switch
         // (forceOn) brings them back.
@@ -317,15 +336,145 @@ final class Glider4ImportTests: XCTestCase {
         play.renderFrame()
         XCTAssertEqual(play.numLights, 0, "Lights-out room is not dark")
         dumpFrame(play, "/tmp/glider4-darkroom.png")
+        guard let darkVent = play.hotSpots.first(where: {
+            ($0.action == GC.liftIt || $0.action == GC.dropIt) && $0.isOn
+        }) else {
+            XCTFail("Dark room has no air column")
+            return
+        }
+        guard let lightSwitch = play.hotSpots.indices.first(where: { index in
+            let who = play.hotSpots[index].who
+            return play.masterObjects[who].theObject?.what == ObjectWhat.lightSwitch
+        }) else {
+            XCTFail("Dark room has no light switch")
+            return
+        }
+        play.handleHotSpotCollision(play.theGlider, lightSwitch)
+        XCTAssertGreaterThan(play.numLights, 0, "Light switch did not illuminate the room")
+        let litWithAir = pixels(play.backMap, in: darkVent.bounds)
+        play.renderFrame()
+        dumpFrame(play, "/tmp/glider4-lit-air.png")
+        play.showAirflow = false
+        let litWithoutAir = pixels(play.backMap, in: darkVent.bounds)
+        XCTAssertNotEqual(litWithAir, litWithoutAir, "Air was not redrawn when the lights came on")
 
         // Room 29 (index 28) starts with the air off; the thermostat is
         // there to turn it back on.
         play.forceThisRoom(28)
         play.determineRoomOpenings()
+        play.showAirflow = true
         play.drawLocale()
         let liftsBefore = play.hotSpots.filter { $0.action == GC.liftIt && $0.isOn }
         XCTAssertTrue(liftsBefore.isEmpty, "Air-out room's vents are blowing")
         XCTAssertGreaterThan(play.numLights, 0, "Air-out room should still be lit")
+        guard let dormantAir = play.hotSpots.first(where: {
+            ($0.action == GC.liftIt || $0.action == GC.dropIt) && !$0.isOn
+        }) else {
+            XCTFail("Air-out room has no dormant air column")
+            return
+        }
+        guard let thermostat = play.hotSpots.indices.first(where: { index in
+            let who = play.hotSpots[index].who
+            return play.masterObjects[who].theObject?.what == ObjectWhat.thermostat
+        }) else {
+            XCTFail("Air-out room has no thermostat")
+            return
+        }
+        play.handleHotSpotCollision(play.theGlider, thermostat)
+        XCTAssertTrue(play.hotSpots.contains(where: {
+            ($0.action == GC.liftIt || $0.action == GC.dropIt) && $0.isOn
+        }), "Thermostat did not restore the room's air")
+        let thermostatWithAir = pixels(play.backMap, in: dormantAir.bounds)
+        play.renderFrame()
+        dumpFrame(play, "/tmp/glider4-thermostat-air.png")
+        play.showAirflow = false
+        let thermostatWithoutAir = pixels(play.backMap, in: dormantAir.bounds)
+        XCTAssertNotEqual(
+            thermostatWithAir, thermostatWithoutAir,
+            "Air was not drawn when the thermostat restored it")
+    }
+
+    func testGlider4GreaseUsesPascalGeometryAndRestsWithoutJitter() throws {
+        guard let url = glider4HouseURL("Glass House") else {
+            throw XCTSkip("Reference Glider 4 houses not available")
+        }
+        let data = try Data(contentsOf: url)
+        let parsed = try Glider4Importer.parseRooms(data)
+        if let spilledRoom = parsed.rooms.firstIndex(where: { room in
+            room.objects.contains(where: { $0.objectIs == 18 && !$0.isOn })
+        }) {
+            let imported = try Glider4Importer.importHouse(data, name: "Glass House")
+            let state = imported.rooms[spilledRoom].objects.compactMap { object -> UInt8? in
+                guard let object, object.what == ObjectWhat.greaseRt,
+                      case let .bonus(_, _, _, state, _) = object.data else { return nil }
+                return state
+            }.first
+            XCTAssertEqual(state, 0, "A grease spill saved as fallen was reset upright")
+        }
+        guard let roomIndex = parsed.rooms.firstIndex(where: { room in
+            room.objects.contains(where: { $0.objectIs == 18 && $0.isOn })
+        }), let original = parsed.rooms[roomIndex].objects.first(where: {
+            $0.objectIs == 18 && $0.isOn
+        }) else {
+            XCTFail("Glass House has no standing grease")
+            return
+        }
+        let bundle = try Glider4Bundle.makeBundle(from: data, name: "Glass House")
+        guard let session = GameSession(bundle: bundle) else {
+            XCTFail("Could not open Glass House")
+            return
+        }
+        let play = session.play
+        play.newGame()
+        play.forceThisRoom(roomIndex)
+        play.determineRoomOpenings()
+        play.drawLocale()
+
+        guard let masterIndex = play.masterObjects.firstIndex(where: {
+            $0.roomNum == roomIndex && $0.theObject?.what == ObjectWhat.greaseRt
+        }), let greaseObject = play.masterObjects[masterIndex].theObject else {
+            XCTFail("Imported room has no grease")
+            return
+        }
+        let expectedArt = original.bounds.offsetBy(dh: 0, dv: Glider4Importer.vShift)
+        XCTAssertEqual(play.rt.objectRect(greaseObject), expectedArt, "Grease art moved from its Pascal bounds")
+
+        let hotIndex = play.masterObjects[masterIndex].hotNum
+        XCTAssertGreaterThanOrEqual(hotIndex, 0)
+        play.handleHotSpotCollision(play.theGlider, hotIndex)
+        for _ in 0..<600 where play.grease[play.masterObjects[masterIndex].dynaNum].mode != 3 {
+            play.handleGrease()
+        }
+
+        let slideIndex = play.masterObjects[masterIndex].hotNum
+        let slide = play.hotSpots[slideIndex]
+        let expectedSlide = QDRect(
+            top: Int16(Int(expectedArt.bottom) - 5), left: expectedArt.right,
+            bottom: expectedArt.bottom, right: Int16(original.amount))
+        XCTAssertEqual(slide.action, GC.slideIt)
+        XCTAssertEqual(slide.bounds, expectedSlide, "Spill does not match SetUpGrease")
+        XCTAssertEqual(
+            play.grease[play.masterObjects[masterIndex].dynaNum].dest, expectedArt,
+            "Fallen grease art shifted away from its original bounds")
+
+        let glider = play.theGlider
+        play.flagGliderNormal(glider)
+        let restingBottom = Int(expectedSlide.top) + 6
+        glider.dest = QDRect(
+            x: Int(expectedSlide.left) + 12, y: restingBottom - GC.gliderHigh,
+            width: GC.gliderWide, height: GC.gliderHigh)
+        glider.whole = glider.dest
+        var bottoms: [Int16] = []
+        for _ in 0..<20 {
+            XCTAssertTrue(play.sectGlider(glider, expectedSlide, false))
+            glider.vDesiredVel = 3
+            play.handleHotSpotCollision(glider, slideIndex)
+            play.moveGliderNormal(glider)
+            bottoms.append(glider.dest.bottom)
+        }
+        XCTAssertEqual(Set(bottoms), [Int16(restingBottom)], "Glider jitters instead of resting on grease")
+        play.renderFrame()
+        dumpFrame(play, "/tmp/glider4-grease.png")
     }
 
     func testWindowStormAndKettle() throws {

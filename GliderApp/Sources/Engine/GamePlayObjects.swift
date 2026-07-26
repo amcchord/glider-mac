@@ -254,8 +254,16 @@ extension GamePlay {
                     bounds.offset(dh: Int(topLeft.h), dv: Int(topLeft.v))
                     hotSpotNumber = addActiveRect(bounds, action: GC.rewardIt, who: who, isOn: true, doScrutinize: false)
                 } else {
-                    var bounds = QDRect(top: -2, left: 0, bottom: 0, right: Int16(Int(length) - 5))
-                    bounds.offset(dh: 32 - 1, dv: 27)
+                    var bounds: QDRect
+                    if isGlider4Era {
+                        let art = srcRect(what)
+                        bounds = QDRect(
+                            top: Int16(art.height - 5), left: Int16(art.width),
+                            bottom: Int16(art.height), right: Int16(art.width + Int(length)))
+                    } else {
+                        bounds = QDRect(top: -2, left: 0, bottom: 0, right: Int16(Int(length) - 5))
+                        bounds.offset(dh: 32 - 1, dv: 27)
+                    }
                     bounds.offset(dh: Int(topLeft.h), dv: Int(topLeft.v))
                     hotSpotNumber = addActiveRect(bounds, action: GC.slideIt, who: who, isOn: true, doScrutinize: false)
                 }
@@ -389,7 +397,10 @@ extension GamePlay {
             default:
                 var bounds = zeroCorner(srcRect(what))
                 bounds.offset(dh: Int(topLeft.h), dv: Int(topLeft.v))
-                if where_ != -1 {
+                // Glider 4 thermostats are room-wide airOnIt controls, not
+                // switches linked to a single object.
+                let isGlider4Thermostat = isGlider4Era && what == ObjectWhat.thermostat
+                if where_ != -1 || isGlider4Thermostat {
                     hotSpotNumber = addActiveRect(bounds, action: GC.switchIt, who: who, isOn: true, doScrutinize: false)
                 }
             }
