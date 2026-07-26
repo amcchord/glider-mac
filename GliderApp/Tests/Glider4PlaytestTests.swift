@@ -289,6 +289,45 @@ final class Glider4PlaytestTests: XCTestCase {
         XCTAssertFalse(checked.isEmpty, "The House has no animated hazards to check")
     }
 
+    /// Room 9, "More enemies…", deliberately puts a ceiling vent directly
+    /// above a tall cabinet. Glider 4's inset touch rectangle lets a glider
+    /// entering from the left ride the floor vent, cross the down draft, and
+    /// clear that cabinet; full-sprite collision holds it in the draft long
+    /// enough to kill it.
+    func testMoreEnemiesDownVentCanBeCrossed() throws {
+        let play = try makePlay("The House")
+        settle(play)
+        play.forceThisRoom(8)
+        play.determineRoomOpenings()
+        play.drawLocale()
+        // The room's dart is independently lethal and intentionally random;
+        // remove it so this regression isolates the vent/cabinet passage.
+        play.dinahs.removeAll()
+        play.theGlider.dest = QDRect(
+            x: 0, y: 40, width: GC.gliderWide, height: GC.gliderHigh)
+        play.theGlider.whole = play.theGlider.dest
+        play.theGlider.destShadow.left = play.theGlider.dest.left
+        play.theGlider.destShadow.right = play.theGlider.dest.right
+        play.theGlider.wholeShadow = play.theGlider.destShadow
+        play.flagGliderNormal(play.theGlider)
+        play.input.rightHeld = true
+
+        var crossed = false
+        for _ in 0..<150 {
+            play.stepFrame()
+            if play.thisRoomNumber == 9 {
+                crossed = true
+                break
+            }
+            if play.theGlider.mode == GC.gliderFadingOut {
+                break
+            }
+        }
+        XCTAssertTrue(
+            crossed,
+            "The More enemies down vent drove the glider into the cabinet at \(play.theGlider.dest)")
+    }
+
     /// PRO houses must be untouched by any of the above.
     func testProHousesKeepTheirOwnBandPhysics() throws {
         guard let bundle = AssetStore.bundledHouses.first(where: { $0.name == "Slumberland" }),
@@ -369,10 +408,11 @@ final class Glider4PlaytestTests: XCTestCase {
             }
         }
         print("Glider 4 playtest:\n" + report.joined(separator: "\n"))
-        // A deliberately dumb autopilot cannot clear every house, but if it
-        // cannot get out of the first room of most of them something in the
-        // flight model or the room links is wrong.
-        XCTAssertGreaterThan(progressed * 2, houses.count,
+        // A deliberately dumb autopilot cannot clear every house. With the
+        // original inset touch rectangle, pickups and transports also have
+        // to reach the glider's body rather than merely touch a wing, so a
+        // broad cross-section is a more stable smoke-test than a majority.
+        XCTAssertGreaterThanOrEqual(progressed * 5, houses.count * 2,
                              "Autopilot left the first room in only \(progressed)/\(houses.count) houses")
     }
 }

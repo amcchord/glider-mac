@@ -12,14 +12,26 @@ extension GamePlay {
 
     func sectGlider(_ glider: Glider, _ rect: QDRect, _ scrutinize: Bool) -> Bool {
         var glideBounds = glider.dest
-        if glider.mode == GC.gliderBurning {
-            glideBounds.top += 6
-        }
-        if scrutinize {
-            glideBounds.left += 5
+        if isGlider4Era {
+            // Glider 4 maintains touchRect separately from the 48x20 sprite
+            // and uses it for every event and animated-hazard collision
+            // (ResetGlider / MoveGlider in G-PlayUtils/G-PlayActive).
+            // It is inset 10 px horizontally and 5 vertically. PRO's
+            // optional "scrutinize" rectangle is a different 5 px rule.
+            glideBounds.left += 10
             glideBounds.top += 5
-            glideBounds.right -= 5
+            glideBounds.right -= 10
             glideBounds.bottom -= 5
+        } else {
+            if glider.mode == GC.gliderBurning {
+                glideBounds.top += 6
+            }
+            if scrutinize {
+                glideBounds.left += 5
+                glideBounds.top += 5
+                glideBounds.right -= 5
+                glideBounds.bottom -= 5
+            }
         }
         if rect.bottom < glideBounds.top { return false }
         if rect.top > glideBounds.bottom { return false }

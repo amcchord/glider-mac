@@ -13,69 +13,143 @@ struct ControlPanelView: View {
     }
 }
 
-/// The four thumb pads, drawn at their true hit rects. Left pad steers
-/// (outer half LEFT, inner half RIGHT); right pad fires above and
-/// energizes below. Faces light up while held.
+/// The two side-bound chord pads, drawn at their true hit rects. Left holds
+/// back and right holds forward. Sliding either thumb upward adds fire;
+/// sliding it downward adds energize without releasing movement.
 struct ControlPadsView: View {
     let layout: TouchLayout
     let activeZones: Set<TouchZone>
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            // The steer pads run the full height, so their glyphs sit low -
-            // clear of the camera housing that lands halfway up whichever
-            // edge the phone was rotated onto, and next to the thumb.
-            pad(.moveLeft, label: "LEFT", edge: .leading, glyphAt: 0.76) {
+            directionPad(.moveLeft, label: "BACK", edge: .leading) {
                 Image(systemName: "arrowtriangle.left.fill")
                     .font(.system(size: 28, weight: .bold))
             }
-            pad(.moveRight, label: "RIGHT", edge: .leading, glyphAt: 0.76) {
+            directionPad(.moveRight, label: "FORWARD", edge: .trailing) {
                 Image(systemName: "arrowtriangle.right.fill")
                     .font(.system(size: 28, weight: .bold))
             }
-            pad(.fire, label: "FIRE", edge: .trailing) {
+            actionPads(.fire, label: "FIRE") {
                 RubberBandGlyph()
             }
-            pad(.energize, label: "ENERGIZE", edge: .trailing) {
+            actionPads(.energize, label: "ENERGIZE") {
                 Image(systemName: "bolt.fill")
-                    .font(.system(size: 26, weight: .bold))
+                    .font(.system(size: 20, weight: .bold))
             }
-            pauseHint
         }
         .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
         .allowsHitTesting(false)
     }
 
-    /// `glyphAt` is where in the pad the label sits, as a fraction of its
-    /// height; the lit face always covers the whole hit rect.
     @ViewBuilder
-    private func pad<Icon: View>(
-        _ zone: TouchZone, label: String, edge: HorizontalEdge, glyphAt: CGFloat = 0.5,
+    private func directionPad<Icon: View>(
+        _ zone: TouchZone, label: String, edge: HorizontalEdge,
         @ViewBuilder icon: @escaping () -> Icon
     ) -> some View {
-        let rect = layout.rect(of: zone)
+        let rect = layout.rects(of: zone)[0]
         let active = activeZones.contains(zone)
         PadFace(active: active, edge: edge)
             .frame(width: rect.width, height: rect.height)
             .overlay(alignment: .top) {
                 GlyphBlock(active: active, label: label, icon: icon)
-                    .offset(y: rect.height * glyphAt - 30)
+                    .offset(y: rect.height * 0.68 - 30)
             }
             .offset(x: rect.minX, y: rect.minY)
     }
 
-    /// Small reminder that a tap in the middle of the screen pauses.
-    private var pauseHint: some View {
-        VStack(spacing: 3) {
-            Image(systemName: "pause.fill")
-                .font(.system(size: 9, weight: .bold))
-            Text("TAP CENTER")
-                .font(.system(size: 6, weight: .semibold, design: .rounded))
-                .tracking(1)
+    @ViewBuilder
+    private func actionPads<Icon: View>(
+        _ zone: TouchZone, label: String, @ViewBuilder icon: @escaping () -> Icon
+    ) -> some View {
+        let rects = layout.rects(of: zone)
+        ForEach(Array(rects.enumerated()), id: \.offset) { _, rect in
+            let edge = edge(for: rect)
+            let active = activeZones.contains(zone)
+            PadFace(active: active, edge: edge)
+                .frame(width: rect.width, height: rect.height)
+                .overlay {
+                    GlyphBlock(active: active, label: label, icon: icon)
+                        .scaleEffect(0.72)
+                }
+                .offset(x: rect.minX, y: rect.minY)
         }
-        .foregroundStyle(PanelTheme.idleGlyph.opacity(0.5))
-        .frame(width: layout.padWidth, alignment: .center)
-        .offset(x: 0, y: 12)
+    }
+
+    private func edge(for rect: CGRect) -> HorizontalEdge {
+        if rect.midX < layout.size.width / 2 {
+            return .leading
+        }
+        return .trailing
+    }
+
+}
+
+/// A native-resolution replacement for the 20-pixel QuickDraw scoreboard.
+/// The room itself remains the original nearest-neighbor raster; text and
+/// status glyphs stay crisp at the larger fractional iPhone scale.
+struct MobileScoreboardView: View {
+    @ObservedObject var session: GameSession
+
+    var body: some View {
+        let play = session.play
+        HStack(spacing: 7) {
+            Text(play.thisRoom.name.string)
+                .font(.system(size: 12, weight: .bold, design: .rounded))
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+                .shadow(color: .black.opacity(0.9), radius: 0, x: 1, y: 1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            inventory(for: play)
+
+            Image(systemName: "paperplane.fill")
+                .font(.system(size: 12, weight: .bold))
+                .rotationEffect(.degrees(-8))
+            Text("\(max(0, play.mortals))")
+                .monospacedDigit()
+            Image(systemName: "star.fill")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(Color.yellow)
+            Text("\(play.displayedScore)")
+                .monospacedDigit()
+                .frame(minWidth: 34, alignment: .leading)
+        }
+        .font(.system(size: 11, weight: .bold, design: .rounded))
+        .foregroundStyle(Color.white)
+        .padding(.horizontal, 8)
+        .background(
+            LinearGradient(
+                colors: [Color(white: 0.42), Color(white: 0.28)],
+                startPoint: .top, endPoint: .bottom))
+        .overlay(alignment: .top) {
+            Color.white.opacity(0.32).frame(height: 1)
+        }
+        .overlay(alignment: .bottom) {
+            Color.black.opacity(0.9).frame(height: 2)
+        }
+        .clipped()
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func inventory(for play: GamePlay) -> some View {
+        if play.foilTotal > 0 {
+            Image(systemName: "shield.fill")
+                .font(.system(size: 11, weight: .bold))
+        }
+        if play.bandsTotal > 0 {
+            RubberBandGlyph()
+                .scaleEffect(0.42)
+                .frame(width: 15, height: 12)
+        }
+        if play.batteryTotal < 0 {
+            Image(systemName: "balloon.fill")
+                .font(.system(size: 11, weight: .bold))
+        } else if play.batteryTotal > 0 {
+            Image(systemName: "bolt.fill")
+                .font(.system(size: 11, weight: .bold))
+        }
     }
 }
 
@@ -87,12 +161,32 @@ private struct PadFace: View {
     let edge: HorizontalEdge
 
     var body: some View {
-        let tint = active ? PanelTheme.keyDown : PanelTheme.keyUp
         LinearGradient(
             colors: [tint, tint.opacity(0.0)],
-            startPoint: edge == .leading ? .leading : .trailing,
-            endPoint: edge == .leading ? .trailing : .leading)
+            startPoint: startPoint,
+            endPoint: endPoint)
             .animation(.easeOut(duration: 0.1), value: active)
+    }
+
+    private var tint: Color {
+        if active {
+            return PanelTheme.keyDown
+        }
+        return PanelTheme.keyUp
+    }
+
+    private var startPoint: UnitPoint {
+        if edge == .leading {
+            return .leading
+        }
+        return .trailing
+    }
+
+    private var endPoint: UnitPoint {
+        if edge == .leading {
+            return .trailing
+        }
+        return .leading
     }
 }
 
@@ -112,9 +206,23 @@ private struct GlyphBlock<Icon: View>: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
         }
-        .foregroundStyle(active ? PanelTheme.activeGlyph : PanelTheme.idleGlyph)
-        .shadow(color: active ? PanelTheme.glow : .clear, radius: 8)
+        .foregroundStyle(foreground)
+        .shadow(color: shadow, radius: 8)
         .animation(.easeOut(duration: 0.12), value: active)
+    }
+
+    private var foreground: Color {
+        if active {
+            return PanelTheme.activeGlyph
+        }
+        return PanelTheme.idleGlyph
+    }
+
+    private var shadow: Color {
+        if active {
+            return PanelTheme.glow
+        }
+        return .clear
     }
 }
 

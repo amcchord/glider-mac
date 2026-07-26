@@ -11,9 +11,8 @@ final class PixelScreenUIView: UIView {
         isUserInteractionEnabled = false
         layer.magnificationFilter = .nearest
         layer.minificationFilter = .nearest
-        // MobileGameView gives this view the exact source aspect ratio at an
-        // integer physical-pixel scale, so fill it without a second layout
-        // or rounding pass.
+        // MobileGameView gives this view the exact source aspect ratio, so
+        // fill it without a second aspect-fit or rounding pass.
         layer.contentsGravity = .resize
         backgroundColor = .black
     }

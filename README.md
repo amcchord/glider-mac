@@ -22,7 +22,7 @@ duct between rooms, and collect the stars.
   effects, and the accelerating duh-dum music.
 - **A pixel-faithful engine** — physics, collision rects, object behaviors,
   and drawing code ported line-by-line from the original C source, running
-  at the original 30 fps timing on a crisp integer-scaled 512×342 screen.
+  at the original 30 fps timing on a crisp nearest-neighbor 512×342 screen.
 - **The original music** — the Glider PRO theme is sequenced from the same
   seven sound segments the original chained together, and room-to-room
   movement steers the score exactly like `SetMusicalMode` did.
@@ -54,19 +54,20 @@ Remap the four gameplay keys via **Options ▸ Controls…** (⌘⇧K). Music
 menu.
 
 On iPhone (held horizontally), each thumb gets a pad on the screen edge
-next to it, so steering combines freely with energizing and firing:
+next to it. Movement is bound to the side, and a vertical slide adds an
+action without releasing movement:
 
 | Zone | Action |
 | --- | --- |
-| Left edge, outer half (hold) | Glide left |
-| Left edge, inner half (hold) | Glide right |
-| Right edge, upper part (hold) | Fire rubber bands |
-| Right edge, lower part (hold) | Battery boost / helium |
+| Left edge, middle (hold) | Back / glide left |
+| Right edge, middle (hold) | Forward / glide right |
+| Either held thumb, slide up | Keep moving + fire rubber bands |
+| Either held thumb, slide down | Keep moving + battery boost / helium |
 | Center (tap) | Pause / resume |
 
-A thumb slides between the halves of its pad without lifting, and keeps
-whatever it is holding if it drifts off the pad. The pads are drawn over
-the panels beside the game screen and light up while held.
+A thumb stays bound to the edge where it began even if it drifts inward.
+The pads are drawn over the panels beside the game screen and light up
+while held.
 
 ## Building
 

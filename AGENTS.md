@@ -221,23 +221,25 @@ Everything both platforms need, Foundation/AVFoundation only:
   (`TouchControls.swift`), driven by a `TouchLayout` (in
   `Shared/TouchZones.swift`) that `MobileGameView` derives from the real
   screen size. Each screen edge is a thumb pad as wide as the pillarbox:
-  the left pad steers (outer half LEFT, inner half RIGHT), the right pad
-  fires above and energizes below, and a quick tap between them pauses.
+  the left pad holds back/left and the right pad holds forward/right.
+  Sliding either held thumb upward adds fire; sliding it downward adds
+  energize; the broad middle band is movement-only. A quick tap between
+  the pads pauses.
   A `UITouch` binds to a *pad* at touch-down and then tracks its zone
-  within that pad, so a thumb slides between halves without lifting and
-  keeps its hold if it drifts off the pad; touches that start in the
-  middle never become controls. Because the pads are on opposite edges,
-  move+energize and move+fire are simultaneous by construction - that is
-  the whole point of the layout, so do not shrink the pads back into a
-  single column. Backgrounding the app pauses and saves
+  within that pad, so its direction stays held while an action is chorded
+  and it keeps its hold if it drifts off the pad; touches that start in the
+  middle never become controls. Backgrounding the app pauses and saves
   (`GameSession.handleAppBackgrounded`); the picker offers a Continue row
   for the last house with a save.
 - `ControlPanelsView.swift` draws the pillarbox fill plus `ControlPadsView`,
   the legend. The legend is laid out from the *same* `TouchLayout` as the
   hit testing, so labels always mark the regions that trigger them - keep
-  it that way. Steer glyphs sit low in their pads to clear the camera
+  it that way. Direction glyphs sit low in their pads to clear the camera
   housing, which lands halfway up whichever edge the phone rotated onto.
-  `PixelScreenUIView` mirrors the NSView presenter.
+  The room raster fills the available height with nearest-neighbor scaling;
+  `MobileScoreboardView` redraws the 20-pixel title/status strip natively so
+  it stays clean at that larger fractional scale. `PixelScreenUIView`
+  mirrors the NSView presenter.
 - `-autostartHouse <name>` / `-autoplay 1` launch arguments exist for
   headless simulator testing.
 

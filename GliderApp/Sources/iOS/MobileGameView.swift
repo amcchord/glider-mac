@@ -5,7 +5,6 @@ import SwiftUI
 /// SwiftUI overlays for banner / pause / game over.
 struct MobileGameView: View {
     @EnvironmentObject var model: MobileAppModel
-    @Environment(\.displayScale) private var displayScale
     @ObservedObject var session: GameSession
     @ObservedObject private var settings = AppSettings.shared
     @StateObject private var touch = TouchControlsModel()
@@ -14,7 +13,7 @@ struct MobileGameView: View {
         GeometryReader { geo in
             // One layout drives the pad legend and the hit testing, so the
             // labels always sit on the regions that trigger them.
-            let layout = TouchLayout.standard(for: geo.size, displayScale: displayScale)
+            let layout = TouchLayout.standard(for: geo.size)
             ZStack {
                 PanelTheme.base
 
@@ -22,6 +21,12 @@ struct MobileGameView: View {
                     ControlPanelView()
                     GameScreenView(session: session)
                         .frame(width: layout.gameSize.width, height: layout.gameSize.height)
+                        .overlay(alignment: .top) {
+                            MobileScoreboardView(session: session)
+                                .frame(height: layout.gameSize.height
+                                    * CGFloat(GC.scoreboardTall)
+                                    / CGFloat(GC.tileHigh + GC.scoreboardTall))
+                        }
                         .overlay(ScreenBevel())
                     ControlPanelView()
                 }
@@ -58,8 +63,8 @@ struct MobileGameView: View {
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 380)
                 }
-                Text("Left thumb steers, right thumb fires and energizes — "
-                     + "tap anywhere to begin")
+                Text("Left thumb holds back, right thumb holds forward; "
+                     + "slide either thumb up to fire or down to energize")
                     .font(.footnote)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)

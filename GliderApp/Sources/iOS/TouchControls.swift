@@ -8,11 +8,10 @@ final class TouchControlsModel: ObservableObject {
     @Published var activeZones: Set<TouchZone> = []
 }
 
-/// Full-screen multi-touch layer. Each touch is bound to a thumb pad at
-/// touch-down and then tracks within it, so the left thumb can slide
-/// between left and right and the right thumb between fire and energize -
-/// and holds on both pads coexist, which is what makes "energize while
-/// moving" and "fire while moving" work at all.
+/// Full-screen multi-touch layer. A touch that begins on the left edge is
+/// bound to back; one that begins on the right is bound to forward. Sliding
+/// either held thumb upward chords fire and sliding downward chords
+/// energize, so the action never drops the movement hold.
 final class TouchControlsUIView: UIView {
     private var state = TouchZoneState()
     var layout = TouchLayout(size: .zero, padWidth: 0)
