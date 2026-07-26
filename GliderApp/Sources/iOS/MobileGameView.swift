@@ -63,8 +63,8 @@ struct MobileGameView: View {
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 380)
                 }
-                Text("Left thumb holds back, right thumb holds forward; "
-                     + "slide either thumb up to fire or down to energize")
+                Text("Fire above, move in the middle, energize below. "
+                     + "A held move sets the direction for either energize button.")
                     .font(.footnote)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)

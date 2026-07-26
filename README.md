@@ -54,20 +54,21 @@ Remap the four gameplay keys via **Options ▸ Controls…** (⌘⇧K). Music
 menu.
 
 On iPhone (held horizontally), each thumb gets a pad on the screen edge
-next to it. Movement is bound to the side, and a vertical slide adds an
-action without releasing movement:
+next to it. Each edge has three separate controls:
 
 | Zone | Action |
 | --- | --- |
 | Left edge, middle (hold) | Back / glide left |
 | Right edge, middle (hold) | Forward / glide right |
-| Either held thumb, slide up | Keep moving + fire rubber bands |
-| Either held thumb, slide down | Keep moving + battery boost / helium |
+| Left or right edge, upper area (hold) | Fire rubber bands |
+| Left or right edge, lower area (hold) | Battery boost / helium |
 | Center (tap) | Pause / resume |
 
-A thumb stays bound to the edge where it began even if it drifts inward.
-The pads are drawn over the panels beside the game screen and light up
-while held.
+A movement hold sets the direction for either energize button, so the
+other thumb can boost without interrupting movement. If no movement is
+held, an energize button boosts toward its own side. A thumb stays bound
+to the control where it began even if it drifts inward. The controls are
+drawn over the panels beside the game screen and light up while held.
 
 ## Building
 

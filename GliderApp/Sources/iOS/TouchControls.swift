@@ -8,10 +8,9 @@ final class TouchControlsModel: ObservableObject {
     @Published var activeZones: Set<TouchZone> = []
 }
 
-/// Full-screen multi-touch layer. A touch that begins on the left edge is
-/// bound to back; one that begins on the right is bound to forward. Sliding
-/// either held thumb upward chords fire and sliding downward chords
-/// energize, so the action never drops the movement hold.
+/// Full-screen multi-touch layer. Each edge has three controls: fire,
+/// movement, and energize. A touch binds to the control where it began,
+/// so a drifting thumb never silently changes or releases that control.
 final class TouchControlsUIView: UIView {
     private var state = TouchZoneState()
     var layout = TouchLayout(size: .zero, padWidth: 0)
@@ -45,7 +44,7 @@ final class TouchControlsUIView: UIView {
         var changed = false
         for touch in touches {
             if state.touchMoved(
-                ObjectIdentifier(touch), to: touch.location(in: self), in: layout) {
+                ObjectIdentifier(touch), to: touch.location(in: self)) {
                 changed = true
             }
         }

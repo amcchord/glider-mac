@@ -2,96 +2,112 @@ import XCTest
 
 @testable import Glider
 
-/// The iPhone chord pads: left thumb holds back, right thumb holds forward,
-/// and either held thumb can slide upward to add fire or downward to add
-/// energize. A quick tap between the pads pauses.
+/// The iPhone controls: fire above movement and energize below it on both
+/// screen edges. An explicit movement hold wins over an energize button's
+/// own side, allowing the second thumb to boost the held direction.
 final class TouchZoneTests: XCTestCase {
     // 1000x500 -> the game fills the height and is 748.5 points wide. The
     // 0.17 thumb-width floor makes padWidth 170.
     private let layout = TouchLayout.standard(for: CGSize(width: 1000, height: 500))
 
-    func testGameFrameUsesTheLargestAspectFitScale() {
-        let phoneSize = CGSize(width: 874, height: 402)
-        let phoneLayout = TouchLayout.standard(for: phoneSize)
-        XCTAssertEqual(phoneLayout.gameSize.height, phoneSize.height, accuracy: 0.0001)
-        XCTAssertGreaterThan(phoneLayout.gameSize.width, 600)
-        XCTAssertEqual(
-            phoneLayout.gameSize.width / phoneLayout.gameSize.height,
-            CGFloat(GC.roomWide) / CGFloat(GC.tileHigh + GC.scoreboardTall),
-            accuracy: 0.0001)
+    func testGameFrameUsesLargestAspectFitScaleOnSeveralIPhones() {
+        let phoneSizes = [
+            CGSize(width: 874, height: 402),  // iPhone 17 Pro
+            CGSize(width: 956, height: 440),  // iPhone 17 Pro Max
+            CGSize(width: 780, height: 360),  // compact 6.1-inch class
+            CGSize(width: 667, height: 375),  // iPhone SE
+        ]
+
+        for phoneSize in phoneSizes {
+            let phoneLayout = TouchLayout.standard(for: phoneSize)
+            XCTAssertLessThanOrEqual(phoneLayout.gameSize.width, phoneSize.width + 0.0001)
+            XCTAssertLessThanOrEqual(phoneLayout.gameSize.height, phoneSize.height + 0.0001)
+            XCTAssertEqual(
+                phoneLayout.gameSize.width / phoneLayout.gameSize.height,
+                CGFloat(GC.roomWide) / CGFloat(GC.tileHigh + GC.scoreboardTall),
+                accuracy: 0.0001)
+        }
     }
 
-    func testLeftPadIsBackAndRightPadIsForwardAtEveryHeight() {
-        XCTAssertEqual(layout.zone(at: CGPoint(x: 40, y: 20)), .moveLeft)
+    func testEachSideHasFireMovementAndEnergizeRegions() {
+        XCTAssertEqual(layout.zone(at: CGPoint(x: 40, y: 60)), .fireLeft)
         XCTAssertEqual(layout.zone(at: CGPoint(x: 40, y: 250)), .moveLeft)
-        XCTAssertEqual(layout.zone(at: CGPoint(x: 40, y: 480)), .moveLeft)
-        XCTAssertEqual(layout.zone(at: CGPoint(x: 960, y: 20)), .moveRight)
+        XCTAssertEqual(layout.zone(at: CGPoint(x: 40, y: 450)), .energizeLeft)
+        XCTAssertEqual(layout.zone(at: CGPoint(x: 960, y: 60)), .fireRight)
         XCTAssertEqual(layout.zone(at: CGPoint(x: 960, y: 250)), .moveRight)
-        XCTAssertEqual(layout.zone(at: CGPoint(x: 960, y: 480)), .moveRight)
+        XCTAssertEqual(layout.zone(at: CGPoint(x: 960, y: 450)), .energizeRight)
         XCTAssertEqual(layout.zone(at: CGPoint(x: 500, y: 250)), .center)
     }
 
-    func testForwardThumbSlidesBetweenMovementFireAndEnergize() {
+    func testOppositeEnergizeFollowsHeldForwardMovement() {
         var state = TouchZoneState()
-        state.touchBegan("right", at: CGPoint(x: 950, y: 250), in: layout)
+        state.touchBegan("forward", at: CGPoint(x: 950, y: 250), in: layout)
+        state.touchBegan("left-energy", at: CGPoint(x: 40, y: 450), in: layout)
+
         XCTAssertTrue(state.moveRightHeld)
-        XCTAssertFalse(state.fireHeld)
-        XCTAssertFalse(state.energizeHeld)
-
-        XCTAssertTrue(state.touchMoved("right", to: CGPoint(x: 950, y: 60), in: layout))
-        XCTAssertTrue(state.moveRightHeld, "Sliding to fire must keep forward held")
-        XCTAssertTrue(state.fireHeld)
-        XCTAssertFalse(state.energizeHeld)
-
-        XCTAssertTrue(state.touchMoved("right", to: CGPoint(x: 950, y: 450), in: layout))
-        XCTAssertTrue(state.moveRightHeld, "Sliding to energize must keep forward held")
-        XCTAssertFalse(state.fireHeld)
+        XCTAssertFalse(state.moveLeftHeld)
         XCTAssertTrue(state.energizeHeld)
+        XCTAssertEqual(state.activeZones, [.moveRight, .energizeLeft])
     }
 
-    func testBackThumbCanChordBothActionsToo() {
+    func testOppositeEnergizeFollowsHeldBackMovement() {
         var state = TouchZoneState()
-        state.touchBegan("left", at: CGPoint(x: 40, y: 60), in: layout)
-        XCTAssertTrue(state.moveLeftHeld)
-        XCTAssertTrue(state.fireHeld)
+        state.touchBegan("back", at: CGPoint(x: 40, y: 250), in: layout)
+        state.touchBegan("right-energy", at: CGPoint(x: 950, y: 450), in: layout)
 
-        state.touchMoved("left", to: CGPoint(x: 40, y: 250), in: layout)
         XCTAssertTrue(state.moveLeftHeld)
-        XCTAssertFalse(state.fireHeld)
-        XCTAssertFalse(state.energizeHeld)
-
-        state.touchMoved("left", to: CGPoint(x: 40, y: 450), in: layout)
-        XCTAssertTrue(state.moveLeftHeld)
+        XCTAssertFalse(state.moveRightHeld)
         XCTAssertTrue(state.energizeHeld)
+        XCTAssertEqual(state.activeZones, [.moveLeft, .energizeRight])
     }
 
-    func testTwoThumbDirectionsAndActionsCoexist() {
+    func testEnergizeAloneSuppliesItsOwnDirection() {
         var state = TouchZoneState()
-        state.touchBegan("left", at: CGPoint(x: 40, y: 60), in: layout)
-        state.touchBegan("right", at: CGPoint(x: 950, y: 450), in: layout)
-        XCTAssertTrue(state.moveLeftHeld)
-        XCTAssertTrue(state.moveRightHeld)
-        XCTAssertTrue(state.fireHeld)
+        state.touchBegan("left", at: CGPoint(x: 40, y: 450), in: layout)
         XCTAssertTrue(state.energizeHeld)
+        XCTAssertTrue(state.moveLeftHeld)
+        XCTAssertFalse(state.moveRightHeld)
 
         state.touchEnded("left")
+        state.touchBegan("right", at: CGPoint(x: 950, y: 450), in: layout)
+        XCTAssertTrue(state.energizeHeld)
         XCTAssertFalse(state.moveLeftHeld)
         XCTAssertTrue(state.moveRightHeld)
-        XCTAssertFalse(state.fireHeld)
+    }
+
+    func testReleasingMovementLetsHeldEnergizeTakeDirection() {
+        var state = TouchZoneState()
+        state.touchBegan("forward", at: CGPoint(x: 950, y: 250), in: layout)
+        state.touchBegan("left-energy", at: CGPoint(x: 40, y: 450), in: layout)
+        XCTAssertTrue(state.moveRightHeld)
+        XCTAssertFalse(state.moveLeftHeld)
+
+        state.touchEnded("forward")
+        XCTAssertFalse(state.moveRightHeld)
+        XCTAssertTrue(state.moveLeftHeld)
         XCTAssertTrue(state.energizeHeld)
     }
 
-    /// A thumb that wanders inward stays bound to the side where it began;
-    /// its vertical slide can still add an action.
-    func testDriftingOffThePadKeepsDirectionAndCanChord() {
+    func testRubberBandButtonsDoNotSupplyDirection() {
         var state = TouchZoneState()
-        state.touchBegan("right", at: CGPoint(x: 950, y: 250), in: layout)
-        state.touchMoved("right", to: CGPoint(x: 600, y: 450), in: layout)
-        XCTAssertTrue(state.moveRightHeld)
-        XCTAssertTrue(state.energizeHeld)
-        state.touchEnded("right")
+        state.touchBegan("left-fire", at: CGPoint(x: 40, y: 60), in: layout)
+        state.touchBegan("right-fire", at: CGPoint(x: 950, y: 60), in: layout)
+        XCTAssertTrue(state.fireHeld)
+        XCTAssertFalse(state.moveLeftHeld)
         XCTAssertFalse(state.moveRightHeld)
+        XCTAssertEqual(state.activeZones, [.fireLeft, .fireRight])
+    }
+
+    /// A thumb keeps the control where it began, even when it wanders into
+    /// another control or across the middle of the screen.
+    func testDriftingThumbKeepsItsBoundControl() {
+        var state = TouchZoneState()
+        state.touchBegan("fire", at: CGPoint(x: 40, y: 60), in: layout)
+        XCTAssertFalse(state.touchMoved("fire", to: CGPoint(x: 950, y: 450)))
+        XCTAssertTrue(state.fireHeld)
+        XCTAssertEqual(state.activeZones, [.fireLeft])
         XCTAssertFalse(state.energizeHeld)
+        XCTAssertFalse(state.moveRightHeld)
     }
 
     /// A touch that starts in the middle never becomes a control, however
@@ -99,7 +115,7 @@ final class TouchZoneTests: XCTestCase {
     func testCenterTouchNeverDrivesAControl() {
         var state = TouchZoneState()
         state.touchBegan("a", at: CGPoint(x: 500, y: 250), in: layout)
-        state.touchMoved("a", to: CGPoint(x: 950, y: 450), in: layout)
+        state.touchMoved("a", to: CGPoint(x: 950, y: 450))
         XCTAssertEqual(state.activeZones, [])
     }
 
@@ -112,14 +128,14 @@ final class TouchZoneTests: XCTestCase {
         XCTAssertFalse(state.touchEnded("rest", at: 25).wasPauseTap)
 
         state.touchBegan("swipe", at: CGPoint(x: 500, y: 250), in: layout, at: 30)
-        state.touchMoved("swipe", to: CGPoint(x: 620, y: 250), in: layout)
+        state.touchMoved("swipe", to: CGPoint(x: 620, y: 250))
         XCTAssertFalse(state.touchEnded("swipe", at: 30.1).wasPauseTap)
 
         state.touchBegan("pad", at: CGPoint(x: 40, y: 250), in: layout, at: 40)
         XCTAssertFalse(state.touchEnded("pad", at: 40.1).wasPauseTap)
     }
 
-    func testTwoFingersOnOneSideReleaseIndependently() {
+    func testTwoFingersOnOneControlReleaseIndependently() {
         var state = TouchZoneState()
         state.touchBegan("a", at: CGPoint(x: 40, y: 250), in: layout)
         state.touchBegan("b", at: CGPoint(x: 60, y: 250), in: layout)

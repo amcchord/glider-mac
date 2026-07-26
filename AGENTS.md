@@ -220,15 +220,15 @@ Everything both platforms need, Foundation/AVFoundation only:
 - Touch controls: the whole screen is one multi-touch layer
   (`TouchControls.swift`), driven by a `TouchLayout` (in
   `Shared/TouchZones.swift`) that `MobileGameView` derives from the real
-  screen size. Each screen edge is a thumb pad as wide as the pillarbox:
-  the left pad holds back/left and the right pad holds forward/right.
-  Sliding either held thumb upward adds fire; sliding it downward adds
-  energize; the broad middle band is movement-only. A quick tap between
-  the pads pauses.
-  A `UITouch` binds to a *pad* at touch-down and then tracks its zone
-  within that pad, so its direction stays held while an action is chorded
-  and it keeps its hold if it drifts off the pad; touches that start in the
-  middle never become controls. Backgrounding the app pauses and saves
+  screen size. Each screen edge has three controls across the pillarbox:
+  fire above, movement in the middle, and energize below. The left movement
+  control holds back/left; the right holds forward/right. An explicit
+  movement hold determines direction even when the other thumb presses the
+  opposite-side energize control. With no movement held, an energize control
+  supplies its own side's direction. A quick tap between the pads pauses.
+  A `UITouch` binds to a *control* at touch-down and keeps it if the thumb
+  drifts; touches that start in the middle never become controls.
+  Backgrounding the app pauses and saves
   (`GameSession.handleAppBackgrounded`); the picker offers a Continue row
   for the last house with a save.
 - `ControlPanelsView.swift` draws the pillarbox fill plus `ControlPadsView`,
@@ -238,8 +238,8 @@ Everything both platforms need, Foundation/AVFoundation only:
   housing, which lands halfway up whichever edge the phone rotated onto.
   The room raster fills the available height with nearest-neighbor scaling;
   `MobileScoreboardView` redraws the 20-pixel title/status strip natively so
-  it stays clean at that larger fractional scale. `PixelScreenUIView`
-  mirrors the NSView presenter.
+  it stays clean at that larger fractional scale and shows numeric rubber-
+  band and energy totals. `PixelScreenUIView` mirrors the NSView presenter.
 - `-autostartHouse <name>` / `-autoplay 1` launch arguments exist for
   headless simulator testing.
 

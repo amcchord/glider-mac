@@ -13,27 +13,33 @@ struct ControlPanelView: View {
     }
 }
 
-/// The two side-bound chord pads, drawn at their true hit rects. Left holds
-/// back and right holds forward. Sliding either thumb upward adds fire;
-/// sliding it downward adds energize without releasing movement.
+/// The six side controls, drawn at their true hit rects. Each edge has fire
+/// above movement and energize below it.
 struct ControlPadsView: View {
     let layout: TouchLayout
     let activeZones: Set<TouchZone>
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            directionPad(.moveLeft, label: "BACK", edge: .leading) {
+            controlPad(.moveLeft, label: "BACK", edge: .leading, glyphAt: 0.72) {
                 Image(systemName: "arrowtriangle.left.fill")
                     .font(.system(size: 28, weight: .bold))
             }
-            directionPad(.moveRight, label: "FORWARD", edge: .trailing) {
+            controlPad(.moveRight, label: "FORWARD", edge: .trailing, glyphAt: 0.72) {
                 Image(systemName: "arrowtriangle.right.fill")
                     .font(.system(size: 28, weight: .bold))
             }
-            actionPads(.fire, label: "FIRE") {
+            controlPad(.fireLeft, label: "FIRE", edge: .leading) {
                 RubberBandGlyph()
             }
-            actionPads(.energize, label: "ENERGIZE") {
+            controlPad(.fireRight, label: "FIRE", edge: .trailing) {
+                RubberBandGlyph()
+            }
+            controlPad(.energizeLeft, label: "ENERGIZE", edge: .leading) {
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: 20, weight: .bold))
+            }
+            controlPad(.energizeRight, label: "ENERGIZE", edge: .trailing) {
                 Image(systemName: "bolt.fill")
                     .font(.system(size: 20, weight: .bold))
             }
@@ -43,46 +49,20 @@ struct ControlPadsView: View {
     }
 
     @ViewBuilder
-    private func directionPad<Icon: View>(
-        _ zone: TouchZone, label: String, edge: HorizontalEdge,
+    private func controlPad<Icon: View>(
+        _ zone: TouchZone, label: String, edge: HorizontalEdge, glyphAt: CGFloat = 0.5,
         @ViewBuilder icon: @escaping () -> Icon
     ) -> some View {
-        let rect = layout.rects(of: zone)[0]
+        let rect = layout.rect(of: zone)
         let active = activeZones.contains(zone)
         PadFace(active: active, edge: edge)
             .frame(width: rect.width, height: rect.height)
             .overlay(alignment: .top) {
                 GlyphBlock(active: active, label: label, icon: icon)
-                    .offset(y: rect.height * 0.68 - 30)
+                    .offset(y: rect.height * glyphAt - 30)
             }
             .offset(x: rect.minX, y: rect.minY)
     }
-
-    @ViewBuilder
-    private func actionPads<Icon: View>(
-        _ zone: TouchZone, label: String, @ViewBuilder icon: @escaping () -> Icon
-    ) -> some View {
-        let rects = layout.rects(of: zone)
-        ForEach(Array(rects.enumerated()), id: \.offset) { _, rect in
-            let edge = edge(for: rect)
-            let active = activeZones.contains(zone)
-            PadFace(active: active, edge: edge)
-                .frame(width: rect.width, height: rect.height)
-                .overlay {
-                    GlyphBlock(active: active, label: label, icon: icon)
-                        .scaleEffect(0.72)
-                }
-                .offset(x: rect.minX, y: rect.minY)
-        }
-    }
-
-    private func edge(for rect: CGRect) -> HorizontalEdge {
-        if rect.midX < layout.size.width / 2 {
-            return .leading
-        }
-        return .trailing
-    }
-
 }
 
 /// A native-resolution replacement for the 20-pixel QuickDraw scoreboard.
@@ -93,31 +73,48 @@ struct MobileScoreboardView: View {
 
     var body: some View {
         let play = session.play
-        HStack(spacing: 7) {
+        HStack(spacing: 5) {
             Text(play.thisRoom.name.string)
                 .font(.system(size: 12, weight: .bold, design: .rounded))
                 .lineLimit(1)
-                .minimumScaleFactor(0.65)
+                .minimumScaleFactor(0.55)
+                .truncationMode(.tail)
                 .shadow(color: .black.opacity(0.9), radius: 0, x: 1, y: 1)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .layoutPriority(1)
 
-            inventory(for: play)
+            if play.foilTotal > 0 {
+                Image(systemName: "shield.fill")
+                    .font(.system(size: 10, weight: .bold))
+                    .accessibilityLabel("Foil")
+            }
 
-            Image(systemName: "paperplane.fill")
-                .font(.system(size: 12, weight: .bold))
-                .rotationEffect(.degrees(-8))
-            Text("\(max(0, play.mortals))")
-                .monospacedDigit()
+            counter(value: max(0, play.bandsTotal), label: "Rubber bands") {
+                RubberBandGlyph()
+                    .scaleEffect(0.36)
+                    .frame(width: 14, height: 12)
+            }
+            counter(value: abs(play.batteryTotal), label: "Energy") {
+                energyIcon(for: play)
+            }
+            counter(value: max(0, play.mortals), label: "Gliders") {
+                Image(systemName: "paperplane.fill")
+                    .font(.system(size: 11, weight: .bold))
+                    .rotationEffect(.degrees(-8))
+            }
             Image(systemName: "star.fill")
-                .font(.system(size: 12, weight: .bold))
+                .font(.system(size: 11, weight: .bold))
                 .foregroundStyle(Color.yellow)
             Text("\(play.displayedScore)")
                 .monospacedDigit()
-                .frame(minWidth: 34, alignment: .leading)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(minWidth: 32, alignment: .leading)
         }
         .font(.system(size: 11, weight: .bold, design: .rounded))
         .foregroundStyle(Color.white)
         .padding(.horizontal, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(
             LinearGradient(
                 colors: [Color(white: 0.42), Color(white: 0.28)],
@@ -133,23 +130,29 @@ struct MobileScoreboardView: View {
     }
 
     @ViewBuilder
-    private func inventory(for play: GamePlay) -> some View {
-        if play.foilTotal > 0 {
-            Image(systemName: "shield.fill")
-                .font(.system(size: 11, weight: .bold))
-        }
-        if play.bandsTotal > 0 {
-            RubberBandGlyph()
-                .scaleEffect(0.42)
-                .frame(width: 15, height: 12)
-        }
+    private func energyIcon(for play: GamePlay) -> some View {
         if play.batteryTotal < 0 {
             Image(systemName: "balloon.fill")
-                .font(.system(size: 11, weight: .bold))
-        } else if play.batteryTotal > 0 {
+                .font(.system(size: 10, weight: .bold))
+        } else {
             Image(systemName: "bolt.fill")
-                .font(.system(size: 11, weight: .bold))
+                .font(.system(size: 10, weight: .bold))
         }
+    }
+
+    private func counter<Icon: View>(
+        value: Int, label: String, @ViewBuilder icon: @escaping () -> Icon
+    ) -> some View {
+        HStack(spacing: 2) {
+            icon()
+            Text("\(value)")
+                .monospacedDigit()
+                .contentTransition(.numericText())
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityValue("\(value)")
     }
 }
 
