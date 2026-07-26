@@ -21,11 +21,11 @@ struct ControlPadsView: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            controlPad(.moveLeft, label: "BACK", edge: .leading, glyphAt: 0.72) {
+            controlPad(.moveLeft, label: "BACK", edge: .leading) {
                 Image(systemName: "arrowtriangle.left.fill")
                     .font(.system(size: 28, weight: .bold))
             }
-            controlPad(.moveRight, label: "FORWARD", edge: .trailing, glyphAt: 0.72) {
+            controlPad(.moveRight, label: "FORWARD", edge: .trailing) {
                 Image(systemName: "arrowtriangle.right.fill")
                     .font(.system(size: 28, weight: .bold))
             }
@@ -43,6 +43,13 @@ struct ControlPadsView: View {
                 Image(systemName: "bolt.fill")
                     .font(.system(size: 20, weight: .bold))
             }
+
+            divider(centerX: layout.padWidth / 2, y: layout.fireEndY)
+            divider(centerX: layout.padWidth / 2, y: layout.energizeStartY)
+            divider(centerX: layout.size.width - layout.padWidth / 2, y: layout.fireEndY)
+            divider(
+                centerX: layout.size.width - layout.padWidth / 2,
+                y: layout.energizeStartY)
         }
         .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
         .allowsHitTesting(false)
@@ -50,18 +57,24 @@ struct ControlPadsView: View {
 
     @ViewBuilder
     private func controlPad<Icon: View>(
-        _ zone: TouchZone, label: String, edge: HorizontalEdge, glyphAt: CGFloat = 0.5,
+        _ zone: TouchZone, label: String, edge: HorizontalEdge,
         @ViewBuilder icon: @escaping () -> Icon
     ) -> some View {
         let rect = layout.rect(of: zone)
         let active = activeZones.contains(zone)
         PadFace(active: active, edge: edge)
             .frame(width: rect.width, height: rect.height)
-            .overlay(alignment: .top) {
+            .overlay {
                 GlyphBlock(active: active, label: label, icon: icon)
-                    .offset(y: rect.height * glyphAt - 30)
             }
             .offset(x: rect.minX, y: rect.minY)
+    }
+
+    private func divider(centerX: CGFloat, y: CGFloat) -> some View {
+        let width = layout.padWidth * 0.58
+        return PadDivider()
+            .frame(width: width, height: 7)
+            .offset(x: centerX - width / 2, y: y - 3.5)
     }
 }
 
@@ -229,6 +242,28 @@ private struct GlyphBlock<Icon: View>: View {
     }
 }
 
+/// A restrained separator at the exact boundary between adjacent hit
+/// regions. The tiny diamond echoes the beveled details of the cabinet.
+private struct PadDivider: View {
+    var body: some View {
+        HStack(spacing: 5) {
+            LinearGradient(
+                colors: [Color.clear, PanelTheme.divider],
+                startPoint: .leading, endPoint: .trailing)
+                .frame(height: 1)
+            RoundedRectangle(cornerRadius: 1)
+                .fill(PanelTheme.dividerAccent)
+                .frame(width: 4, height: 4)
+                .rotationEffect(.degrees(45))
+                .shadow(color: Color.black.opacity(0.8), radius: 0, x: 0, y: 1)
+            LinearGradient(
+                colors: [PanelTheme.divider, Color.clear],
+                startPoint: .leading, endPoint: .trailing)
+                .frame(height: 1)
+        }
+    }
+}
+
 /// A stretched rubber band; SF Symbols has nothing that reads as one.
 struct RubberBandGlyph: View {
     var body: some View {
@@ -259,6 +294,8 @@ enum PanelTheme {
     static let glow = Color(red: 0.6, green: 0.75, blue: 1.0).opacity(0.9)
     static let keyUp = Color.white.opacity(0.06)
     static let keyDown = Color(red: 0.32, green: 0.44, blue: 0.64)
+    static let divider = Color.white.opacity(0.28)
+    static let dividerAccent = Color(red: 0.62, green: 0.66, blue: 0.73).opacity(0.8)
 }
 
 /// Classic inset bevel drawn around the game screen so it reads as a CRT

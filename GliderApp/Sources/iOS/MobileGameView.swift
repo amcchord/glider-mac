@@ -8,6 +8,7 @@ struct MobileGameView: View {
     @ObservedObject var session: GameSession
     @ObservedObject private var settings = AppSettings.shared
     @StateObject private var touch = TouchControlsModel()
+    @StateObject private var gameController = GameControllerInput()
 
     var body: some View {
         GeometryReader { geo in
@@ -45,9 +46,11 @@ struct MobileGameView: View {
         .defersSystemGestures(on: .all)
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
+            gameController.attach(session: session, controlsModel: touch)
         }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
+            gameController.detach()
         }
     }
 
@@ -66,6 +69,11 @@ struct MobileGameView: View {
                 Text("Fire above, move in the middle, energize below. "
                      + "A held move sets the direction for either energize button.")
                     .font(.footnote)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.secondary)
+                Text("Keyboard: arrows or A/D move, Q/E energize, Space fires. "
+                     + "Controller: stick or D-pad moves, X/A energize, shoulders fire.")
+                    .font(.caption)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
                 HStack {

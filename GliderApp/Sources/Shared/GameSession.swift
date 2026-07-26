@@ -24,6 +24,7 @@ final class GameSession: ObservableObject {
     @Published var trailerText: String = ""
 
     private var timer: Timer?
+    private var inputMixer = ControlInputMixer()
 
     init?(bundle: HouseBundle) {
         self.bundle = bundle
@@ -132,6 +133,7 @@ final class GameSession: ObservableObject {
     /// to start the action.
     func startNewGame() {
         stopTimer()
+        inputMixer.reset()
         play = GamePlay(rt: rt, sprites: sprites)
         wireCallbacks()
         play.newGame()
@@ -185,6 +187,7 @@ final class GameSession: ObservableObject {
     /// App moved to the background: pause the action and snapshot progress
     /// so the player can pick up exactly where they left off.
     func handleAppBackgrounded() {
+        clearAllInput()
         if case .playing = phase {
             togglePause()
         }
@@ -233,11 +236,66 @@ final class GameSession: ObservableObject {
 
     // MARK: - Input
 
-    func setInput(left: Bool, right: Bool, battery: Bool, band: Bool) {
-        play.input.leftHeld = left
-        play.input.rightHeld = right
-        play.input.batteryHeld = battery
-        play.input.bandHeld = band
+    func setInput(
+        left: Bool, right: Bool, battery: Bool, band: Bool,
+        source: ControlInputSource = .keyboard
+    ) {
+        inputMixer.set(
+            ControlInputState(
+                leftHeld: left, rightHeld: right,
+                batteryHeld: battery, bandHeld: band),
+            for: source)
+        applyMixedInput()
+    }
+
+    func setInput(_ controls: ControlZoneSnapshot, source: ControlInputSource) {
+        inputMixer.set(controls, for: source)
+        applyMixedInput()
+    }
+
+    func clearInput(_ source: ControlInputSource) {
+        inputMixer.clear(source)
+        applyMixedInput()
+    }
+
+    func clearAllInput() {
+        inputMixer.reset()
+        applyMixedInput()
+    }
+
+    /// Hardware Return and any gameplay control start, resume, or restart
+    /// without requiring a touch on the screen.
+    func handlePrimaryControl() {
+        switch phase {
+        case .banner:
+            beginPlay()
+        case .paused:
+            togglePause()
+        case .gameOver:
+            startNewGame()
+            if case .banner = phase {
+                beginPlay()
+            }
+        case .playing:
+            break
+        }
+    }
+
+    func handlePauseControl() {
+        switch phase {
+        case .playing, .paused:
+            togglePause()
+        case .banner, .gameOver:
+            handlePrimaryControl()
+        }
+    }
+
+    private func applyMixedInput() {
+        let input = inputMixer.combined
+        play.input.leftHeld = input.leftHeld
+        play.input.rightHeld = input.rightHeld
+        play.input.batteryHeld = input.batteryHeld
+        play.input.bandHeld = input.bandHeld
     }
 
     // MARK: - Saved games
@@ -273,6 +331,7 @@ final class GameSession: ObservableObject {
             return
         }
         stopTimer()
+        inputMixer.reset()
         rt.house = state.house
         play = GamePlay(rt: rt, sprites: sprites)
         wireCallbacks()

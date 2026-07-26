@@ -145,4 +145,45 @@ final class TouchZoneTests: XCTestCase {
         state.touchEnded("b")
         XCTAssertFalse(state.moveLeftHeld)
     }
+
+    func testControlSnapshotAppliesDirectionSmartsWithoutTouches() {
+        let oppositeEnergy = ControlZoneSnapshot(
+            activeZones: [.moveRight, .energizeLeft])
+        XCTAssertFalse(oppositeEnergy.moveLeftHeld)
+        XCTAssertTrue(oppositeEnergy.moveRightHeld)
+        XCTAssertTrue(oppositeEnergy.energizeHeld)
+
+        let energyAlone = ControlZoneSnapshot(activeZones: [.energizeLeft])
+        XCTAssertTrue(energyAlone.moveLeftHeld)
+        XCTAssertFalse(energyAlone.moveRightHeld)
+        XCTAssertTrue(energyAlone.energizeHeld)
+    }
+
+    func testInputMixerPreservesTouchDirectionAcrossHardwareEnergize() {
+        var mixer = ControlInputMixer()
+        mixer.set(
+            ControlZoneSnapshot(activeZones: [.moveRight]),
+            for: .touch)
+        mixer.set(
+            ControlZoneSnapshot(activeZones: [.energizeLeft]),
+            for: .gamepad)
+
+        XCTAssertFalse(mixer.combined.leftHeld)
+        XCTAssertTrue(mixer.combined.rightHeld)
+        XCTAssertTrue(mixer.combined.batteryHeld)
+    }
+
+    func testClearingOneInputSourcePreservesTheOther() {
+        var mixer = ControlInputMixer()
+        mixer.set(
+            ControlZoneSnapshot(activeZones: [.moveLeft]),
+            for: .touch)
+        mixer.set(
+            ControlZoneSnapshot(activeZones: [.fireRight]),
+            for: .keyboard)
+        mixer.clear(.keyboard)
+
+        XCTAssertTrue(mixer.combined.leftHeld)
+        XCTAssertFalse(mixer.combined.bandHeld)
+    }
 }

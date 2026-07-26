@@ -6,6 +6,25 @@ import UIKit
 /// can light up the matching glyphs.
 final class TouchControlsModel: ObservableObject {
     @Published var activeZones: Set<TouchZone> = []
+    private var zonesBySource: [ControlInputSource: Set<TouchZone>] = [:]
+
+    func setActiveZones(_ zones: Set<TouchZone>, for source: ControlInputSource) {
+        zonesBySource[source] = zones
+        var combined = Set<TouchZone>()
+        for sourceZones in zonesBySource.values {
+            combined.formUnion(sourceZones)
+        }
+        activeZones = combined
+    }
+
+    func clear(_ source: ControlInputSource) {
+        zonesBySource.removeValue(forKey: source)
+        var combined = Set<TouchZone>()
+        for sourceZones in zonesBySource.values {
+            combined.formUnion(sourceZones)
+        }
+        activeZones = combined
+    }
 }
 
 /// Full-screen multi-touch layer. Each edge has three controls: fire,
@@ -13,10 +32,16 @@ final class TouchControlsModel: ObservableObject {
 /// so a drifting thumb never silently changes or releases that control.
 final class TouchControlsUIView: UIView {
     private var state = TouchZoneState()
+    private var keyboardKeysDown = Set<UIKeyboardHIDUsage>()
     var layout = TouchLayout(size: .zero, padWidth: 0)
     var onZoneDown: ((TouchZone) -> Void)?
     var onPauseTap: (() -> Void)?
     var onStateChanged: ((TouchZoneState) -> Void)?
+    var onKeyboardChanged: ((ControlZoneSnapshot) -> Void)?
+    var onPrimaryControl: (() -> Void)?
+    var onPauseControl: (() -> Void)?
+
+    override var canBecomeFirstResponder: Bool { true }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -26,6 +51,15 @@ final class TouchControlsUIView: UIView {
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil {
+            becomeFirstResponder()
+        } else {
+            clearKeyboard()
+        }
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -69,6 +103,118 @@ final class TouchControlsUIView: UIView {
         }
         onStateChanged?(state)
     }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        var unhandled = Set<UIPress>()
+        var keyboardChanged = false
+        for press in presses {
+            guard let key = press.key else {
+                unhandled.insert(press)
+                continue
+            }
+            let code = key.keyCode
+            let inserted = keyboardKeysDown.insert(code).inserted
+            if isPauseKey(code) {
+                if inserted {
+                    onPauseControl?()
+                }
+            } else if code == .keyboardReturnOrEnter {
+                if inserted {
+                    onPrimaryControl?()
+                }
+            } else if keyboardZone(for: code) != nil {
+                if inserted {
+                    onPrimaryControl?()
+                    keyboardChanged = true
+                }
+            } else {
+                keyboardKeysDown.remove(code)
+                unhandled.insert(press)
+            }
+        }
+        if keyboardChanged {
+            publishKeyboard()
+        }
+        if !unhandled.isEmpty {
+            super.pressesBegan(unhandled, with: event)
+        }
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        finishPresses(presses, event: event, cancelled: false)
+    }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        finishPresses(presses, event: event, cancelled: true)
+    }
+
+    private func finishPresses(
+        _ presses: Set<UIPress>, event: UIPressesEvent?, cancelled: Bool
+    ) {
+        var unhandled = Set<UIPress>()
+        var keyboardChanged = false
+        for press in presses {
+            guard let key = press.key else {
+                unhandled.insert(press)
+                continue
+            }
+            let code = key.keyCode
+            if keyboardKeysDown.remove(code) != nil {
+                if keyboardZone(for: code) != nil {
+                    keyboardChanged = true
+                }
+            } else {
+                unhandled.insert(press)
+            }
+        }
+        if keyboardChanged {
+            publishKeyboard()
+        }
+        if !unhandled.isEmpty {
+            if cancelled {
+                super.pressesCancelled(unhandled, with: event)
+            } else {
+                super.pressesEnded(unhandled, with: event)
+            }
+        }
+    }
+
+    private func publishKeyboard() {
+        var zones = Set<TouchZone>()
+        for code in keyboardKeysDown {
+            if let zone = keyboardZone(for: code) {
+                zones.insert(zone)
+            }
+        }
+        onKeyboardChanged?(ControlZoneSnapshot(activeZones: zones))
+    }
+
+    private func clearKeyboard() {
+        guard !keyboardKeysDown.isEmpty else { return }
+        keyboardKeysDown.removeAll()
+        onKeyboardChanged?(ControlZoneSnapshot())
+    }
+
+    private func isPauseKey(_ code: UIKeyboardHIDUsage) -> Bool {
+        code == .keyboardEscape || code == .keyboardTab || code == .keyboardP
+    }
+
+    private func keyboardZone(for code: UIKeyboardHIDUsage) -> TouchZone? {
+        switch code {
+        case .keyboardLeftArrow, .keyboardA:
+            return .moveLeft
+        case .keyboardRightArrow, .keyboardD:
+            return .moveRight
+        case .keyboardQ:
+            return .energizeLeft
+        case .keyboardDownArrow, .keyboardS, .keyboardE:
+            return .energizeRight
+        case .keyboardUpArrow, .keyboardW, .keyboardSpacebar:
+            return .fireRight
+        default:
+            return nil
+        }
+    }
 }
 
 /// Hooks the touch layer up to the running game: zone holds feed the
@@ -90,12 +236,25 @@ struct TouchControlsView: UIViewRepresentable {
         view.onStateChanged = { state in
             context.coordinator.stateChanged(state)
         }
+        view.onKeyboardChanged = { controls in
+            context.coordinator.keyboardChanged(controls)
+        }
+        view.onPrimaryControl = {
+            context.coordinator.session.handlePrimaryControl()
+        }
+        view.onPauseControl = {
+            context.coordinator.session.handlePauseControl()
+        }
         return view
     }
 
     func updateUIView(_ uiView: TouchControlsUIView, context: Context) {
         context.coordinator.session = session
         uiView.layout = layout
+    }
+
+    static func dismantleUIView(_ uiView: TouchControlsUIView, coordinator: Coordinator) {
+        coordinator.clearInputs()
     }
 
     func makeCoordinator() -> Coordinator {
@@ -141,15 +300,26 @@ struct TouchControlsView: UIViewRepresentable {
         }
 
         func stateChanged(_ state: TouchZoneState) {
-            session.setInput(
-                left: state.moveLeftHeld,
-                right: state.moveRightHeld,
-                battery: state.energizeHeld,
-                band: state.fireHeld)
+            let controls = ControlZoneSnapshot(activeZones: state.activeZones)
+            session.setInput(controls, source: .touch)
             let zones = state.activeZones
             DispatchQueue.main.async { [model] in
-                model.activeZones = zones
+                model.setActiveZones(zones, for: .touch)
             }
+        }
+
+        func keyboardChanged(_ controls: ControlZoneSnapshot) {
+            session.setInput(controls, source: .keyboard)
+            DispatchQueue.main.async { [model] in
+                model.setActiveZones(controls.activeZones, for: .keyboard)
+            }
+        }
+
+        func clearInputs() {
+            session.clearInput(.touch)
+            session.clearInput(.keyboard)
+            model.clear(.touch)
+            model.clear(.keyboard)
         }
     }
 }

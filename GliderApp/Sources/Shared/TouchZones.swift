@@ -19,6 +19,41 @@ enum TouchPad: Hashable {
     case none
 }
 
+/// Device-independent interpretation of the six visible control zones.
+/// Keyboard and gamepad mappings use the same direction/energize smarts as
+/// touch: an explicit movement hold wins over an energize button's edge.
+struct ControlZoneSnapshot: Equatable {
+    var activeZones: Set<TouchZone> = []
+
+    private var explicitMoveLeftHeld: Bool { activeZones.contains(.moveLeft) }
+    private var explicitMoveRightHeld: Bool { activeZones.contains(.moveRight) }
+    private var hasExplicitMovement: Bool {
+        explicitMoveLeftHeld || explicitMoveRightHeld
+    }
+
+    var moveLeftHeld: Bool {
+        if hasExplicitMovement {
+            return explicitMoveLeftHeld
+        }
+        return activeZones.contains(.energizeLeft)
+    }
+
+    var moveRightHeld: Bool {
+        if hasExplicitMovement {
+            return explicitMoveRightHeld
+        }
+        return activeZones.contains(.energizeRight)
+    }
+
+    var energizeHeld: Bool {
+        activeZones.contains(.energizeLeft) || activeZones.contains(.energizeRight)
+    }
+
+    var fireHeld: Bool {
+        activeZones.contains(.fireLeft) || activeZones.contains(.fireRight)
+    }
+}
+
 /// Where the thumb controls sit on a given screen. One value drives both
 /// hit testing and the drawn legend, so each label marks its true region.
 struct TouchLayout: Equatable {
@@ -184,31 +219,23 @@ struct TouchZoneState {
         return zones
     }
 
-    private var explicitMoveLeftHeld: Bool { isActive(.moveLeft) }
-    private var explicitMoveRightHeld: Bool { isActive(.moveRight) }
-    private var hasExplicitMovement: Bool {
-        explicitMoveLeftHeld || explicitMoveRightHeld
+    private var controls: ControlZoneSnapshot {
+        ControlZoneSnapshot(activeZones: activeZones)
     }
 
     var moveLeftHeld: Bool {
-        if hasExplicitMovement {
-            return explicitMoveLeftHeld
-        }
-        return isActive(.energizeLeft)
+        controls.moveLeftHeld
     }
 
     var moveRightHeld: Bool {
-        if hasExplicitMovement {
-            return explicitMoveRightHeld
-        }
-        return isActive(.energizeRight)
+        controls.moveRightHeld
     }
 
     var energizeHeld: Bool {
-        isActive(.energizeLeft) || isActive(.energizeRight)
+        controls.energizeHeld
     }
 
     var fireHeld: Bool {
-        isActive(.fireLeft) || isActive(.fireRight)
+        controls.fireHeld
     }
 }
