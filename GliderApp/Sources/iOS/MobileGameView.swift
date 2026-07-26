@@ -5,6 +5,7 @@ import SwiftUI
 /// SwiftUI overlays for banner / pause / game over.
 struct MobileGameView: View {
     @EnvironmentObject var model: MobileAppModel
+    @Environment(\.displayScale) private var displayScale
     @ObservedObject var session: GameSession
     @ObservedObject private var settings = AppSettings.shared
     @StateObject private var touch = TouchControlsModel()
@@ -13,18 +14,15 @@ struct MobileGameView: View {
         GeometryReader { geo in
             // One layout drives the pad legend and the hit testing, so the
             // labels always sit on the regions that trigger them.
-            let layout = TouchLayout.standard(for: geo.size)
+            let layout = TouchLayout.standard(for: geo.size, displayScale: displayScale)
             ZStack {
                 PanelTheme.base
 
                 HStack(spacing: 0) {
                     ControlPanelView()
                     GameScreenView(session: session)
-                        .aspectRatio(
-                            CGSize(width: GC.roomWide, height: GC.tileHigh + GC.scoreboardTall),
-                            contentMode: .fit)
+                        .frame(width: layout.gameSize.width, height: layout.gameSize.height)
                         .overlay(ScreenBevel())
-                        .layoutPriority(1)
                     ControlPanelView()
                 }
 

@@ -26,6 +26,10 @@ struct TouchLayout: Equatable {
     var size: CGSize
     /// Width of each pad, measured in from the screen edge.
     var padWidth: CGFloat
+    /// The original 512x342 frame scaled so every source pixel occupies an
+    /// integer number of physical display pixels. The game view and the
+    /// control-panel geometry both use this same size.
+    var gameSize: CGSize = .zero
     /// Fraction of the height where the right pad changes from FIRE to
     /// ENERGIZE. Energize gets the bigger, lower share: it is the
     /// sustained control and the thumb already rests in that corner.
@@ -37,18 +41,38 @@ struct TouchLayout: Equatable {
     static let pauseTapMaxDuration: TimeInterval = 0.4
     static let pauseTapMaxDrift: CGFloat = 24
 
-    /// Pads fill the pillarbox beside the 512-wide game screen, widened on
-    /// narrow phones (where the pillars nearly vanish) so a thumb still has
-    /// something to aim at.
-    static func standard(for size: CGSize) -> TouchLayout {
-        guard size.width > 0, size.height > 0 else {
+    /// Pads fill the pillarbox beside the integer-scaled 512-wide game
+    /// screen, widened on narrow displays if a thumb needs more room.
+    static func standard(for size: CGSize, displayScale: CGFloat) -> TouchLayout {
+        guard size.width > 0, size.height > 0, displayScale > 0 else {
             return TouchLayout(size: size, padWidth: 0)
         }
-        let aspect = CGFloat(GC.roomWide) / CGFloat(GC.tileHigh + GC.scoreboardTall)
-        let gameWidth = min(size.width, size.height * aspect)
-        let pillar = (size.width - gameWidth) / 2
+        let gameSize = integerScaledGameSize(for: size, displayScale: displayScale)
+        let pillar = (size.width - gameSize.width) / 2
         let padWidth = min(max(pillar, size.width * 0.17), size.width * 0.3)
-        return TouchLayout(size: size, padWidth: padWidth)
+        return TouchLayout(size: size, padWidth: padWidth, gameSize: gameSize)
+    }
+
+    /// Largest game frame that fits while mapping each original pixel to a
+    /// square, integer-sized block of physical screen pixels. Fractional
+    /// nearest-neighbor scaling still produces uneven pixel widths; doing
+    /// this in device pixels preserves the original raster exactly.
+    static func integerScaledGameSize(for size: CGSize, displayScale: CGFloat) -> CGSize {
+        guard size.width > 0, size.height > 0, displayScale > 0 else { return .zero }
+        let sourceWidth = CGFloat(GC.roomWide)
+        let sourceHeight = CGFloat(GC.tileHigh + GC.scoreboardTall)
+        let widthScale = size.width * displayScale / sourceWidth
+        let heightScale = size.height * displayScale / sourceHeight
+        let physicalPixelScale = floor(min(widthScale, heightScale))
+        if physicalPixelScale >= 1 {
+            let pointScale = physicalPixelScale / displayScale
+            return CGSize(width: sourceWidth * pointScale, height: sourceHeight * pointScale)
+        }
+
+        // This is not expected on a landscape iPhone, but keep the layout
+        // usable in tiny previews rather than allowing the game to overflow.
+        let pointScale = min(size.width / sourceWidth, size.height / sourceHeight)
+        return CGSize(width: sourceWidth * pointScale, height: sourceHeight * pointScale)
     }
 
     var actionSplitY: CGFloat { size.height * actionSplit }

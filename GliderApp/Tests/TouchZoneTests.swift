@@ -7,10 +7,30 @@ import XCTest
 /// inner half RIGHT), the right pad acts (upper part FIRE, lower part
 /// ENERGIZE), and a quick tap in the middle pauses.
 final class TouchZoneTests: XCTestCase {
-    // 1000x500 -> game screen 749 wide, pillars 126, so padWidth is
-    // 170 (the 0.17 floor): left pad 0...170 split at 85, right pad
-    // 830...1000 split at y = 210.
-    private let layout = TouchLayout.standard(for: CGSize(width: 1000, height: 500))
+    // 1000x500 at 3x -> the game uses a 4-physical-pixel scale and is
+    // 682.67 points wide. The 0.17 thumb-width floor makes padWidth 170:
+    // left pad 0...170 split at 85, right pad 830...1000 split at y = 210.
+    private let layout = TouchLayout.standard(
+        for: CGSize(width: 1000, height: 500), displayScale: 3)
+
+    func testGameFrameUsesIntegerPhysicalPixelScaling() {
+        // iPhone 17 simulator in landscape: a 3x screen can show every
+        // original game pixel as exactly 3x3 physical pixels.
+        let phoneSize = CGSize(width: 874, height: 402)
+        let phoneScale: CGFloat = 3
+        let phoneLayout = TouchLayout.standard(for: phoneSize, displayScale: phoneScale)
+        XCTAssertEqual(phoneLayout.gameSize, CGSize(width: 512, height: 342))
+        XCTAssertEqual(phoneLayout.padWidth, 181)
+
+        // A larger container selects the largest whole physical scale that
+        // fits. Its point dimensions may be fractional, but source pixels
+        // remain equal-sized 4x4 blocks on the display.
+        let physicalWidth = layout.gameSize.width * 3
+        let physicalHeight = layout.gameSize.height * 3
+        XCTAssertEqual(physicalWidth / CGFloat(GC.roomWide), 4, accuracy: 0.0001)
+        XCTAssertEqual(
+            physicalHeight / CGFloat(GC.tileHigh + GC.scoreboardTall), 4, accuracy: 0.0001)
+    }
 
     func testZoneLayout() {
         // Left pad: x < 170, split at 85.
