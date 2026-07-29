@@ -215,7 +215,11 @@ final class GamePlay {
         displayedScore = 0
         // Glider 4 starts with mortals := 5 and ends the game at mortals < 1,
         // i.e. five gliders; PRO's counter is "spares left", so 4.
-        mortals = isGlider4Era ? GC.glider4InitialGliders : GC.initialGliders
+        if isGlider4Era {
+            mortals = GC.glider4InitialGliders
+        } else {
+            mortals = GC.initialGliders
+        }
         batteryTotal = 0
         bandsTotal = 0
         foilTotal = 0
@@ -307,6 +311,51 @@ final class GamePlay {
         gameOver = true
         outcome = result
         countDown = 16
+    }
+
+    /// Grants a fresh set of gliders and reforms in the current room after
+    /// a completed death sequence. This is a modern practice mode; score
+    /// eligibility is enforced by GameSession rather than the engine.
+    func continueFromCurrentRoom() {
+        guard gameOver else { return }
+        switch outcome {
+        case .died:
+            break
+        case .wonHouse, .quit:
+            return
+        }
+
+        gameOver = false
+        countDown = 0
+        playing = true
+        if isGlider4Era {
+            mortals = GC.glider4InitialGliders
+        } else {
+            mortals = GC.initialGliders
+        }
+        shreds.removeAll()
+
+        flagGliderNormal(theGlider)
+        if isGlider4Era {
+            var startX = 0
+            if !g4EnteredLeft {
+                startX = GC.roomWide - GC.gliderWide
+            }
+            theGlider.dest = QDRect(
+                x: startX,
+                y: 40, width: GC.gliderWide, height: GC.gliderHigh)
+        } else {
+            theGlider.dest = theGlider.enteredRect
+        }
+        theGlider.whole = theGlider.dest
+        theGlider.destShadow = QDRect(
+            x: Int(theGlider.dest.left), y: GC.shadowTop,
+            width: GC.gliderWide, height: GC.shadowHigh)
+        theGlider.wholeShadow = theGlider.destShadow
+        theGlider.enteredRect = theGlider.dest
+        startGliderFadingIn(theGlider)
+        renderFrame()
+        onScoreChanged()
     }
 
     private func handleTelephone() {

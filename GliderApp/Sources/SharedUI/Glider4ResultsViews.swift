@@ -1,0 +1,251 @@
+import SwiftUI
+
+/// The original Glider 4 death screen: yellow score on black followed by
+/// sprite-sheet letters that tumble down the display.
+struct Glider4GameOverScreen: View {
+    let score: Int
+    var onLetter: () -> Void = {}
+
+    @State private var visibleLetters = 0
+    @State private var trailRows = 0
+
+    var body: some View {
+        GeometryReader { geo in
+            let scale = min(geo.size.width / 512, geo.size.height / 342)
+            originalCanvas
+                .frame(width: 512, height: 342)
+                .scaleEffect(scale)
+                .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .background(Color.black)
+        .clipped()
+        .task(id: score) {
+            visibleLetters = 0
+            trailRows = 0
+            for count in 1...Glider4GameOverArtwork.wordSequence.count {
+                try? await Task.sleep(for: .milliseconds(90))
+                if Task.isCancelled { return }
+                visibleLetters = count
+                onLetter()
+            }
+            for row in 1...20 {
+                try? await Task.sleep(for: .milliseconds(38))
+                if Task.isCancelled { return }
+                trailRows = row
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Game Over. Score \(score)")
+    }
+
+    private var originalCanvas: some View {
+        ZStack(alignment: .topLeading) {
+            Color.black
+            Text(verbatim: String(score))
+                .font(.system(size: 32, weight: .bold, design: .monospaced))
+                .foregroundStyle(Color.yellow)
+                .offset(x: 120, y: 42)
+
+            if Glider4GameOverArtwork.letters.count == 7 {
+                letterRow(row: 0, visibleCount: visibleLetters)
+                    .offset(x: 113, y: 100)
+                if trailRows > 0 {
+                    ForEach(1...trailRows, id: \.self) { row in
+                        letterRow(
+                            row: row,
+                            visibleCount: Glider4GameOverArtwork.wordSequence.count)
+                            .offset(x: 113, y: CGFloat(100 + row * 8))
+                    }
+                }
+            } else {
+                Text("GAME OVER")
+                    .font(.system(size: 36, weight: .black, design: .rounded))
+                    .foregroundStyle(Color.blue)
+                    .offset(x: 113, y: 100)
+            }
+        }
+    }
+
+    private func letterRow(row: Int, visibleCount: Int) -> some View {
+        HStack(spacing: 2) {
+            ForEach(
+                Array(Glider4GameOverArtwork.wordSequence.enumerated()),
+                id: \.offset
+            ) { index, letterIndex in
+                if index < visibleCount {
+                    Image(
+                        decorative: Glider4GameOverArtwork.letters[letterIndex],
+                        scale: 1)
+                        .interpolation(.none)
+                        .frame(width: 34, height: 45)
+                        .offset(x: jitter(row: row, letter: index))
+                } else {
+                    Color.clear.frame(width: 34, height: 45)
+                }
+            }
+        }
+    }
+
+    private func jitter(row: Int, letter: Int) -> CGFloat {
+        guard row > 0 else { return 0 }
+        let width = row * 2 + 1
+        return CGFloat((row * 17 + letter * 11) % width - row)
+    }
+}
+
+/// Glider 4's two-page score book, including all twenty per-house rows.
+struct HighScoresBoardView: View {
+    let houseName: String
+    let entries: [HighScoreEntry]
+    var highlightedID: UUID?
+
+    var body: some View {
+        GeometryReader { geo in
+            let scale = min(geo.size.width / 512, geo.size.height / 342)
+            originalBoard
+                .frame(width: 512, height: 342)
+                .scaleEffect(scale)
+                .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .background(Color.black)
+        .accessibilityElement(children: .contain)
+    }
+
+    private var originalBoard: some View {
+        ZStack(alignment: .topLeading) {
+            Color.black
+            Text("High Scores — \(houseName)")
+                .font(.system(size: 14, weight: .bold, design: .rounded))
+                .foregroundStyle(Color.white)
+                .frame(width: 512)
+                .offset(y: 7)
+
+            scorePage(isLeftPage: true)
+                .frame(width: 241, height: 302)
+                .offset(x: 10, y: 30)
+            scorePage(isLeftPage: false)
+                .frame(width: 241, height: 302)
+                .offset(x: 261, y: 30)
+        }
+    }
+
+    private func scorePage(isLeftPage: Bool) -> some View {
+        ZStack(alignment: .topLeading) {
+            NotebookPaper()
+            VStack(spacing: 0) {
+                if isLeftPage {
+                    leftHeader
+                } else {
+                    rightHeader
+                }
+                ForEach(0..<HighScoreStore.maximumEntries, id: \.self) { index in
+                    scoreRow(index: index, isLeftPage: isLeftPage)
+                }
+            }
+            .offset(x: 32)
+        }
+    }
+
+    private var leftHeader: some View {
+        HStack(spacing: 0) {
+            boardText("Rank", width: 34, alignment: .leading)
+            boardText("Name", width: 113, alignment: .leading)
+            boardText("Room #", width: 60, alignment: .leading)
+        }
+        .foregroundStyle(ScoreBookTheme.heading)
+        .frame(height: 36, alignment: .bottom)
+    }
+
+    private var rightHeader: some View {
+        HStack(spacing: 0) {
+            boardText("Score", width: 58, alignment: .leading)
+            boardText("Room Name", width: 149, alignment: .leading)
+        }
+        .foregroundStyle(ScoreBookTheme.heading)
+        .frame(height: 36, alignment: .bottom)
+    }
+
+    private func scoreRow(index: Int, isLeftPage: Bool) -> some View {
+        ZStack {
+            if index < entries.count, entries[index].id == highlightedID {
+                ScoreBookTheme.highlight
+            }
+            if index < entries.count {
+                let entry = entries[index]
+                if isLeftPage {
+                    HStack(spacing: 0) {
+                        boardText("\(index + 1)", width: 34, alignment: .leading)
+                        boardText(entry.playerName, width: 113, alignment: .leading)
+                        boardText(roomMarker(entry), width: 60, alignment: .leading)
+                    }
+                } else {
+                    HStack(spacing: 0) {
+                        boardText("\(entry.score)", width: 58, alignment: .leading)
+                        boardText(entry.roomName, width: 149, alignment: .leading)
+                    }
+                }
+            }
+        }
+        .foregroundStyle(Color.black)
+        .frame(width: 207, height: 13)
+    }
+
+    private func roomMarker(_ entry: HighScoreEntry) -> String {
+        if entry.completedHouse {
+            return "+"
+        }
+        if entry.roomsReached <= 0 {
+            return "—"
+        }
+        return "\(entry.roomsReached)"
+    }
+
+    private func boardText(
+        _ text: String, width: CGFloat, alignment: Alignment
+    ) -> some View {
+        Text(text)
+            .font(.system(size: 9, weight: .medium, design: .rounded))
+            .lineLimit(1)
+            .minimumScaleFactor(0.65)
+            .frame(width: width, height: 13, alignment: alignment)
+    }
+}
+
+private struct NotebookPaper: View {
+    var body: some View {
+        Canvas { context, size in
+            context.fill(
+                Path(CGRect(origin: .zero, size: size)),
+                with: .color(ScoreBookTheme.paper))
+            context.stroke(
+                Path(CGRect(x: 0.5, y: 0.5, width: size.width - 1, height: size.height - 1)),
+                with: .color(Color.black), lineWidth: 1)
+
+            for row in 0...20 {
+                let y = CGFloat(35 + row * 13)
+                var rule = Path()
+                rule.move(to: CGPoint(x: 1, y: y))
+                rule.addLine(to: CGPoint(x: size.width - 2, y: y))
+                context.stroke(rule, with: .color(ScoreBookTheme.rule), lineWidth: 0.7)
+            }
+
+            var margin = Path()
+            margin.move(to: CGPoint(x: 30, y: 1))
+            margin.addLine(to: CGPoint(x: 30, y: size.height - 1))
+            context.stroke(margin, with: .color(ScoreBookTheme.margin), lineWidth: 1)
+
+            for y in [30, 60, 145, 230, 260] {
+                let hole = CGRect(x: 10, y: y, width: 12, height: 12)
+                context.fill(Path(ellipseIn: hole), with: .color(Color.black))
+            }
+        }
+    }
+}
+
+private enum ScoreBookTheme {
+    static let paper = Color(red: 0.97, green: 0.96, blue: 0.87)
+    static let rule = Color(red: 0.28, green: 0.78, blue: 0.92).opacity(0.65)
+    static let margin = Color(red: 0.74, green: 0.25, blue: 0.82)
+    static let heading = Color(red: 0.85, green: 0.12, blue: 0.12)
+    static let highlight = Color.yellow.opacity(0.55)
+}

@@ -22,6 +22,11 @@ final class GameSession: ObservableObject {
     @Published var phase: Phase = .banner
     @Published var bannerText: String = ""
     @Published var trailerText: String = ""
+    @Published private(set) var highScores: [HighScoreEntry] = []
+    @Published private(set) var pendingHighScoreID: UUID?
+    @Published private(set) var pendingHighScoreRank: Int?
+    @Published private(set) var pendingHighScoreName = ""
+    @Published private(set) var isHighScoreEligible = true
 
     private var timer: Timer?
     private var inputMixer = ControlInputMixer()
@@ -85,6 +90,7 @@ final class GameSession: ObservableObject {
         })
 
         play = GamePlay(rt: runtime, sprites: sprites)
+        highScores = HighScoreStore.entries(for: bundle.name)
         bannerText = house.banner.string
         trailerText = house.trailer.string
         wireCallbacks()
@@ -102,8 +108,12 @@ final class GameSession: ObservableObject {
         play.onGameOver = { [weak self] outcome, score in
             guard let self else { return }
             self.stopTimer()
-            self.recordHighScore(score)
-            MusicPlayer.shared.play(mode: .wholeScore)
+            self.recordHighScore(score, outcome: outcome)
+            if self.isGlider4House, case .died = outcome {
+                MusicPlayer.shared.stop()
+            } else {
+                MusicPlayer.shared.play(mode: .wholeScore)
+            }
             self.phase = .gameOver(outcome, score: score)
         }
         play.onRoomTransition = { kick in
@@ -134,6 +144,10 @@ final class GameSession: ObservableObject {
     func startNewGame() {
         stopTimer()
         inputMixer.reset()
+        isHighScoreEligible = true
+        pendingHighScoreID = nil
+        pendingHighScoreRank = nil
+        pendingHighScoreName = ""
         play = GamePlay(rt: rt, sprites: sprites)
         wireCallbacks()
         play.newGame()
@@ -211,8 +225,26 @@ final class GameSession: ObservableObject {
 
     func quitGame() {
         stopTimer()
+        recordHighScore(play.theScore, outcome: .quit)
         MusicPlayer.shared.play(mode: .wholeScore)
         phase = .gameOver(.quit, score: play.theScore)
+    }
+
+    /// Re-form in the room where the last glider was lost. The current
+    /// score and world state remain, but this run can never post another
+    /// leaderboard entry.
+    func continueFromCurrentRoom() {
+        guard case .gameOver(.died, _) = phase else { return }
+        clearAllInput()
+        isHighScoreEligible = false
+        pendingHighScoreID = nil
+        pendingHighScoreRank = nil
+        pendingHighScoreName = ""
+        play.continueFromCurrentRoom()
+        frame = play.currentFrameImage()
+        phase = .playing
+        startGameMusic()
+        startTimer()
     }
 
     private func startTimer() {
@@ -321,7 +353,8 @@ final class GameSession: ObservableObject {
             battery: play.batteryTotal,
             bands: play.bandsTotal,
             foil: play.foilTotal,
-            starsRemaining: play.numStarsRemaining)
+            starsRemaining: play.numStarsRemaining,
+            highScoreEligible: isHighScoreEligible)
         try? SavedGameStore.save(state, houseName: bundle.name)
     }
 
@@ -344,6 +377,10 @@ final class GameSession: ObservableObject {
         play.bandsTotal = state.bands
         play.foilTotal = state.foil
         play.numStarsRemaining = state.starsRemaining
+        isHighScoreEligible = state.highScoreEligible ?? true
+        pendingHighScoreID = nil
+        pendingHighScoreRank = nil
+        pendingHighScoreName = ""
         play.rt.house = state.house
         play.forceThisRoom(state.roomNumber)
         play.theGlider.dest = state.gliderDest
@@ -361,18 +398,57 @@ final class GameSession: ObservableObject {
 
     // MARK: - High scores
 
-    private var scoresKey: String {
-        "highScores-\(bundle.name)"
-    }
-
     var highScore: Int {
-        UserDefaults.standard.integer(forKey: scoresKey)
+        highScores.first?.score ?? 0
     }
 
-    private func recordHighScore(_ score: Int) {
-        if score > highScore {
-            UserDefaults.standard.set(score, forKey: scoresKey)
+    func renamePendingHighScore(_ name: String) {
+        pendingHighScoreName = name
+        guard let id = pendingHighScoreID else { return }
+        highScores = HighScoreStore.rename(id, to: name, for: bundle.name)
+    }
+
+    private func recordHighScore(_ score: Int, outcome: GameOutcome) {
+        guard isHighScoreEligible else { return }
+        let completed: Bool
+        switch outcome {
+        case .wonHouse:
+            completed = true
+        case .died, .quit:
+            completed = false
         }
+
+        var roomsReached = 1
+        if isGlider4House {
+            // Glider 4's `roomsPassed` follows its linear room numbering.
+            roomsReached = max(1, play.thisRoomNumber + 1)
+        } else {
+            let visited = play.rt.house.rooms.reduce(0) { partial, room in
+                if room.visited == 0 {
+                    return partial
+                }
+                return partial + 1
+            }
+            roomsReached = max(1, visited + 1)
+        }
+        var roomName = play.thisRoom.name.string
+        if completed {
+            roomsReached = play.rt.numberOfRooms
+            roomName = "Completed the House"
+        }
+        guard let result = HighScoreStore.record(
+            score: score,
+            roomsReached: roomsReached,
+            roomName: roomName,
+            completedHouse: completed,
+            for: bundle.name) else {
+            highScores = HighScoreStore.entries(for: bundle.name)
+            return
+        }
+        highScores = result.entries
+        pendingHighScoreID = result.insertedID
+        pendingHighScoreRank = result.rank
+        pendingHighScoreName = HighScoreStore.lastPlayerName()
     }
 
     deinit {

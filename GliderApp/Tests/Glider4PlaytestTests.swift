@@ -256,6 +256,35 @@ final class Glider4PlaytestTests: XCTestCase {
         XCTAssertEqual(Int(play.theGlider.dest.top), 40)
     }
 
+    func testPracticeContinueRestartsCurrentRoomWithFreshGliders() throws {
+        let play = try makePlay("The House")
+        settle(play)
+        play.forceThisRoom(3)
+        play.determineRoomOpenings()
+        play.drawLocale()
+        play.g4EnteredLeft = false
+        play.theScore = 4321
+        play.batteryTotal = 19
+        play.bandsTotal = 7
+        play.mortals = -1
+        play.flagGameOver(.died)
+        play.playing = false
+        play.theGlider.dontDraw = true
+
+        play.continueFromCurrentRoom()
+
+        XCTAssertFalse(play.gameOver)
+        XCTAssertTrue(play.playing)
+        XCTAssertEqual(play.thisRoomNumber, 3)
+        XCTAssertEqual(play.theScore, 4321)
+        XCTAssertEqual(play.batteryTotal, 19)
+        XCTAssertEqual(play.bandsTotal, 7)
+        XCTAssertEqual(play.mortals, GC.glider4InitialGliders)
+        XCTAssertEqual(play.theGlider.mode, GC.gliderFadingIn)
+        XCTAssertEqual(Int(play.theGlider.dest.left), GC.roomWide - GC.gliderWide)
+        XCTAssertEqual(Int(play.theGlider.dest.top), 40)
+    }
+
     // MARK: - Hazards
 
     /// The three animate kinds run at Glider 4's speeds, not PRO's.

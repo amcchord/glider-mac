@@ -221,8 +221,9 @@ struct MobileHousePickerView: View {
         return UIImage(contentsOfFile: url.path)
     }
 
-    /// Development hook: `simctl launch ... -autostartHouse <name> [-autoplay 1]`
-    /// jumps straight into a house so the simulator can be driven headlessly.
+    /// Development hook: `simctl launch ... -autostartHouse <name>` jumps
+    /// straight into a house. `-autoplay 1`, `-autogameover 1`, and
+    /// `-autohighscores 1` expose states needed for headless visual checks.
     private func autostartIfRequested() {
         guard !didAutostart,
               let name = UserDefaults.standard.string(forKey: "autostartHouse"),
@@ -230,8 +231,19 @@ struct MobileHousePickerView: View {
             return
         }
         didAutostart = true
-        if model.openHouse(house), UserDefaults.standard.bool(forKey: "autoplay") {
-            model.session?.beginPlay()
+        guard model.openHouse(house), let session = model.session else {
+            return
+        }
+        if UserDefaults.standard.bool(forKey: "autogameover") {
+            session.beginPlay()
+            session.play.theScore = 12_345
+            session.play.displayedScore = 12_345
+            session.play.flagGameOver(.died)
+            for _ in 0..<16 {
+                _ = session.play.stepFrame()
+            }
+        } else if UserDefaults.standard.bool(forKey: "autoplay") {
+            session.beginPlay()
         }
     }
 

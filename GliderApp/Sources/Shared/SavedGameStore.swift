@@ -13,6 +13,8 @@ struct SavedGameState: Codable {
     var bands: Int
     var foil: Int
     var starsRemaining: Int
+    /// Optional so saved games written before practice continues still load.
+    var highScoreEligible: Bool?
 }
 
 enum SavedGameStore {

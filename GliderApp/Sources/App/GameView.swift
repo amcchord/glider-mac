@@ -5,6 +5,7 @@ import SwiftUI
 struct GameView: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var session: GameSession
+    @State private var showHighScores = false
 
     var body: some View {
         ZStack {
@@ -32,6 +33,9 @@ struct GameView: View {
                                 session.resumeSavedGame()
                             }
                         }
+                        Button("High Scores") {
+                            showHighScores = true
+                        }
                     }
                     .padding(.top, 8)
                 }
@@ -48,48 +52,119 @@ struct GameView: View {
                         Button("End Game") {
                             session.quitGame()
                         }
+                        Button("High Scores") {
+                            showHighScores = true
+                        }
                     }
                     .padding(.top, 8)
                 }
             case let .gameOver(outcome, score):
-                overlayCard {
-                    switch outcome {
-                    case .wonHouse:
-                        Text("Congratulations!")
-                            .font(.largeTitle.bold())
-                        if !session.trailerText.isEmpty {
-                            Text(session.trailerText)
-                                .multilineTextAlignment(.center)
-                        }
-                    case .died:
-                        Text("Game Over")
-                            .font(.largeTitle.bold())
-                    case .quit:
-                        Text("Game Ended")
-                            .font(.largeTitle.bold())
-                    }
-                    Text("Score: \(score)")
-                        .font(.title2)
-                    if session.highScore > 0 {
-                        Text("Best: \(session.highScore)")
-                            .foregroundStyle(.secondary)
-                    }
-                    HStack {
-                        Button("Play Again") {
-                            session.startNewGame()
-                        }
-                        .keyboardShortcut(.defaultAction)
-                        Button("House Select") {
-                            model.backToPicker()
-                        }
-                    }
-                    .padding(.top, 8)
+                if session.isGlider4House, case .died = outcome {
+                    glider4GameOver(score: score)
+                } else {
+                    standardGameOver(outcome: outcome, score: score)
                 }
             default:
                 EmptyView()
             }
         }
         .navigationTitle(session.bundle.name)
+        .sheet(isPresented: $showHighScores) {
+            VStack(spacing: 12) {
+                HighScoresBoardView(
+                    houseName: session.bundle.name,
+                    entries: session.highScores,
+                    highlightedID: session.pendingHighScoreID)
+                Button("Done") {
+                    showHighScores = false
+                }
+                .keyboardShortcut(.cancelAction)
+            }
+            .padding(16)
+            .frame(width: 760, height: 540)
+            .background(Color.black)
+        }
+    }
+
+    private func glider4GameOver(score: Int) -> some View {
+        ZStack(alignment: .bottom) {
+            Glider4GameOverScreen(score: score) {
+                session.sounds.play(Snd.scoreTik, priority: 101)
+            }
+            resultsControls(outcome: .died)
+                .padding(16)
+        }
+        .background(Color.black)
+    }
+
+    private func standardGameOver(outcome: GameOutcome, score: Int) -> some View {
+        overlayCard {
+            switch outcome {
+            case .wonHouse:
+                Text("Congratulations!")
+                    .font(.largeTitle.bold())
+                if !session.trailerText.isEmpty {
+                    Text(session.trailerText)
+                        .multilineTextAlignment(.center)
+                }
+            case .died:
+                Text("Game Over")
+                    .font(.largeTitle.bold())
+            case .quit:
+                Text("Game Ended")
+                    .font(.largeTitle.bold())
+            }
+            Text("Score: \(score)")
+                .font(.title2)
+            resultsControls(outcome: outcome)
+        }
+    }
+
+    private func resultsControls(outcome: GameOutcome) -> some View {
+        VStack(spacing: 10) {
+            highScoreNameEditor
+            if !session.isHighScoreEligible {
+                Text("Practice run — further scores are not eligible for the board.")
+                    .foregroundStyle(.secondary)
+            }
+            HStack {
+                if case .died = outcome {
+                    Button("Continue from This Room") {
+                        session.continueFromCurrentRoom()
+                    }
+                }
+                Button("High Scores") {
+                    showHighScores = true
+                }
+                Button("Play Again") {
+                    session.startNewGame()
+                }
+                .keyboardShortcut(.defaultAction)
+                Button("House Select") {
+                    model.backToPicker()
+                }
+            }
+        }
+        .padding(12)
+        .foregroundStyle(Color.white)
+        .background(Color.black.opacity(0.82), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    @ViewBuilder
+    private var highScoreNameEditor: some View {
+        if let rank = session.pendingHighScoreRank {
+            HStack {
+                Text("New high score #\(rank + 1)")
+                    .fontWeight(.semibold)
+                TextField(
+                    "Name",
+                    text: Binding(
+                        get: { session.pendingHighScoreName },
+                        set: { session.renamePendingHighScore($0) }))
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 180)
+            }
+        }
     }
 
     @ViewBuilder

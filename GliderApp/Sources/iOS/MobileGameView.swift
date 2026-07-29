@@ -9,6 +9,7 @@ struct MobileGameView: View {
     @ObservedObject private var settings = AppSettings.shared
     @StateObject private var touch = TouchControlsModel()
     @StateObject private var gameController = GameControllerInput()
+    @State private var showHighScores = UserDefaults.standard.bool(forKey: "autohighscores")
 
     var body: some View {
         GeometryReader { geo in
@@ -56,6 +57,15 @@ struct MobileGameView: View {
 
     @ViewBuilder
     private var overlay: some View {
+        if showHighScores {
+            highScoresOverlay
+        } else {
+            phaseOverlay
+        }
+    }
+
+    @ViewBuilder
+    private var phaseOverlay: some View {
         switch session.phase {
         case .banner:
             overlayCard {
@@ -87,6 +97,10 @@ struct MobileGameView: View {
                         }
                         .buttonStyle(.bordered)
                     }
+                    Button("High Scores") {
+                        showHighScores = true
+                    }
+                    .buttonStyle(.bordered)
                 }
                 .padding(.top, 4)
             }
@@ -107,6 +121,10 @@ struct MobileGameView: View {
                         session.quitGame()
                     }
                     .buttonStyle(.bordered)
+                    Button("High Scores") {
+                        showHighScores = true
+                    }
+                    .buttonStyle(.bordered)
                 }
                 HStack(spacing: 24) {
                     Toggle("Music", isOn: $settings.musicEnabled)
@@ -116,43 +134,120 @@ struct MobileGameView: View {
                 .padding(.top, 4)
             }
         case let .gameOver(outcome, score):
-            overlayCard {
-                switch outcome {
-                case .wonHouse:
-                    Text("Congratulations!")
-                        .font(.title.bold())
-                    if !session.trailerText.isEmpty {
-                        Text(session.trailerText)
-                            .multilineTextAlignment(.center)
-                            .frame(maxWidth: 380)
-                    }
-                case .died:
-                    Text("Game Over")
-                        .font(.title.bold())
-                case .quit:
-                    Text("Game Ended")
-                        .font(.title.bold())
-                }
-                Text("Score: \(score)")
-                    .font(.title3)
-                if session.highScore > 0 {
-                    Text("Best: \(session.highScore)")
-                        .foregroundStyle(.secondary)
-                }
-                HStack {
-                    Button("Play Again") {
-                        session.startNewGame()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    Button("House Select") {
-                        model.backToPicker()
-                    }
-                    .buttonStyle(.bordered)
-                }
-                .padding(.top, 4)
+            if session.isGlider4House, case .died = outcome {
+                glider4GameOver(score: score)
+            } else {
+                standardGameOver(outcome: outcome, score: score)
             }
         case .playing:
             EmptyView()
+        }
+    }
+
+    private func glider4GameOver(score: Int) -> some View {
+        ZStack(alignment: .bottom) {
+            Glider4GameOverScreen(score: score) {
+                session.sounds.play(Snd.scoreTik, priority: 101)
+            }
+            resultsControls(outcome: .died)
+                .padding(.horizontal, 18)
+                .padding(.bottom, 10)
+        }
+        .background(Color.black)
+        .ignoresSafeArea()
+    }
+
+    private func standardGameOver(outcome: GameOutcome, score: Int) -> some View {
+        overlayCard {
+            switch outcome {
+            case .wonHouse:
+                Text("Congratulations!")
+                    .font(.title.bold())
+                if !session.trailerText.isEmpty {
+                    Text(session.trailerText)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 380)
+                }
+            case .died:
+                Text("Game Over")
+                    .font(.title.bold())
+            case .quit:
+                Text("Game Ended")
+                    .font(.title.bold())
+            }
+            Text("Score: \(score)")
+                .font(.title3)
+            resultsControls(outcome: outcome)
+        }
+    }
+
+    private func resultsControls(outcome: GameOutcome) -> some View {
+        VStack(spacing: 8) {
+            highScoreNameEditor
+            if !session.isHighScoreEligible {
+                Text("Practice run — further scores are not eligible for the board.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if case .died = outcome {
+                Button("Continue from This Room") {
+                    session.continueFromCurrentRoom()
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            HStack(spacing: 8) {
+                Button("High Scores") {
+                    showHighScores = true
+                }
+                .buttonStyle(.bordered)
+                Button("Play Again") {
+                    session.startNewGame()
+                }
+                .buttonStyle(.bordered)
+                Button("Houses") {
+                    model.backToPicker()
+                }
+                .buttonStyle(.bordered)
+            }
+            .font(.caption)
+        }
+        .padding(10)
+        .foregroundStyle(Color.white)
+        .background(Color.black.opacity(0.82), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    @ViewBuilder
+    private var highScoreNameEditor: some View {
+        if let rank = session.pendingHighScoreRank {
+            HStack(spacing: 8) {
+                Text("New high score #\(rank + 1)")
+                    .font(.caption.bold())
+                TextField(
+                    "Name",
+                    text: Binding(
+                        get: { session.pendingHighScoreName },
+                        set: { session.renamePendingHighScore($0) }))
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 150)
+                    .submitLabel(.done)
+            }
+        }
+    }
+
+    private var highScoresOverlay: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            VStack(spacing: 8) {
+                HighScoresBoardView(
+                    houseName: session.bundle.name,
+                    entries: session.highScores,
+                    highlightedID: session.pendingHighScoreID)
+                Button("Done") {
+                    showHighScores = false
+                }
+                .buttonStyle(.borderedProminent)
+                .padding(.bottom, 8)
+            }
         }
     }
 
