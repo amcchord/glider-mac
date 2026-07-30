@@ -16,7 +16,7 @@ final class AppModel: ObservableObject {
         guard bundle.url.pathExtension == "glider4" || !bundle.url.hasDirectoryPath,
               let data = try? Data(contentsOf: bundle.url),
               Glider4Importer.looksLikeGlider4House(data),
-              let converted = try? Glider4Bundle.makeBundle(from: data, name: bundle.name) else {
+              let converted = try? Glider4Bundle.makeBundle(from: bundle.url, name: bundle.name) else {
             return bundle
         }
         return converted
@@ -177,7 +177,7 @@ struct HousePickerView: View {
             // Glider 4.0 house files are converted on the fly, bringing the
             // Glider 4-era artwork and sounds along.
             if let data = try? Data(contentsOf: url), Glider4Importer.looksLikeGlider4House(data),
-               let bundle = try? Glider4Bundle.makeBundle(from: data, name: name) {
+               let bundle = try? Glider4Bundle.makeBundle(from: url, name: name) {
                 model.openHouse(bundle)
                 model.session?.startNewGame()
                 return

@@ -24,7 +24,7 @@ final class MobileAppModel: ObservableObject {
         guard bundle.url.pathExtension == "glider4" || !bundle.url.hasDirectoryPath,
               let data = try? Data(contentsOf: bundle.url),
               Glider4Importer.looksLikeGlider4House(data),
-              let converted = try? Glider4Bundle.makeBundle(from: data, name: bundle.name) else {
+              let converted = try? Glider4Bundle.makeBundle(from: bundle.url, name: bundle.name) else {
             return bundle
         }
         return converted
@@ -270,9 +270,9 @@ struct MobileHousePickerView: View {
             return
         }
         var opened = false
-        if let data = try? Data(contentsOf: dst),
+        if let data = try? Data(contentsOf: url),
            Glider4Importer.looksLikeGlider4House(data),
-           let bundle = try? Glider4Bundle.makeBundle(from: data, name: name) {
+           let bundle = try? Glider4Bundle.makeBundle(from: url, name: name) {
             opened = model.openHouse(bundle)
         } else {
             opened = model.openHouse(HouseBundle(name: name, url: dst))

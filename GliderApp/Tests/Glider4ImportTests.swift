@@ -530,12 +530,97 @@ final class Glider4ImportTests: XCTestCase {
         guard let theHouse = g4Houses.first(where: { $0.name == "The House" }) else {
             throw XCTSkip("The House missing")
         }
-        let data = try Data(contentsOf: theHouse.url)
-        let bundle = try Glider4Bundle.makeBundle(from: data, name: theHouse.name)
+        let bundle = try Glider4Bundle.makeBundle(from: theHouse.url, name: theHouse.name)
         guard let session = GameSession(bundle: bundle) else {
             throw XCTSkip("Could not open bundle")
         }
         return session
+    }
+
+    func testMontyHallThirdIntakeContinuesIntoPartTwo() throws {
+        let session = try makeTheHouseSession()
+        let play = session.play
+        play.newGame()
+
+        XCTAssertEqual(play.rt.numberOfRooms, 63, "The House did not include its 23-room sequel file")
+        XCTAssertEqual(play.rt.house.rooms[39].name.string, "Monty Hall")
+        XCTAssertEqual(play.rt.house.rooms[40].name.string, "Welcome to Part 2!")
+
+        play.forceThisRoom(39)
+        play.determineRoomOpenings()
+        play.drawLocale()
+        let intakeSpots = play.hotSpots.filter { spot in
+            spot.action == GC.ductItUp
+        }.sorted { left, right in
+            left.bounds.left < right.bounds.left
+        }
+        XCTAssertEqual(intakeSpots.count, 4, "Monty Hall should have four selectable intake ducts")
+        guard intakeSpots.count >= 3 else { return }
+
+        // The third suction duct carries destination 41 in the original.
+        // In a linked house that is part two, room 1 (global room index 40).
+        let thirdIntake = intakeSpots[2]
+        let master = play.masterObjects[thirdIntake.who]
+        guard let object = play.rt.house.rooms[39].objects[master.objectNum],
+              case let .transport(_, _, where_, who, _) = object.data else {
+            XCTFail("Third intake did not import as a transport")
+            return
+        }
+        let (_, suite) = play.rt.extractFloorSuite(Int(where_))
+        XCTAssertEqual(suite, 40)
+        XCTAssertNotEqual(who, Glider4Importer.exitHouseWho)
+
+        let glider = play.theGlider
+        play.flagGliderNormal(glider)
+        glider.dest = QDRect(
+            x: Int(thirdIntake.bounds.left)
+                + (thirdIntake.bounds.width - GC.gliderWide) / 2,
+            y: Int(thirdIntake.bounds.top)
+                + (thirdIntake.bounds.height - GC.gliderHigh) / 2,
+            width: GC.gliderWide, height: GC.gliderHigh)
+        glider.whole = glider.dest
+
+        for _ in 0..<12 where play.thisRoomNumber == 39 {
+            play.stepFrame()
+        }
+        XCTAssertEqual(play.thisRoomNumber, 40)
+        XCTAssertFalse(play.gameOver, "Third Monty Hall intake incorrectly finished the house")
+    }
+
+    func testOldTheHouseSaveUpgradesToLinkedTopology() throws {
+        let g4Houses = AssetStore.bundledGlider4Houses
+        guard let theHouse = g4Houses.first(where: { $0.name == "The House" }) else {
+            throw XCTSkip("The House missing")
+        }
+        let firstPart = try Data(contentsOf: theHouse.url)
+        var savedHouse = try Glider4Importer.importHouse(firstPart, name: theHouse.name)
+        savedHouse.rooms[0].visited = 1
+
+        let bundle = try Glider4Bundle.makeBundle(from: theHouse.url, name: theHouse.name)
+        let currentData = try Data(contentsOf: bundle.houseDataURL)
+        let currentHouse = try HouseFile.read(currentData)
+        let upgraded = SavedGameStore.upgradeHouseState(savedHouse, using: currentHouse)
+
+        XCTAssertEqual(upgraded.rooms.count, 63)
+        XCTAssertEqual(upgraded.rooms[0].visited, 1)
+        let montyIntakes = upgraded.rooms[39].objects.compactMap { object -> HouseObject? in
+            guard let object, object.what == ObjectWhat.ceilingTrans else { return nil }
+            return object
+        }.sorted { left, right in
+            guard case let .transport(leftPoint, _, _, _, _) = left.data,
+                  case let .transport(rightPoint, _, _, _, _) = right.data else {
+                return false
+            }
+            return leftPoint.h < rightPoint.h
+        }
+        XCTAssertEqual(montyIntakes.count, 4)
+        guard montyIntakes.count >= 3,
+              case let .transport(_, _, where_, who, _) = montyIntakes[2].data else {
+            return
+        }
+        let (_, suite) = HouseRuntime(house: upgraded).extractFloorSuite(Int(where_))
+        XCTAssertEqual(suite, 40)
+        XCTAssertNotEqual(who, Glider4Importer.exitHouseWho)
     }
 
     func testUpStaircaseTransports() throws {

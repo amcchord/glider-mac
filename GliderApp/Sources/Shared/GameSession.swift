@@ -365,7 +365,11 @@ final class GameSession: ObservableObject {
         }
         stopTimer()
         inputMixer.reset()
-        rt.house = state.house
+        var restoredHouse = state.house
+        if isGlider4House {
+            restoredHouse = SavedGameStore.upgradeHouseState(state.house, using: rt.house)
+        }
+        rt.house = restoredHouse
         play = GamePlay(rt: rt, sprites: sprites)
         wireCallbacks()
         play.newGame()
@@ -381,7 +385,7 @@ final class GameSession: ObservableObject {
         pendingHighScoreID = nil
         pendingHighScoreRank = nil
         pendingHighScoreName = ""
-        play.rt.house = state.house
+        play.rt.house = restoredHouse
         play.forceThisRoom(state.roomNumber)
         play.theGlider.dest = state.gliderDest
         play.theGlider.whole = state.gliderDest

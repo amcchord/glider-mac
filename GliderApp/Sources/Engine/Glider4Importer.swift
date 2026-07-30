@@ -41,6 +41,17 @@ enum Glider4Importer {
         var objects: [G4Object] = []
     }
 
+    struct G4FileInfo {
+        var nextFile = ""
+        var firstFile = ""
+    }
+
+    private struct Segment {
+        var rooms: [G4Room]
+        var count: Int
+        var base: Int
+    }
+
     private struct PendingTransport {
         var roomIndex: Int  // converted room index
         var slot: Int  // converted object slot of the transport
@@ -58,6 +69,28 @@ enum Glider4Importer {
         var r = BinaryReader(data)
         guard let version = try? r.s16() else { return false }
         return version == 0x0100
+    }
+
+    static func fileInfo(_ data: Data) throws -> G4FileInfo {
+        var r = BinaryReader(data)
+        _ = try r.s16()  // version
+        _ = try r.s16()  // numberOfRooms
+        _ = try r.s32()  // timeStamp
+        for _ in 0..<20 { _ = try r.s32() }
+        for _ in 0..<20 { _ = try r.s16() }
+        for _ in 0..<20 { _ = try r.bytes(26) }
+        for _ in 0..<20 { _ = try r.bytes(26) }
+        _ = try r.bytes(34)  // pictFile
+        let nextFile = decodeFileName(try r.bytes(34))
+        let firstFile = decodeFileName(try r.bytes(34))
+        return G4FileInfo(nextFile: nextFile, firstFile: firstFile)
+    }
+
+    private static func decodeFileName(_ bytes: [UInt8]) -> String {
+        guard !bytes.isEmpty else { return "" }
+        let length = min(Int(bytes[0]), bytes.count - 1)
+        guard length > 0 else { return "" }
+        return String(bytes: bytes[1...length], encoding: .macOSRoman) ?? ""
     }
 
     static func parseRooms(_ data: Data) throws -> (rooms: [G4Room], count: Int) {
@@ -108,11 +141,28 @@ enum Glider4Importer {
     }
 
     static func importHouse(_ data: Data, name: String) throws -> House {
-        guard data.count == fileSize else {
+        try importHouse([data], name: name)
+    }
+
+    /// Joins the linked files that Glider 4 treated as one long house.
+    /// Destinations above a segment's room count address its next file;
+    /// for example, room 40's destination 41 means room 1 of part two.
+    static func importHouse(_ files: [Data], name: String) throws -> House {
+        guard !files.isEmpty else {
             throw HouseFileError.truncated
         }
-        let (g4Rooms, numberOfRooms) = try parseRooms(data)
-        let roomCount = max(1, min(40, numberOfRooms))
+
+        var segments: [Segment] = []
+        var nextBase = 0
+        for data in files {
+            guard data.count == fileSize else {
+                throw HouseFileError.truncated
+            }
+            let (rooms, numberOfRooms) = try parseRooms(data)
+            let count = max(1, min(40, numberOfRooms))
+            segments.append(Segment(rooms: rooms, count: count, base: nextBase))
+            nextBase += count
+        }
 
         var house = House.empty(name: name)
         house.banner = PascalString("Welcome to \(name)! (imported from Glider 4.0)", capacity: 256)
@@ -121,25 +171,30 @@ enum Glider4Importer {
         house.initial = QDPoint(v: 50, h: 24)
 
         var converted: [ConvertedRoom] = []
-        for (index, g4Room) in g4Rooms.prefix(roomCount).enumerated() {
-            // A final room with an open right wall exits (wins) the house in
-            // Glider 4; the converted room keeps the wall solid and carries
-            // an exit transport there instead.
-            var isExitRight = false
-            if index == roomCount - 1, g4Room.rightOpen {
-                isExitRight = true
+        for (segmentIndex, segment) in segments.enumerated() {
+            for (localIndex, g4Room) in segment.rooms.prefix(segment.count).enumerated() {
+                let globalIndex = segment.base + localIndex
+                // Only the last room of the last linked file wins through
+                // its right wall. Earlier file boundaries continue forward.
+                var isExitRight = false
+                if segmentIndex == segments.count - 1,
+                   localIndex == segment.count - 1,
+                   g4Room.rightOpen {
+                    isExitRight = true
+                }
+                converted.append(convertRoom(
+                    g4Room, suite: globalIndex, exitRight: isExitRight))
             }
-            converted.append(convertRoom(g4Room, suite: index, exitRight: isExitRight))
         }
 
         // Resolve duct / exit rect / stair destinations now that all rooms
         // and their arrival slots exist.
         for convertedRoom in converted {
             for pending in convertedRoom.pending {
-                let destIndex = pending.destRoom - 1  // to 0-based
                 var combo = Int16(-1)
                 var who: UInt8 = 255
-                if destIndex >= 0, destIndex < converted.count {
+                if let destIndex = destinationIndex(
+                    pending.destRoom, fromRoom: pending.roomIndex, segments: segments) {
                     combo = Int16(HouseRuntime.mergeFloorSuite(floor: GC.numUndergroundFloors, suite: destIndex))
                     who = UInt8(clamping: converted[destIndex].arrivalSlot)
                 } else {
@@ -158,6 +213,26 @@ enum Glider4Importer {
         house.rooms = converted.map(\.room)
         house.timeStamp = Int32(Date().timeIntervalSinceReferenceDate)
         return house
+    }
+
+    private static func destinationIndex(
+        _ destination: Int, fromRoom roomIndex: Int, segments: [Segment]
+    ) -> Int? {
+        guard destination > 0,
+              let segmentIndex = segments.firstIndex(where: { segment in
+                  roomIndex >= segment.base && roomIndex < segment.base + segment.count
+              }) else {
+            return nil
+        }
+        let segment = segments[segmentIndex]
+        if destination <= segment.count {
+            return segment.base + destination - 1
+        }
+        guard segmentIndex + 1 < segments.count else { return nil }
+        let nextSegment = segments[segmentIndex + 1]
+        let nextRoom = destination - segment.count
+        guard nextRoom >= 1, nextRoom <= nextSegment.count else { return nil }
+        return nextSegment.base + nextRoom - 1
     }
 
     private static func convertRoom(_ g4: G4Room, suite: Int, exitRight: Bool) -> ConvertedRoom {

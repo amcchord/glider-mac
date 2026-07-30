@@ -55,9 +55,46 @@ enum Glider4Bundle {
         1028: [Snd.transOut],                   // Carriage Return (whoosh)
     ]
 
-    /// Converts and writes a bundle; returns the HouseBundle to open.
+    /// Loads the selected file plus each classic `nextFile` sibling and
+    /// converts the complete chain into one playable modern house.
+    static func makeBundle(from sourceURL: URL, name: String) throws -> HouseBundle {
+        var files: [Data] = []
+        var currentURL = sourceURL
+        var visited = Set<String>()
+
+        while true {
+            let standardized = currentURL.standardizedFileURL.path
+            guard !visited.contains(standardized) else { break }
+            visited.insert(standardized)
+
+            let data = try Data(contentsOf: currentURL)
+            guard Glider4Importer.looksLikeGlider4House(data) else {
+                throw HouseFileError.badVersion(0)
+            }
+            files.append(data)
+
+            let link = try Glider4Importer.fileInfo(data).nextFile
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if link.isEmpty || link.caseInsensitiveCompare("nil") == .orderedSame {
+                break
+            }
+            guard let continuation = continuationURL(named: link, beside: currentURL) else {
+                break
+            }
+            currentURL = continuation
+        }
+
+        return try makeBundle(fromFiles: files, name: name)
+    }
+
+    /// Converts one standalone file. Kept for tests and callers that only
+    /// possess the bytes; URL-based callers should use the chain-aware API.
     static func makeBundle(from data: Data, name: String) throws -> HouseBundle {
-        let house = try Glider4Importer.importHouse(data, name: name)
+        try makeBundle(fromFiles: [data], name: name)
+    }
+
+    private static func makeBundle(fromFiles files: [Data], name: String) throws -> HouseBundle {
+        let house = try Glider4Importer.importHouse(files, name: name)
 
         let bundleDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("\(name).glider-house", isDirectory: true)
@@ -106,5 +143,23 @@ enum Glider4Bundle {
         }
 
         return HouseBundle(name: name, url: bundleDir)
+    }
+
+    private static func continuationURL(named name: String, beside sourceURL: URL) -> URL? {
+        let directory = sourceURL.deletingLastPathComponent()
+        let exact = directory.appendingPathComponent(name)
+        if FileManager.default.fileExists(atPath: exact.path) {
+            return exact
+        }
+        let withExtension = directory.appendingPathComponent(name).appendingPathExtension("glider4")
+        if FileManager.default.fileExists(atPath: withExtension.path) {
+            return withExtension
+        }
+
+        let contents = (try? FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: nil)) ?? []
+        return contents.first { url in
+            url.deletingPathExtension().lastPathComponent.caseInsensitiveCompare(name) == .orderedSame
+        }
     }
 }

@@ -48,4 +48,33 @@ enum SavedGameStore {
     static func delete(houseName: String) {
         try? FileManager.default.removeItem(at: url(for: houseName))
     }
+
+    /// Carries mutable room/object state from an older converted house into
+    /// a newer topology. Structural transports come from the new house so
+    /// corrected links are not overwritten by a saved conversion bug.
+    static func upgradeHouseState(_ saved: House, using current: House) -> House {
+        guard current.rooms.count > saved.rooms.count,
+              current.rooms.first?.name == saved.rooms.first?.name else {
+            return saved
+        }
+
+        var upgraded = current
+        for roomIndex in saved.rooms.indices {
+            let savedRoom = saved.rooms[roomIndex]
+            upgraded.rooms[roomIndex].visited = savedRoom.visited
+            for slot in savedRoom.objects.indices {
+                guard let savedObject = savedRoom.objects[slot],
+                      let currentObject = upgraded.rooms[roomIndex].objects[slot],
+                      savedObject.what == currentObject.what else {
+                    continue
+                }
+                if case .transport = currentObject.data {
+                    continue
+                }
+                upgraded.rooms[roomIndex].objects[slot] = savedObject
+            }
+            upgraded.rooms[roomIndex].objectsDidChange()
+        }
+        return upgraded
+    }
 }
