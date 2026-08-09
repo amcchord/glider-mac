@@ -197,6 +197,7 @@ struct GameView: View {
         explorerDocument = HouseExplorerDocument(
             bundle: session.bundle,
             runtime: session.rt,
+            sprites: session.sprites,
             isGlider4: session.isGlider4House,
             currentRoom: session.play.thisRoomNumber)
     }

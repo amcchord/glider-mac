@@ -37,6 +37,7 @@ struct HouseExplorerSheet: View {
 
             HouseExplorerView(
                 map: document.map,
+                thumbnails: document.thumbnails,
                 initiallySelectedRoom: document.initiallySelectedRoom)
         }
         .background(Color.black)
@@ -56,6 +57,7 @@ struct HouseExplorerView: View {
     private static let roomStep = CGSize(width: 244, height: 182)
 
     let map: HouseExplorerMap
+    let thumbnails: [Int: CGImage]
     @State private var selectedRoom: Int?
     @State private var scale: CGFloat = 1
     @State private var scaleAtMagnifyStart: CGFloat = 1
@@ -66,8 +68,13 @@ struct HouseExplorerView: View {
         .stairs, .duct, .airControl,
     ]
 
-    init(map: HouseExplorerMap, initiallySelectedRoom: Int? = nil) {
+    init(
+        map: HouseExplorerMap,
+        thumbnails: [Int: CGImage] = [:],
+        initiallySelectedRoom: Int? = nil
+    ) {
         self.map = map
+        self.thumbnails = thumbnails
         var initialRoom = initiallySelectedRoom
         if initialRoom == nil {
             initialRoom = map.firstRoomNumber ?? map.rooms.first?.id
@@ -219,7 +226,7 @@ struct HouseExplorerView: View {
                                 .background(Color.green.opacity(0.25), in: Capsule())
                         }
                     }
-                    Text("Room \(room.id + 1) • Floor \(room.floor), Suite \(room.suite)")
+                    Text(roomLocation(room))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -286,7 +293,6 @@ struct HouseExplorerView: View {
         let selected = room.id == selectedRoom
         let width = Self.roomSize.width * scale
         let height = Self.roomSize.height * scale
-        let nameSize = max(7, min(16, 15 * scale))
         var fill = Color(red: 0.16, green: 0.18, blue: 0.22)
         if !room.isStructure {
             fill = Color(red: 0.12, green: 0.2, blue: 0.2)
@@ -303,6 +309,10 @@ struct HouseExplorerView: View {
             border = Color.white.opacity(0.95)
             borderWidth = 2.5
         }
+        var thumbnailOpacity = 0.86
+        if selected {
+            thumbnailOpacity = 1
+        }
 
         return ZStack {
             RoundedRectangle(cornerRadius: max(2, 11 * scale))
@@ -312,28 +322,41 @@ struct HouseExplorerView: View {
                         .stroke(border, lineWidth: borderWidth)
                 }
 
-            if width >= 26 && height >= 18 {
-                VStack(spacing: max(1, 3 * scale)) {
-                    Text(room.name)
-                        .font(.system(size: nameSize, weight: .semibold, design: .rounded))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.65)
-                    if scale >= 0.34 {
-                        Text("F\(room.floor)  S\(room.suite)  •  #\(room.id + 1)")
-                            .font(.system(
-                                size: max(7, min(11, 10 * scale)),
-                                design: .monospaced))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
-                .padding(max(2, 8 * scale))
+            if let thumbnail = thumbnails[room.id] {
+                Image(decorative: thumbnail, scale: 1)
+                    .resizable()
+                    .interpolation(.none)
+                    .clipShape(RoundedRectangle(cornerRadius: max(2, 10 * scale)))
+                    .padding(max(1, 3 * scale))
+                    .opacity(thumbnailOpacity)
+            } else if width >= 26 && height >= 18 {
+                Text("#\(room.id + 1)")
+                    .font(.system(
+                        size: max(7, min(15, 13 * scale)),
+                        weight: .semibold,
+                        design: .monospaced))
+            }
+
+            if scale >= 0.28 {
+                Text("\(room.id + 1)")
+                    .font(.system(
+                        size: max(7, min(11, 9 * scale)),
+                        weight: .bold,
+                        design: .monospaced))
+                    .foregroundStyle(Color.white)
+                    .padding(.horizontal, max(2, 4 * scale))
+                    .padding(.vertical, max(1, 2 * scale))
+                    .background(Color.black.opacity(0.72), in: Capsule())
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                    .padding(max(1, 5 * scale))
             }
 
             if room.isFirstRoom {
-                Text("★")
-                    .font(.system(size: max(7, 13 * scale), weight: .bold))
+                Image(systemName: "star.fill")
+                    .font(.system(size: max(7, 11 * scale), weight: .bold))
                     .foregroundStyle(Color.green)
+                    .padding(max(2, 4 * scale))
+                    .background(Color.black.opacity(0.72), in: Circle())
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .padding(max(1, 5 * scale))
             }
@@ -484,7 +507,7 @@ struct HouseExplorerView: View {
         let bounds = mapBounds
         let logicalX = CGFloat(room.suite - bounds.minSuite) * Self.roomStep.width
             + Self.roomSize.width / 2
-        let logicalY = CGFloat(room.floor - bounds.minFloor) * Self.roomStep.height
+        let logicalY = CGFloat(bounds.maxFloor - room.floor) * Self.roomStep.height
             + Self.roomSize.height / 2
         let logicalCenterX = bounds.width / 2
         let logicalCenterY = bounds.height / 2
@@ -575,7 +598,7 @@ struct HouseExplorerView: View {
     }
 
     private var mapBounds: (
-        minFloor: Int, minSuite: Int, width: CGFloat, height: CGFloat
+        minFloor: Int, maxFloor: Int, minSuite: Int, width: CGFloat, height: CGFloat
     ) {
         let minFloor = map.rooms.map(\.floor).min() ?? 0
         let maxFloor = map.rooms.map(\.floor).max() ?? 0
@@ -583,14 +606,14 @@ struct HouseExplorerView: View {
         let maxSuite = map.rooms.map(\.suite).max() ?? 0
         let width = CGFloat(maxSuite - minSuite) * Self.roomStep.width + Self.roomSize.width
         let height = CGFloat(maxFloor - minFloor) * Self.roomStep.height + Self.roomSize.height
-        return (minFloor, minSuite, max(1, width), max(1, height))
+        return (minFloor, maxFloor, minSuite, max(1, width), max(1, height))
     }
 
     private func logicalOffset(for room: HouseExplorerRoom) -> CGPoint {
         let bounds = mapBounds
         let logicalX = CGFloat(room.suite - bounds.minSuite) * Self.roomStep.width
             + Self.roomSize.width / 2
-        let logicalY = CGFloat(room.floor - bounds.minFloor) * Self.roomStep.height
+        let logicalY = CGFloat(bounds.maxFloor - room.floor) * Self.roomStep.height
             + Self.roomSize.height / 2
         return CGPoint(x: logicalX - bounds.width / 2, y: logicalY - bounds.height / 2)
     }
@@ -612,6 +635,13 @@ struct HouseExplorerView: View {
             }
         }
         return parts.joined(separator: " • ")
+    }
+
+    private func roomLocation(_ room: HouseExplorerRoom) -> String {
+        if map.isGlider4 {
+            return "Room \(room.id + 1) • Floor \(room.floor)"
+        }
+        return "Room \(room.id + 1) • Floor \(room.floor), Suite \(room.suite)"
     }
 
     private func toggleConnectionKind(_ kind: HouseExplorerConnectionKind) {
