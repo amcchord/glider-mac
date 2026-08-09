@@ -6,6 +6,7 @@ struct GameView: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var session: GameSession
     @State private var showHighScores = false
+    @State private var explorerDocument: HouseExplorerDocument?
 
     var body: some View {
         ZStack {
@@ -36,6 +37,9 @@ struct GameView: View {
                         Button("High Scores") {
                             showHighScores = true
                         }
+                        Button("Explore House") {
+                            showExplorer()
+                        }
                     }
                     .padding(.top, 8)
                 }
@@ -54,6 +58,9 @@ struct GameView: View {
                         }
                         Button("High Scores") {
                             showHighScores = true
+                        }
+                        Button("Explore House") {
+                            showExplorer()
                         }
                     }
                     .padding(.top, 8)
@@ -83,6 +90,12 @@ struct GameView: View {
             .padding(16)
             .frame(width: 760, height: 540)
             .background(Color.black)
+        }
+        .sheet(item: $explorerDocument) { document in
+            HouseExplorerSheet(
+                document: document,
+                onDismiss: { explorerDocument = nil })
+                .frame(minWidth: 820, idealWidth: 1040, minHeight: 580, idealHeight: 720)
         }
     }
 
@@ -136,6 +149,9 @@ struct GameView: View {
                 Button("High Scores") {
                     showHighScores = true
                 }
+                Button("Explore House") {
+                    showExplorer()
+                }
                 Button("Play Again") {
                     session.startNewGame()
                 }
@@ -175,6 +191,14 @@ struct GameView: View {
         .padding(32)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
         .shadow(radius: 20)
+    }
+
+    private func showExplorer() {
+        explorerDocument = HouseExplorerDocument(
+            bundle: session.bundle,
+            runtime: session.rt,
+            isGlider4: session.isGlider4House,
+            currentRoom: session.play.thisRoomNumber)
     }
 }
 

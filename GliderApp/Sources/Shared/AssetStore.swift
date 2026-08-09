@@ -40,6 +40,33 @@ struct HouseBundle: Identifiable, Hashable {
         }
         return nil
     }
+
+    /// Resolve an original Glider 4 file to the same temporary playable
+    /// bundle used by the game. Callers can then treat both house eras alike.
+    func resolvingGlider4() -> HouseBundle {
+        guard url.pathExtension == "glider4" || !url.hasDirectoryPath,
+              let data = try? Data(contentsOf: url),
+              Glider4Importer.looksLikeGlider4House(data),
+              let converted = try? Glider4Bundle.makeBundle(from: url, name: name) else {
+            return self
+        }
+        return converted
+    }
+
+    func loadBoundsResource() -> [Int: [Int]] {
+        guard let boundsURL,
+              let data = try? Data(contentsOf: boundsURL),
+              let values = try? JSONSerialization.jsonObject(with: data) as? [String: [Int]] else {
+            return [:]
+        }
+        var result: [Int: [Int]] = [:]
+        for (key, value) in values {
+            if let id = Int(key) {
+                result[id] = value
+            }
+        }
+        return result
+    }
 }
 
 /// Loads game art and sounds by classic resource ID, with per-house overrides.

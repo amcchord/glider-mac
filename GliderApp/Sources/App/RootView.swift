@@ -7,24 +7,12 @@ final class AppModel: ObservableObject {
 
     func openHouse(_ bundle: HouseBundle) {
         editorModel = nil
-        session = GameSession(bundle: resolveGlider4(bundle))
-    }
-
-    /// Raw Glider 4.0 house files are converted to a playable bundle with
-    /// era artwork and sounds.
-    private func resolveGlider4(_ bundle: HouseBundle) -> HouseBundle {
-        guard bundle.url.pathExtension == "glider4" || !bundle.url.hasDirectoryPath,
-              let data = try? Data(contentsOf: bundle.url),
-              Glider4Importer.looksLikeGlider4House(data),
-              let converted = try? Glider4Bundle.makeBundle(from: bundle.url, name: bundle.name) else {
-            return bundle
-        }
-        return converted
+        session = GameSession(bundle: bundle.resolvingGlider4())
     }
 
     func editHouse(_ bundle: HouseBundle) {
         session = nil
-        editorModel = EditorModel(bundle: resolveGlider4(bundle))
+        editorModel = EditorModel(bundle: bundle.resolvingGlider4())
     }
 
     func backToPicker() {
@@ -73,6 +61,7 @@ struct HousePickerView: View {
     @State private var houses: [HouseBundle] = []
     @State private var glider4Houses: [HouseBundle] = []
     @State private var selection: HouseBundle?
+    @State private var explorerDocument: HouseExplorerDocument?
 
     var body: some View {
         HSplitView {
@@ -128,6 +117,13 @@ struct HousePickerView: View {
                     }
                     .disabled(selection == nil)
 
+                    Button("Explore House") {
+                        if let selection {
+                            explorerDocument = HouseExplorerDocument.load(bundle: selection)
+                        }
+                    }
+                    .disabled(selection == nil)
+
                     Spacer()
 
                     Button {
@@ -152,9 +148,24 @@ struct HousePickerView: View {
             glider4Houses = AssetStore.bundledGlider4Houses
             selection = houses.first { $0.name == "Slumberland" } ?? houses.first
             MusicPlayer.shared.stop()
+            if let name = UserDefaults.standard.string(forKey: "autoexploreHouse"),
+               let house = (houses + glider4Houses).first(where: { $0.name == name }) {
+                explorerDocument = HouseExplorerDocument.load(bundle: house)
+            }
         }
         .onDisappear {
             MusicPlayer.shared.stop()
+        }
+        .sheet(item: $explorerDocument) { document in
+            HouseExplorerSheet(
+                document: document,
+                onDismiss: { explorerDocument = nil },
+                onPlay: {
+                    explorerDocument = nil
+                    model.openHouse(document.bundle)
+                    model.session?.startNewGame()
+                })
+                .frame(minWidth: 820, idealWidth: 1040, minHeight: 580, idealHeight: 720)
         }
     }
 

@@ -10,6 +10,7 @@ struct MobileGameView: View {
     @StateObject private var touch = TouchControlsModel()
     @StateObject private var gameController = GameControllerInput()
     @State private var showHighScores = UserDefaults.standard.bool(forKey: "autohighscores")
+    @State private var explorerDocument: HouseExplorerDocument?
 
     var body: some View {
         GeometryReader { geo in
@@ -52,6 +53,11 @@ struct MobileGameView: View {
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
             gameController.detach()
+        }
+        .fullScreenCover(item: $explorerDocument) { document in
+            HouseExplorerSheet(
+                document: document,
+                onDismiss: { explorerDocument = nil })
         }
     }
 
@@ -101,6 +107,10 @@ struct MobileGameView: View {
                         showHighScores = true
                     }
                     .buttonStyle(.bordered)
+                    Button("Explore") {
+                        showExplorer()
+                    }
+                    .buttonStyle(.bordered)
                 }
                 .padding(.top, 4)
             }
@@ -123,6 +133,10 @@ struct MobileGameView: View {
                     .buttonStyle(.bordered)
                     Button("High Scores") {
                         showHighScores = true
+                    }
+                    .buttonStyle(.bordered)
+                    Button("Explore") {
+                        showExplorer()
                     }
                     .buttonStyle(.bordered)
                 }
@@ -200,6 +214,10 @@ struct MobileGameView: View {
                     showHighScores = true
                 }
                 .buttonStyle(.bordered)
+                Button("Explore") {
+                    showExplorer()
+                }
+                .buttonStyle(.bordered)
                 Button("Play Again") {
                     session.startNewGame()
                 }
@@ -259,5 +277,13 @@ struct MobileGameView: View {
         .padding(24)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
         .shadow(radius: 20)
+    }
+
+    private func showExplorer() {
+        explorerDocument = HouseExplorerDocument(
+            bundle: session.bundle,
+            runtime: session.rt,
+            isGlider4: session.isGlider4House,
+            currentRoom: session.play.thisRoomNumber)
     }
 }

@@ -9,25 +9,13 @@ final class MobileAppModel: ObservableObject {
     /// Returns false when the house could not be loaded.
     @discardableResult
     func openHouse(_ bundle: HouseBundle) -> Bool {
-        guard let newSession = GameSession(bundle: resolveGlider4(bundle)) else {
+        guard let newSession = GameSession(bundle: bundle.resolvingGlider4()) else {
             return false
         }
         session = newSession
         newSession.startNewGame()
         UserDefaults.standard.set(bundle.name, forKey: "lastPlayedHouse")
         return true
-    }
-
-    /// Raw Glider 4.0 house files are converted to a playable bundle with
-    /// era artwork and sounds.
-    private func resolveGlider4(_ bundle: HouseBundle) -> HouseBundle {
-        guard bundle.url.pathExtension == "glider4" || !bundle.url.hasDirectoryPath,
-              let data = try? Data(contentsOf: bundle.url),
-              Glider4Importer.looksLikeGlider4House(data),
-              let converted = try? Glider4Bundle.makeBundle(from: bundle.url, name: bundle.name) else {
-            return bundle
-        }
-        return converted
     }
 
     func backToPicker() {
@@ -82,6 +70,7 @@ struct MobileHousePickerView: View {
     @State private var showImporter = false
     @State private var showOpenError = false
     @State private var didAutostart = false
+    @State private var explorerDocument: HouseExplorerDocument?
 
     var body: some View {
         HStack(spacing: 0) {
@@ -187,6 +176,17 @@ struct MobileHousePickerView: View {
         .alert("Couldn't open that house.", isPresented: $showOpenError) {
             Button("OK", role: .cancel) {}
         }
+        .fullScreenCover(item: $explorerDocument) { document in
+            HouseExplorerSheet(
+                document: document,
+                onDismiss: { explorerDocument = nil },
+                onPlay: {
+                    explorerDocument = nil
+                    if !model.openHouse(document.bundle) {
+                        showOpenError = true
+                    }
+                })
+        }
     }
 
     private var musicIconName: String {
@@ -197,18 +197,34 @@ struct MobileHousePickerView: View {
     }
 
     private func houseRow(_ house: HouseBundle) -> some View {
-        Button {
-            if !model.openHouse(house) {
-                showOpenError = true
+        HStack(spacing: 8) {
+            Button {
+                if !model.openHouse(house) {
+                    showOpenError = true
+                }
+            } label: {
+                HStack {
+                    Text(house.name)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
-        } label: {
-            HStack {
-                Text(house.name)
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            .buttonStyle(.plain)
+
+            Button {
+                if let document = HouseExplorerDocument.load(bundle: house) {
+                    explorerDocument = document
+                } else {
+                    showOpenError = true
+                }
+            } label: {
+                Image(systemName: "map")
+                    .frame(width: 30, height: 30)
             }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Explore \(house.name)")
         }
         .listRowBackground(Color.clear)
     }
@@ -225,8 +241,16 @@ struct MobileHousePickerView: View {
     /// straight into a house. `-autoplay 1`, `-autogameover 1`, and
     /// `-autohighscores 1` expose states needed for headless visual checks.
     private func autostartIfRequested() {
-        guard !didAutostart,
-              let name = UserDefaults.standard.string(forKey: "autostartHouse"),
+        guard !didAutostart else {
+            return
+        }
+        if let explorerName = UserDefaults.standard.string(forKey: "autoexploreHouse"),
+           let explorerHouse = (houses + glider4Houses).first(where: { $0.name == explorerName }) {
+            didAutostart = true
+            explorerDocument = HouseExplorerDocument.load(bundle: explorerHouse)
+            return
+        }
+        guard let name = UserDefaults.standard.string(forKey: "autostartHouse"),
               let house = (houses + glider4Houses).first(where: { $0.name == name }) else {
             return
         }
