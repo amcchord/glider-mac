@@ -165,7 +165,11 @@ struct HousePickerView: View {
                     model.openHouse(document.bundle)
                     model.session?.startNewGame()
                 })
-                .frame(minWidth: 820, idealWidth: 1040, minHeight: 580, idealHeight: 720)
+                .frame(
+                    idealWidth: 1040,
+                    maxWidth: .infinity,
+                    idealHeight: 720,
+                    maxHeight: .infinity)
         }
     }
 

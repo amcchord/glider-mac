@@ -71,6 +71,12 @@ final class HouseExplorerTests: XCTestCase {
         XCTAssertEqual(positions[2]?.suite, positions[1]?.suite)
         XCTAssertEqual(positions[3]?.floor, positions[2]?.floor)
         XCTAssertEqual(positions[3]?.suite, (positions[2]?.suite ?? 0) + 1)
+
+        let upwardLink = map.connections.first(where: {
+            $0.sourceRoom == 1 && $0.destinationRoom == 2
+        })
+        XCTAssertEqual(upwardLink?.sourceTrigger.x, 196)
+        XCTAssertEqual(upwardLink?.sourceTrigger.y, 57)
     }
 
     func testExplorerBuildsRoomContentThumbnails() throws {
@@ -116,8 +122,14 @@ final class HouseExplorerTests: XCTestCase {
             runtime: HouseRuntime(house: house),
             isGlider4: false)
         XCTAssertEqual(map.rooms.count, 2)
-        XCTAssertTrue(map.connections.contains(where: { $0.kind == .stairs }))
-        XCTAssertTrue(map.connections.contains(where: { $0.kind == .duct }))
+        let stairs = map.connections.first(where: { $0.kind == .stairs })
+        let duct = map.connections.first(where: { $0.kind == .duct })
+        XCTAssertNotNil(stairs)
+        XCTAssertNotNil(duct)
+        XCTAssertEqual(stairs?.sourceTrigger.x, 100)
+        XCTAssertEqual(stairs?.sourceTrigger.y, 173)
+        XCTAssertEqual(duct?.sourceTrigger.x, 248)
+        XCTAssertEqual(duct?.sourceTrigger.y, 287)
     }
 
     private func room(name: String, suite: Int) -> Room {

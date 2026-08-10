@@ -35,6 +35,8 @@ struct HouseExplorerConnection: Identifiable {
     let sourceRoom: Int
     let destinationRoom: Int
     let kind: HouseExplorerConnectionKind
+    let sourceTrigger: CGPoint
+    let destinationTrigger: CGPoint?
     var bidirectional: Bool
 }
 
@@ -51,7 +53,12 @@ struct HouseExplorerMap {
         rooms.first(where: { $0.isFirstRoom })?.id
     }
 
-    init(name: String, runtime: HouseRuntime, isGlider4: Bool) {
+    init(
+        name: String,
+        runtime: HouseRuntime,
+        isGlider4: Bool,
+        customPictSize: (Int) -> QDRect? = { _ in nil }
+    ) {
         self.name = name
         self.isGlider4 = isGlider4
 
@@ -129,9 +136,15 @@ struct HouseExplorerMap {
                         suiteDelta: 0))
                 }
 
-                let lowRoom = min(sourceRoom.id, destinationRoom)
-                let highRoom = max(sourceRoom.id, destinationRoom)
-                let key = "\(kind.rawValue)-\(lowRoom)-\(highRoom)"
+                let destinationObject = runtime.objectLinked(object)
+                let sourceEndpoint = "\(sourceRoom.id)-\(objectIndex)"
+                let destinationEndpoint = "\(destinationRoom)-\(destinationObject)"
+                var firstEndpoint = sourceEndpoint
+                var secondEndpoint = destinationEndpoint
+                if firstEndpoint > secondEndpoint {
+                    swap(&firstEndpoint, &secondEndpoint)
+                }
+                let key = "\(kind.rawValue)-\(firstEndpoint)-\(secondEndpoint)"
                 if let existingIndex = connectionIndex[key] {
                     let existing = collected[existingIndex]
                     if existing.sourceRoom == destinationRoom,
@@ -142,12 +155,31 @@ struct HouseExplorerMap {
                 }
 
                 let id = "\(key)-\(sourceRoom.id)-\(objectIndex)"
+                let sourceTrigger = Self.triggerPoint(
+                    objectIndex: objectIndex,
+                    room: room,
+                    kind: kind,
+                    runtime: runtime,
+                    customPictSize: customPictSize)
+                var destinationTrigger: CGPoint?
+                if destinationObject >= 0,
+                   destinationObject < runtime.house.rooms[destinationRoom].objects.count,
+                   runtime.house.rooms[destinationRoom].objects[destinationObject] != nil {
+                    destinationTrigger = Self.triggerPoint(
+                        objectIndex: destinationObject,
+                        room: runtime.house.rooms[destinationRoom],
+                        kind: kind,
+                        runtime: runtime,
+                        customPictSize: customPictSize)
+                }
                 connectionIndex[key] = collected.count
                 collected.append(HouseExplorerConnection(
                     id: id,
                     sourceRoom: sourceRoom.id,
                     destinationRoom: destinationRoom,
                     kind: kind,
+                    sourceTrigger: sourceTrigger,
+                    destinationTrigger: destinationTrigger,
                     bidirectional: false))
             }
         }
@@ -260,6 +292,59 @@ struct HouseExplorerMap {
         return nil
     }
 
+    /// The overview uses the same authored object geometry as rendering so
+    /// link lines can identify the exact control or passage inside a room.
+    /// Imported Glider 4 stairs use an invisible transport immediately after
+    /// their visible custom PICT, so point at that artwork instead.
+    private static func triggerPoint(
+        objectIndex: Int,
+        room: Room,
+        kind: HouseExplorerConnectionKind,
+        runtime: HouseRuntime,
+        customPictSize: (Int) -> QDRect?
+    ) -> CGPoint {
+        var anchorIndex = objectIndex
+        if kind == .stairs,
+           objectIndex > 0,
+           let object = room.objects[objectIndex],
+           object.what == ObjectWhat.invisTrans,
+           let previous = room.objects[objectIndex - 1],
+           previous.what == ObjectWhat.customPict,
+           case let .appliance(_, pictID, _, _, _, _) = previous.data,
+           pictID == 3102 || pictID == 3103 {
+            anchorIndex = objectIndex - 1
+        }
+        guard let anchor = room.objects[anchorIndex] else {
+            return CGPoint(x: CGFloat(GC.roomWide) / 2, y: CGFloat(GC.tileHigh) / 2)
+        }
+        let rect = runtime.objectRect(anchor, customPictSize: customPictSize)
+        var x = CGFloat(Int(rect.left) + rect.width / 2)
+        var y = CGFloat(Int(rect.top) + rect.height / 2)
+        if rect.width <= 0 || rect.height <= 0 {
+            let topLeft = objectTopLeft(anchor)
+            x = CGFloat(topLeft.h)
+            y = CGFloat(topLeft.v)
+        }
+        x = min(CGFloat(GC.roomWide), max(0, x))
+        y = min(CGFloat(GC.tileHigh), max(0, y))
+        return CGPoint(x: x, y: y)
+    }
+
+    private static func objectTopLeft(_ object: HouseObject) -> QDPoint {
+        switch object.data {
+        case let .blower(topLeft, _, _, _, _, _),
+             let .bonus(topLeft, _, _, _, _),
+             let .transport(topLeft, _, _, _, _),
+             let .switchObj(topLeft, _, _, _, _),
+             let .light(topLeft, _, _, _, _, _),
+             let .appliance(topLeft, _, _, _, _, _),
+             let .enemy(topLeft, _, _, _, _, _):
+            return topLeft
+        case let .furniture(bounds, _), let .clutter(bounds, _):
+            return QDPoint(v: bounds.top, h: bounds.left)
+        }
+    }
+
     private static func connectionKind(
         object: HouseObject, index: Int, room: Room, runtime: HouseRuntime
     ) -> HouseExplorerConnectionKind? {
@@ -317,7 +402,16 @@ struct HouseExplorerDocument: Identifiable {
         currentRoom: Int? = nil
     ) {
         self.bundle = bundle
-        map = HouseExplorerMap(name: bundle.name, runtime: runtime, isGlider4: isGlider4)
+        map = HouseExplorerMap(
+            name: bundle.name,
+            runtime: runtime,
+            isGlider4: isGlider4,
+            customPictSize: { id in
+                guard let image = sprites.image(id) else {
+                    return nil
+                }
+                return QDRect(x: 0, y: 0, width: image.width, height: image.height)
+            })
         thumbnails = HouseExplorerThumbnailRenderer.render(
             rooms: map.rooms, runtime: runtime, sprites: sprites, isGlider4: isGlider4)
         initiallySelectedRoom = currentRoom

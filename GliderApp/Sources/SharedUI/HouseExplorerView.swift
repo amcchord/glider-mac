@@ -55,6 +55,7 @@ struct HouseExplorerSheet: View {
 struct HouseExplorerView: View {
     private static let roomSize = CGSize(width: 210, height: 132)
     private static let roomStep = CGSize(width: 244, height: 182)
+    private static let triggerDetailScale: CGFloat = 0.55
 
     let map: HouseExplorerMap
     let thumbnails: [Int: CGImage]
@@ -100,6 +101,16 @@ struct HouseExplorerView: View {
 
                     roomLayer(size: geo.size)
 
+                    if showsTriggerDetails {
+                        Canvas(rendersAsynchronously: true) { context, size in
+                            drawConnections(
+                                context: &context,
+                                size: size,
+                                useTriggerPoints: true)
+                        }
+                        .allowsHitTesting(false)
+                    }
+
                     VStack {
                         HStack(alignment: .top) {
                             legend
@@ -118,7 +129,6 @@ struct HouseExplorerView: View {
                 }
                 .onChange(of: geo.size) { _, newSize in
                     viewportSize = newSize
-                    prepareInitialView(in: newSize)
                 }
             }
 
@@ -261,6 +271,34 @@ struct HouseExplorerView: View {
         let roomByID = Dictionary(uniqueKeysWithValues: map.rooms.map { ($0.id, $0) })
         drawFloorLabels(context: &context, size: size)
 
+        if !showsTriggerDetails {
+            drawConnections(
+                roomByID: roomByID,
+                context: &context,
+                size: size,
+                useTriggerPoints: false)
+        }
+    }
+
+    private func drawConnections(
+        context: inout GraphicsContext,
+        size: CGSize,
+        useTriggerPoints: Bool
+    ) {
+        let roomByID = Dictionary(uniqueKeysWithValues: map.rooms.map { ($0.id, $0) })
+        drawConnections(
+            roomByID: roomByID,
+            context: &context,
+            size: size,
+            useTriggerPoints: useTriggerPoints)
+    }
+
+    private func drawConnections(
+        roomByID: [Int: HouseExplorerRoom],
+        context: inout GraphicsContext,
+        size: CGSize,
+        useTriggerPoints: Bool
+    ) {
         for connection in map.connections {
             if !visibleConnectionKinds.contains(connection.kind) {
                 continue
@@ -271,9 +309,9 @@ struct HouseExplorerView: View {
             }
             drawConnection(
                 connection, source: source, destination: destination,
-                context: &context, size: size)
+                context: &context, size: size,
+                useTriggerPoints: useTriggerPoints)
         }
-
     }
 
     private func roomLayer(size: CGSize) -> some View {
@@ -419,7 +457,8 @@ struct HouseExplorerView: View {
         source: HouseExplorerRoom,
         destination: HouseExplorerRoom,
         context: inout GraphicsContext,
-        size: CGSize
+        size: CGSize,
+        useTriggerPoints: Bool
     ) {
         let sourceCenter = screenPoint(for: source, size: size)
         let destinationCenter = screenPoint(for: destination, size: size)
@@ -431,7 +470,7 @@ struct HouseExplorerView: View {
             style.dash = [8, 5]
         }
 
-        if source.id == destination.id {
+        if source.id == destination.id && !useTriggerPoints {
             let roomRect = screenRect(for: source, size: size)
             var loop = Path()
             let start = CGPoint(x: roomRect.maxX - 18, y: roomRect.minY + 8)
@@ -447,10 +486,22 @@ struct HouseExplorerView: View {
             return
         }
 
-        let sourceEdge = edgePoint(from: sourceCenter, toward: destinationCenter)
-        let destinationEdge = edgePoint(from: destinationCenter, toward: sourceCenter)
-        let dx = destinationEdge.x - sourceEdge.x
-        let dy = destinationEdge.y - sourceEdge.y
+        var sourceEndpoint = edgePoint(from: sourceCenter, toward: destinationCenter)
+        var destinationEndpoint = edgePoint(from: destinationCenter, toward: sourceCenter)
+        if useTriggerPoints {
+            sourceEndpoint = screenPoint(
+                for: connection.sourceTrigger,
+                in: source,
+                size: size)
+            if let destinationTrigger = connection.destinationTrigger {
+                destinationEndpoint = screenPoint(
+                    for: destinationTrigger,
+                    in: destination,
+                    size: size)
+            }
+        }
+        let dx = destinationEndpoint.x - sourceEndpoint.x
+        let dy = destinationEndpoint.y - sourceEndpoint.y
         let distance = max(1, hypot(dx, dy))
         let normal = CGPoint(x: -dy / distance, y: dx / distance)
         var bend = min(90, distance * 0.18)
@@ -460,24 +511,56 @@ struct HouseExplorerView: View {
         if abs(dy) > abs(dx) {
             bend *= 0.55
         }
-        let control1 = CGPoint(
-            x: sourceEdge.x + dx * 0.34 + normal.x * bend,
-            y: sourceEdge.y + dy * 0.34 + normal.y * bend)
-        let control2 = CGPoint(
-            x: sourceEdge.x + dx * 0.66 + normal.x * bend,
-            y: sourceEdge.y + dy * 0.66 + normal.y * bend)
+        if source.id == destination.id {
+            bend = max(44, Self.roomSize.width * scale * 0.3)
+        }
+        var control1 = CGPoint(
+            x: sourceEndpoint.x + dx * 0.34 + normal.x * bend,
+            y: sourceEndpoint.y + dy * 0.34 + normal.y * bend)
+        var control2 = CGPoint(
+            x: sourceEndpoint.x + dx * 0.66 + normal.x * bend,
+            y: sourceEndpoint.y + dy * 0.66 + normal.y * bend)
+        if source.id == destination.id && hypot(dx, dy) < 4 {
+            let roomRect = screenRect(for: source, size: size)
+            control1 = CGPoint(x: roomRect.maxX + 54, y: roomRect.minY - 30)
+            control2 = CGPoint(x: roomRect.maxX + 54, y: roomRect.maxY + 30)
+        }
         var path = Path()
-        path.move(to: sourceEdge)
-        path.addCurve(to: destinationEdge, control1: control1, control2: control2)
+        path.move(to: sourceEndpoint)
+        path.addCurve(to: destinationEndpoint, control1: control1, control2: control2)
         context.stroke(path, with: .color(Color.black.opacity(0.72)),
                        style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
         context.stroke(path, with: .color(lineColor), style: style)
         drawArrow(
-            at: destinationEdge, from: control2, color: lineColor,
+            at: destinationEndpoint, from: control2, color: lineColor,
             context: &context)
         if connection.bidirectional {
-            drawArrow(at: sourceEdge, from: control1, color: lineColor, context: &context)
+            drawArrow(
+                at: sourceEndpoint,
+                from: control1,
+                color: lineColor,
+                context: &context)
+        } else if useTriggerPoints {
+            drawTriggerMarker(at: sourceEndpoint, color: lineColor, context: &context)
         }
+    }
+
+    private func drawTriggerMarker(
+        at point: CGPoint,
+        color: Color,
+        context: inout GraphicsContext
+    ) {
+        let diameter = max(7, min(12, 8 * scale))
+        let rect = CGRect(
+            x: point.x - diameter / 2,
+            y: point.y - diameter / 2,
+            width: diameter,
+            height: diameter)
+        context.fill(Path(ellipseIn: rect), with: .color(Color.black.opacity(0.82)))
+        context.stroke(
+            Path(ellipseIn: rect),
+            with: .color(color),
+            lineWidth: 2.5)
     }
 
     private func drawArrow(
@@ -525,6 +608,20 @@ struct HouseExplorerView: View {
             y: center.y - height / 2,
             width: width,
             height: height)
+    }
+
+    private func screenPoint(
+        for trigger: CGPoint,
+        in room: HouseExplorerRoom,
+        size: CGSize
+    ) -> CGPoint {
+        let inset = max(1, 3 * scale)
+        let contentRect = screenRect(for: room, size: size).insetBy(dx: inset, dy: inset)
+        let horizontal = min(1, max(0, trigger.x / CGFloat(GC.roomWide)))
+        let vertical = min(1, max(0, trigger.y / CGFloat(GC.tileHigh)))
+        return CGPoint(
+            x: contentRect.minX + contentRect.width * horizontal,
+            y: contentRect.minY + contentRect.height * vertical)
     }
 
     private func edgePoint(from center: CGPoint, toward other: CGPoint) -> CGPoint {
@@ -595,6 +692,10 @@ struct HouseExplorerView: View {
 
     private func clampedScale(_ proposed: CGFloat) -> CGFloat {
         max(0.045, min(4, proposed))
+    }
+
+    private var showsTriggerDetails: Bool {
+        scale >= Self.triggerDetailScale
     }
 
     private var mapBounds: (

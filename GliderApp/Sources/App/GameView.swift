@@ -95,7 +95,11 @@ struct GameView: View {
             HouseExplorerSheet(
                 document: document,
                 onDismiss: { explorerDocument = nil })
-                .frame(minWidth: 820, idealWidth: 1040, minHeight: 580, idealHeight: 720)
+                .frame(
+                    idealWidth: 1040,
+                    maxWidth: .infinity,
+                    idealHeight: 720,
+                    maxHeight: .infinity)
         }
     }
 
