@@ -7,7 +7,9 @@
 #
 # Prerequisites:
 #   - A "Developer ID Application" certificate in the login keychain.
-#   - Notary credentials stored in the keychain:
+#   - Notary credentials provided by either an App Store Connect API key
+#     (ASC_KEY_PATH, ASC_KEY_ID, ASC_ISSUER_ID; a Reference/AuthKey_*.p8
+#     file is discovered automatically) or stored in the keychain:
 #       xcrun notarytool store-credentials <profile> \
 #         --apple-id <apple-id> --team-id <team-id> --password <app-password>
 #     The profile defaults to "classicmac-notary" (shared with ClassicMac);
@@ -40,11 +42,27 @@ fi
 
 NOTARY_AUTH=(--keychain-profile "$PROFILE")
 if ! xcrun notarytool history "${NOTARY_AUTH[@]}" >/dev/null 2>&1; then
-  if [ -n "${NOTARY_APPLE_ID:-}" ] && [ -n "${NOTARY_TEAM_ID:-}" ] && [ -n "${NOTARY_PASSWORD:-}" ]; then
+  if [ -z "${ASC_KEY_PATH:-}" ]; then
+    for candidate in "$ROOT_DIR"/Reference/AuthKey_*.p8; do
+      if [ -f "$candidate" ]; then
+        ASC_KEY_PATH="$candidate"
+        key_file="$(basename "$candidate")"
+        key_id="${key_file#AuthKey_}"
+        ASC_KEY_ID="${ASC_KEY_ID:-${key_id%.p8}}"
+        ASC_ISSUER_ID="${ASC_ISSUER_ID:-69a6de74-3671-47e3-e053-5b8c7c11a4d1}"
+        break
+      fi
+    done
+  fi
+  if [ -n "${ASC_KEY_PATH:-}" ] && [ -n "${ASC_KEY_ID:-}" ] && [ -n "${ASC_ISSUER_ID:-}" ]; then
+    [ -f "$ASC_KEY_PATH" ] || die "App Store Connect API key not found at $ASC_KEY_PATH."
+    log "Keychain profile '$PROFILE' unavailable; using App Store Connect API key $ASC_KEY_ID"
+    NOTARY_AUTH=(--key "$ASC_KEY_PATH" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID")
+  elif [ -n "${NOTARY_APPLE_ID:-}" ] && [ -n "${NOTARY_TEAM_ID:-}" ] && [ -n "${NOTARY_PASSWORD:-}" ]; then
     log "Keychain profile '$PROFILE' unavailable; using NOTARY_* env credentials"
     NOTARY_AUTH=(--apple-id "$NOTARY_APPLE_ID" --team-id "$NOTARY_TEAM_ID" --password "$NOTARY_PASSWORD")
   else
-    die "Notary keychain profile '$PROFILE' is unavailable. Unlock the login keychain, run 'xcrun notarytool store-credentials $PROFILE', or set NOTARY_APPLE_ID, NOTARY_TEAM_ID and NOTARY_PASSWORD."
+    die "No notary credentials are available. Add an App Store Connect API key, run 'xcrun notarytool store-credentials $PROFILE', or set NOTARY_APPLE_ID, NOTARY_TEAM_ID and NOTARY_PASSWORD."
   fi
 fi
 
