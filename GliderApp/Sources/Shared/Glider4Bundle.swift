@@ -7,8 +7,13 @@ import Foundation
 /// its native size (clock 32x28, grease 32x29, candle 32x21, outlet 32x25
 /// and tea kettle 41x30 in added sheet columns, switches 18x26 in an added
 /// switch-sheet column).
-func applyGlider4Overrides(_ rt: HouseRuntime) {
+func applyGlider4Overrides(_ rt: HouseRuntime, bundle: HouseBundle? = nil) {
     rt.isGlider4Era = true
+    if let bundle,
+       let data = try? Data(contentsOf: bundle.url.appendingPathComponent("glider4.json")),
+       let rooms = try? JSONDecoder().decode([Glider4Importer.RoomMetadata].self, from: data) {
+        rt.glider4Rooms = rooms
+    }
     rt.objectRectOverrides[ObjectWhat.yellowClock] = QDRect(x: 0, y: 42, width: 32, height: 28)
     rt.objectRectOverrides[ObjectWhat.greaseRt] = QDRect(x: 88, y: 0, width: 32, height: 29)
     rt.objectRectOverrides[ObjectWhat.candle] = QDRect(x: 0, y: 179, width: 32, height: 21)
@@ -94,13 +99,16 @@ enum Glider4Bundle {
     }
 
     private static func makeBundle(fromFiles files: [Data], name: String) throws -> HouseBundle {
-        let house = try Glider4Importer.importHouse(files, name: name)
+        let imported = try Glider4Importer.importHouseWithMetadata(files, name: name)
+        let house = imported.house
 
         let bundleDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("\(name).glider-house", isDirectory: true)
         try? FileManager.default.removeItem(at: bundleDir)
         try FileManager.default.createDirectory(at: bundleDir, withIntermediateDirectories: true)
         try HouseFile.write(house).write(to: bundleDir.appendingPathComponent("house.dat"))
+        try JSONEncoder().encode(imported.metadata)
+            .write(to: bundleDir.appendingPathComponent("glider4.json"))
 
         guard let assets = Bundle.main.resourceURL?.appendingPathComponent("GameAssets") else {
             return HouseBundle(name: name, url: bundleDir)

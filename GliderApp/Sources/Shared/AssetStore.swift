@@ -114,6 +114,20 @@ final class AssetStore {
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
+    /// Continuation files are already included when opening their first
+    /// file. Present each complete house once, while keeping all files
+    /// available for existing saves and development tools.
+    static func startingGlider4Houses(from houses: [HouseBundle]) -> [HouseBundle] {
+        var continuations = Set<String>()
+        for house in houses {
+            guard let data = try? Data(contentsOf: house.url),
+                  let info = try? Glider4Importer.fileInfo(data) else { continue }
+            let link = info.nextFile.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if !link.isEmpty, link != "nil" { continuations.insert(link) }
+        }
+        return houses.filter { !continuations.contains($0.name.lowercased()) }
+    }
+
     func setHouse(_ bundle: HouseBundle?) {
         lock.lock()
         defer { lock.unlock() }

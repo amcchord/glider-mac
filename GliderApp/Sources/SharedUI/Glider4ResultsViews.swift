@@ -7,7 +7,7 @@ struct Glider4GameOverScreen: View {
     var onLetter: () -> Void = {}
 
     @State private var visibleLetters = 0
-    @State private var trailRows = 0
+    @State private var trailLetters = 0
 
     var body: some View {
         GeometryReader { geo in
@@ -21,17 +21,18 @@ struct Glider4GameOverScreen: View {
         .clipped()
         .task(id: score) {
             visibleLetters = 0
-            trailRows = 0
+            trailLetters = 0
             for count in 1...Glider4GameOverArtwork.wordSequence.count {
-                try? await Task.sleep(for: .milliseconds(90))
+                try? await Task.sleep(for: .milliseconds(100))
                 if Task.isCancelled { return }
                 visibleLetters = count
                 onLetter()
             }
-            for row in 1...20 {
-                try? await Task.sleep(for: .milliseconds(38))
+            // GameOver draws eight letters per row, one per 60 Hz tick.
+            for count in 1...160 {
+                try? await Task.sleep(for: .nanoseconds(16_666_667))
                 if Task.isCancelled { return }
-                trailRows = row
+                trailLetters = count
             }
         }
         .accessibilityElement(children: .ignore)
@@ -49,11 +50,11 @@ struct Glider4GameOverScreen: View {
             if Glider4GameOverArtwork.letters.count == 7 {
                 letterRow(row: 0, visibleCount: visibleLetters)
                     .offset(x: 113, y: 100)
-                if trailRows > 0 {
-                    ForEach(1...trailRows, id: \.self) { row in
+                if trailLetters > 0 {
+                    ForEach(1...20, id: \.self) { row in
                         letterRow(
                             row: row,
-                            visibleCount: Glider4GameOverArtwork.wordSequence.count)
+                            visibleCount: max(0, min(8, trailLetters - (row - 1) * 8)))
                             .offset(x: 113, y: CGFloat(100 + row * 8))
                     }
                 }
@@ -89,7 +90,11 @@ struct Glider4GameOverScreen: View {
     private func jitter(row: Int, letter: Int) -> CGFloat {
         guard row > 0 else { return 0 }
         let width = row * 2 + 1
-        return CGFloat((row * 17 + letter * 11) % width - row)
+        // Pascal offsets the current destination before each letter, so
+        // the jitter accumulates across each row rather than resetting.
+        return CGFloat((0...letter).reduce(0) { offset, index in
+            offset + (row * 17 + index * 11) % width - row
+        })
     }
 }
 

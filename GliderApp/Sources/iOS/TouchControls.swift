@@ -34,11 +34,21 @@ final class TouchControlsUIView: UIView {
     private var state = TouchZoneState()
     private var keyboardKeysDown = Set<UIKeyboardHIDUsage>()
     var layout = TouchLayout(size: .zero, padWidth: 0)
+    var gameplayEnabled = false {
+        didSet {
+            if oldValue && !gameplayEnabled {
+                state.reset()
+                clearKeyboard()
+                onStateChanged?(state)
+            }
+        }
+    }
     var onZoneDown: ((TouchZone) -> Void)?
     var onPauseTap: (() -> Void)?
     var onStateChanged: ((TouchZoneState) -> Void)?
     var onKeyboardChanged: ((ControlZoneSnapshot) -> Void)?
     var onPrimaryControl: (() -> Void)?
+    var onGameplayControl: (() -> Void)?
     var onPauseControl: (() -> Void)?
 
     override var canBecomeFirstResponder: Bool { true }
@@ -63,6 +73,7 @@ final class TouchControlsUIView: UIView {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard gameplayEnabled else { return }
         for touch in touches {
             let zone = state.touchBegan(
                 ObjectIdentifier(touch),
@@ -124,7 +135,7 @@ final class TouchControlsUIView: UIView {
                 }
             } else if keyboardZone(for: code) != nil {
                 if inserted {
-                    onPrimaryControl?()
+                    onGameplayControl?()
                     keyboardChanged = true
                 }
             } else {
@@ -242,6 +253,9 @@ struct TouchControlsView: UIViewRepresentable {
         view.onPrimaryControl = {
             context.coordinator.session.handlePrimaryControl()
         }
+        view.onGameplayControl = {
+            context.coordinator.session.handleGameplayControl()
+        }
         view.onPauseControl = {
             context.coordinator.session.handlePauseControl()
         }
@@ -251,6 +265,11 @@ struct TouchControlsView: UIViewRepresentable {
     func updateUIView(_ uiView: TouchControlsUIView, context: Context) {
         context.coordinator.session = session
         uiView.layout = layout
+        if case .playing = session.phase {
+            uiView.gameplayEnabled = true
+        } else {
+            uiView.gameplayEnabled = false
+        }
     }
 
     static func dismantleUIView(_ uiView: TouchControlsUIView, coordinator: Coordinator) {
@@ -270,31 +289,18 @@ struct TouchControlsView: UIViewRepresentable {
             self.model = model
         }
 
-        /// Touch-down anywhere dismisses the banner and the pause card -
-        /// those are modal, so there is nothing to hit by accident.
+        /// Menus require an explicit button, not a resting thumb.
         func zoneDown(_ zone: TouchZone) {
-            switch session.phase {
-            case .banner:
-                session.beginPlay()
-            case .paused:
-                session.togglePause()
-            case .gameOver, .playing:
-                break
-            }
+            // Menus require an explicit button. A resting thumb should
+            // never dismiss pause or discard the game-over choices.
         }
 
-        /// A deliberate tap in the middle of the screen: pause, or start
-        /// over from the game-over card.
+        /// A deliberate tap in the middle of the screen pauses play.
         func pauseTapped() {
             switch session.phase {
             case .playing:
                 session.togglePause()
-            case .gameOver:
-                session.startNewGame()
-                if case .banner = session.phase {
-                    session.beginPlay()
-                }
-            case .banner, .paused:
+            case .gameOver, .banner, .paused:
                 break
             }
         }

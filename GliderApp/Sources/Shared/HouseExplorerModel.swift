@@ -431,7 +431,7 @@ struct HouseExplorerDocument: Identifiable {
         let music = bundle.url.appendingPathComponent("g4music.wav")
         let isGlider4 = FileManager.default.fileExists(atPath: music.path)
         if isGlider4 {
-            applyGlider4Overrides(runtime)
+            applyGlider4Overrides(runtime, bundle: bundle)
         }
         return HouseExplorerDocument(
             bundle: bundle, runtime: runtime, sprites: sprites, isGlider4: isGlider4)
@@ -474,6 +474,7 @@ private enum HouseExplorerThumbnailRenderer {
             pictExists: { id in sprites.pictExists(id) })
         if isGlider4 {
             applyGlider4Overrides(runtime)
+            runtime.glider4Rooms = sourceRuntime.glider4Rooms
         } else {
             runtime.objectRectOverrides = sourceRuntime.objectRectOverrides
             runtime.outletFrames = sourceRuntime.outletFrames

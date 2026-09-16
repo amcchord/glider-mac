@@ -43,7 +43,7 @@ struct RootView: View {
             ControlsSheet(isPresented: $settings.showControlsSheet)
         }
         .onReceive(settings.$showAirflow) { show in
-            model.session?.play.showAirflow = show
+            model.session?.setAirflowVisible(show)
         }
         .onReceive(settings.$musicEnabled) { enabled in
             if enabled {

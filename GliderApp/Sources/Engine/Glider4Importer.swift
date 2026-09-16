@@ -19,7 +19,7 @@ enum Glider4Importer {
     // backgrounds are cropped 13 px off the top, and objects shift to match.
     static let vShift = -13
 
-    struct G4Object {
+    struct G4Object: Codable {
         var objectIs = 0
         var bounds = QDRect.zero
         var amount = 0
@@ -46,6 +46,15 @@ enum Glider4Importer {
         var firstFile = ""
     }
 
+    /// Original per-object geometry cannot always be represented by PRO's
+    /// fixed sprite sizes. Keep it beside the converted binary house.
+    struct RoomMetadata: Codable {
+        var objects: [Int: G4Object] = [:]
+        var animateDelay: Int = 0
+        var animateKind: Int = -1
+        var animateNumber: Int = 0
+    }
+
     private struct Segment {
         var rooms: [G4Room]
         var count: Int
@@ -62,6 +71,7 @@ enum Glider4Importer {
         var room: Room
         var arrivalSlot: Int  // preferred landing object (duct or pad)
         var pending: [PendingTransport] = []
+        var metadata = RoomMetadata()
     }
 
     static func looksLikeGlider4House(_ data: Data) -> Bool {
@@ -148,6 +158,12 @@ enum Glider4Importer {
     /// Destinations above a segment's room count address its next file;
     /// for example, room 40's destination 41 means room 1 of part two.
     static func importHouse(_ files: [Data], name: String) throws -> House {
+        try importHouseWithMetadata(files, name: name).house
+    }
+
+    static func importHouseWithMetadata(
+        _ files: [Data], name: String
+    ) throws -> (house: House, metadata: [RoomMetadata]) {
         guard !files.isEmpty else {
             throw HouseFileError.truncated
         }
@@ -212,7 +228,7 @@ enum Glider4Importer {
 
         house.rooms = converted.map(\.room)
         house.timeStamp = Int32(Date().timeIntervalSinceReferenceDate)
-        return house
+        return (house, converted.map(\.metadata))
     }
 
     private static func destinationIndex(
@@ -281,16 +297,20 @@ enum Glider4Importer {
         let lightCombo = Int16(HouseRuntime.mergeFloorSuite(floor: GC.numUndergroundFloors, suite: suite))
 
         var pending: [PendingTransport] = []
+        var metadata = RoomMetadata(animateDelay: max(0, g4.animateDelay),
+                                    animateKind: g4.animateKind, animateNumber: g4.animateNumber)
         var pendingPowerSwitches: [(slot: Int, target: Int)] = []
         var g4IndexToSlot: [Int: Int] = [:]
-        var arrivalSlot = -1  // first ON ceiling duct, if any
+        var arrivalSlot = -1  // last ON ceiling duct, if any
         var slot = 1
-        for (position, g4Obj) in g4.objects.enumerated() where g4Obj.objectIs != 0 && slot < GC.maxRoomObs - 1 {
+        for (position, g4Obj) in g4.objects.prefix(max(0, g4.numberOfObjects)).enumerated()
+            where g4Obj.objectIs != 0 && slot < GC.maxRoomObs - 1 {
             let results = convertObject(g4Obj, lightCombo: lightCombo, airOut: airOut)
             var isFirstResult = true
             for result in results {
                 guard slot < GC.maxRoomObs else { break }
                 room.objects[slot] = result.object
+                metadata.objects[slot] = g4Obj
                 if isFirstResult {
                     g4IndexToSlot[position + 1] = slot
                     isFirstResult = false
@@ -298,7 +318,8 @@ enum Glider4Importer {
                 if let dest = result.transportDest {
                     pending.append(PendingTransport(roomIndex: suite, slot: slot, destRoom: dest))
                 }
-                if result.isArrivalDuct, arrivalSlot == -1 {
+                // Transport scans all 16 objects; the last ON duct wins.
+                if result.isArrivalDuct {
                     arrivalSlot = slot
                 }
                 if result.isPowerSwitch {
@@ -393,7 +414,7 @@ enum Glider4Importer {
         }
 
         room.objectsDidChange()
-        return ConvertedRoom(room: room, arrivalSlot: arrivalSlot, pending: pending)
+        return ConvertedRoom(room: room, arrivalSlot: arrivalSlot, pending: pending, metadata: metadata)
     }
 
     private struct ConvertedObject {
@@ -544,7 +565,13 @@ enum Glider4Importer {
             return one(HouseObject(
                 what: ObjectWhat.thermostat,
                 data: .switchObj(topLeft: topLeft, delay: 0, where_: -1, who: 255, type: UInt8(GC.forceOn))))
-        case 27: return appliance(ObjectWhat.shredder)
+        case 27:
+            var state: UInt8 = 0
+            if g4.isOn { state = 1 }
+            return one(HouseObject(
+                what: ObjectWhat.shredder,
+                data: .appliance(topLeft: topLeft, height: 64, byte0: 0, delay: 10,
+                                 initial: state, state: state)))
         case 28:
             // Wired to a fan or shredder by convertRoom once slots are known.
             var result = one(HouseObject(

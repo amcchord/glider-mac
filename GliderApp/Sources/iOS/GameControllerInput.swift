@@ -86,19 +86,19 @@ final class GameControllerInput: ObservableObject {
     private func startFromGameplayElement(_ element: GCControllerElement) {
         if let button = element as? GCControllerButtonInput {
             if button.isPressed {
-                session?.handlePrimaryControl()
+                session?.handleGameplayControl()
             }
             return
         }
         if let axis = element as? GCControllerAxisInput {
             if abs(axis.value) > 0.35 {
-                session?.handlePrimaryControl()
+                session?.handleGameplayControl()
             }
             return
         }
         if let pad = element as? GCControllerDirectionPad {
             if abs(pad.xAxis.value) > 0.35 || abs(pad.yAxis.value) > 0.35 {
-                session?.handlePrimaryControl()
+                session?.handleGameplayControl()
             }
         }
     }

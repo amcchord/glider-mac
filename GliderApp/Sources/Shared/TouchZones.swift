@@ -63,6 +63,12 @@ struct TouchLayout: Equatable {
     /// The largest 512x342 frame that fits the screen. The game view and
     /// the control-panel geometry both use this same size.
     var gameSize: CGSize = .zero
+    var isTablet = false
+    var padTop: CGFloat = 0
+    var padBottom: CGFloat = 0
+    var leadingInset: CGFloat = 0
+    var trailingInset: CGFloat = 0
+    var gameTop: CGFloat? = nil
     /// Fire sits above movement and energize sits below it on both sides.
     var fireEnd: CGFloat = 0.28
     var energizeStart: CGFloat = 0.80
@@ -74,24 +80,64 @@ struct TouchLayout: Equatable {
 
     /// Pads fill the pillarbox beside the largest aspect-fit game screen,
     /// widened slightly on narrow phones so a thumb still has room.
-    static func standard(for size: CGSize) -> TouchLayout {
+    static func standard(
+        for size: CGSize, tablet: Bool = false,
+        leadingInset: CGFloat = 0, trailingInset: CGFloat = 0
+    ) -> TouchLayout {
         guard size.width > 0, size.height > 0 else {
             return TouchLayout(size: size, padWidth: 0)
         }
         let sourceWidth = CGFloat(GC.roomWide)
         let sourceHeight = CGFloat(GC.tileHigh + GC.scoreboardTall)
+        if tablet {
+            if size.width < size.height * 1.3 {
+                // Portrait and narrow iPad windows: keep the whole room
+                // above two reachable control stacks, never under thumbs.
+                let padHeight = min(300, size.height * 0.30)
+                let scale = min(max(1, size.width - 32) / sourceWidth,
+                                max(1, size.height - padHeight - 150) / sourceHeight)
+                let gameSize = CGSize(width: sourceWidth * scale, height: sourceHeight * scale)
+                return TouchLayout(
+                    size: size, padWidth: min(180, size.width * 0.25), gameSize: gameSize,
+                    isTablet: true, padTop: size.height - padHeight - 28, padBottom: size.height - 28,
+                    gameTop: max(40, (size.height - padHeight - 60 - gameSize.height) / 2),
+                    fireEnd: 1 / 3, energizeStart: 2 / 3)
+            }
+            let padWidth = min(140, max(100, size.width * 0.10))
+            let scale = min(max(1, size.width - padWidth * 2 - 32) / sourceWidth,
+                            max(1, size.height - 80) / sourceHeight)
+            let padHeight = min(360, size.height * 0.52)
+            let padCenter = min(size.height * 0.64, size.height - padHeight / 2 - 32)
+            return TouchLayout(
+                size: size, padWidth: padWidth,
+                gameSize: CGSize(width: sourceWidth * scale, height: sourceHeight * scale),
+                isTablet: true, padTop: padCenter - padHeight / 2,
+                padBottom: padCenter + padHeight / 2,
+                fireEnd: 1 / 3, energizeStart: 2 / 3)
+        }
         let pointScale = min(size.width / sourceWidth, size.height / sourceHeight)
         let gameSize = CGSize(width: sourceWidth * pointScale, height: sourceHeight * pointScale)
         let pillar = (size.width - gameSize.width) / 2
         let padWidth = min(max(pillar, size.width * 0.17), size.width * 0.3)
-        return TouchLayout(size: size, padWidth: padWidth, gameSize: gameSize)
+        return TouchLayout(size: size, padWidth: padWidth, gameSize: gameSize,
+                           leadingInset: leadingInset, trailingInset: trailingInset)
     }
 
-    var fireEndY: CGFloat { size.height * fireEnd }
-    var energizeStartY: CGFloat { size.height * energizeStart }
+    var controlsBottom: CGFloat {
+        if padBottom > padTop { return padBottom }
+        return size.height
+    }
+    var controlsHeight: CGFloat { controlsBottom - padTop }
+    var fireEndY: CGFloat { padTop + controlsHeight * fireEnd }
+    var energizeStartY: CGFloat { padTop + controlsHeight * energizeStart }
+    var gameRect: CGRect {
+        CGRect(x: (size.width - gameSize.width) / 2, y: gameTop ?? (size.height - gameSize.height) / 2,
+               width: gameSize.width, height: gameSize.height)
+    }
 
     func pad(at point: CGPoint) -> TouchPad {
         guard size.width > 0, size.height > 0, padWidth > 0 else { return .none }
+        guard point.y >= padTop, point.y <= controlsBottom else { return .none }
         if point.x < padWidth {
             return .back
         }
@@ -130,16 +176,16 @@ struct TouchLayout: Equatable {
     func rect(of zone: TouchZone) -> CGRect {
         let rightX = size.width - padWidth
         let moveHeight = energizeStartY - fireEndY
-        let energizeHeight = size.height - energizeStartY
+        let energizeHeight = controlsBottom - energizeStartY
         switch zone {
         case .moveLeft:
             return CGRect(x: 0, y: fireEndY, width: padWidth, height: moveHeight)
         case .moveRight:
             return CGRect(x: rightX, y: fireEndY, width: padWidth, height: moveHeight)
         case .fireLeft:
-            return CGRect(x: 0, y: 0, width: padWidth, height: fireEndY)
+            return CGRect(x: 0, y: padTop, width: padWidth, height: fireEndY - padTop)
         case .fireRight:
-            return CGRect(x: rightX, y: 0, width: padWidth, height: fireEndY)
+            return CGRect(x: rightX, y: padTop, width: padWidth, height: fireEndY - padTop)
         case .energizeLeft:
             return CGRect(x: 0, y: energizeStartY, width: padWidth, height: energizeHeight)
         case .energizeRight:

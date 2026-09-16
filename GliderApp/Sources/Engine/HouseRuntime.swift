@@ -16,6 +16,7 @@ final class HouseRuntime {
     /// Imported Glider 4 house: windows are not daylight sources, so rooms
     /// marked lights-out stay dark until their light switch is hit.
     var isGlider4Era = false
+    var glider4Rooms: [Glider4Importer.RoomMetadata] = []
     /// IDs of PICT resources available (used by custom backgrounds).
     var pictExists: (Int) -> Bool
 

@@ -154,12 +154,13 @@ final class GamePlay {
         var nextTime = 0
     }
     var g4Storms: [G4Storm] = []
+    var g4SwitchNextFrame: [Int: Int] = [:]
 
     /// Draw the air columns of blowers and fans (the classic Show Air option).
     var showAirflow = false {
         didSet {
             if playing, oldValue != showAirflow {
-                drawLocale()
+                redrawRoomAppearance()
                 renderFrame()
             }
         }
@@ -502,14 +503,14 @@ final class GamePlay {
         }
         switch direction {
         case GC.toRight:
-            insureGliderFacingRight(glider)
+            if !isGlider4Era { insureGliderFacingRight(glider) }
             forceThisRoom(localNumbers[GC.eastRoom])
             offsetGlider(glider, where: GC.toLeft)
             var enterRect = QDRect(x: 0, y: 0, width: 48, height: 20)
             enterRect.offset(dh: 0, dv: GC.gliderStartsDown + Int(thisRoom.leftStart) - 2)
             glider.enteredRect = enterRect
         case GC.toLeft:
-            insureGliderFacingLeft(glider)
+            if !isGlider4Era { insureGliderFacingLeft(glider) }
             forceThisRoom(localNumbers[GC.westRoom])
             offsetGlider(glider, where: GC.toRight)
             var enterRect = QDRect(x: 0, y: 0, width: 48, height: 20)
@@ -570,6 +571,17 @@ final class GamePlay {
     }
 
     func offsetGlider(_ glider: Glider, where direction: Int) {
+        if isGlider4Era, direction == GC.toRight || direction == GC.toLeft {
+            var left = 0
+            if direction == GC.toRight { left = 464 }
+            glider.dest.left = Int16(left)
+            glider.dest.right = Int16(left + GC.gliderWide)
+            glider.destShadow.left = glider.dest.left
+            glider.destShadow.right = glider.dest.right
+            glider.whole = glider.dest
+            glider.wholeShadow = glider.destShadow
+            return
+        }
         switch direction {
         case GC.toRight:
             glider.dest.offset(dh: GC.roomWide, dv: 0)

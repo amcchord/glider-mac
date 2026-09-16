@@ -464,6 +464,9 @@ extension GamePlay {
             return -1
         }
 
+        if isGlider4RoomEnemy(what) {
+            resetGlider4Enemy(&d, firstAppearance: true)
+        }
         dinahs.append(d)
         return dinahs.count - 1
     }
@@ -603,6 +606,10 @@ extension GamePlay {
 
     func handleDynamics() {
         for i in dinahs.indices {
+            if isGlider4RoomEnemy(dinahs[i].type) {
+                handleGlider4Enemy(i)
+                continue
+            }
             switch dinahs[i].type {
             case ObjectWhat.sparkle: handleSparkleObject(i)
             case ObjectWhat.toaster: handleToast(i)
@@ -1328,10 +1335,11 @@ extension GamePlay {
     }
 
     /// Glider 4's HandleBand only ever tests the band against the room's
-    /// animated hazards (the shooting is scored by the hazard handlers); it
+    /// animated hazards; it
     /// flies straight through furniture, walls and the glider itself and is
     /// retired once it leaves the screen.
     private func checkGlider4BandCollision(_ who: Int) {
+        hitGlider4Enemies(with: bands[who].dest)
         if Int(bands[who].dest.left) > GC.roomWide || Int(bands[who].dest.left) < -16 {
             bands[who].mode = Self.kKillBandMode
         }

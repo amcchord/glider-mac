@@ -39,6 +39,40 @@ final class TouchZoneTests: XCTestCase {
         XCTAssertEqual(layout.zone(at: CGPoint(x: 500, y: 250)), .center)
     }
 
+    func testTabletControlsStayOutsideRoomAndWithinThumbReach() {
+        for size in [CGSize(width: 1133, height: 744), CGSize(width: 1194, height: 834),
+                     CGSize(width: 1366, height: 1024)] {
+            let tablet = TouchLayout.standard(for: size, tablet: true)
+            XCTAssertEqual(tablet.gameSize.width / tablet.gameSize.height, 512 / 342.0, accuracy: 0.0001)
+            XCTAssertGreaterThanOrEqual(tablet.gameRect.minX, tablet.padWidth)
+            for zone in [TouchZone.fireLeft, .moveLeft, .energizeLeft,
+                         .fireRight, .moveRight, .energizeRight] {
+                let rect = tablet.rect(of: zone)
+                XCTAssertFalse(rect.intersects(tablet.gameRect))
+                XCTAssertGreaterThanOrEqual(rect.height, 100)
+                XCTAssertLessThanOrEqual(rect.height, 120.0001)
+                XCTAssertTrue(CGRect(origin: .zero, size: size).contains(rect))
+                XCTAssertEqual(tablet.zone(at: CGPoint(x: rect.midX, y: rect.midY)), zone)
+            }
+            XCTAssertEqual(tablet.zone(at: CGPoint(x: 25, y: 25)), .center)
+        }
+    }
+
+    func testPortraitAndNarrowIPadWindowsKeepControlsBelowRoom() {
+        for size in [CGSize(width: 744, height: 1133), CGSize(width: 1024, height: 1366),
+                     CGSize(width: 600, height: 800), CGSize(width: 500, height: 700)] {
+            let layout = TouchLayout.standard(for: size, tablet: true)
+            XCTAssertGreaterThan(layout.gameSize.width, size.width * 0.8)
+            XCTAssertGreaterThanOrEqual(layout.rect(of: .fireLeft).minY, layout.gameRect.maxY)
+            for zone in [TouchZone.fireLeft, .moveLeft, .energizeLeft, .fireRight, .moveRight, .energizeRight] {
+                let rect = layout.rect(of: zone)
+                XCTAssertFalse(rect.intersects(layout.gameRect))
+                XCTAssertGreaterThanOrEqual(rect.height, 44)
+                XCTAssertEqual(layout.zone(at: CGPoint(x: rect.midX, y: rect.midY)), zone)
+            }
+        }
+    }
+
     func testOppositeEnergizeFollowsHeldForwardMovement() {
         var state = TouchZoneState()
         state.touchBegan("forward", at: CGPoint(x: 950, y: 250), in: layout)

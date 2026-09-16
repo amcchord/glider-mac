@@ -21,8 +21,7 @@ final class Glider4PlaytestTests: XCTestCase {
         else {
             throw XCTSkip("\(houseName) missing")
         }
-        let data = try Data(contentsOf: house.url)
-        let bundle = try Glider4Bundle.makeBundle(from: data, name: house.name)
+        let bundle = try Glider4Bundle.makeBundle(from: house.url, name: house.name)
         guard let session = GameSession(bundle: bundle) else {
             XCTFail("Could not open \(houseName)")
             throw XCTSkip("load failure")
@@ -396,8 +395,7 @@ final class Glider4PlaytestTests: XCTestCase {
         var progressed = 0
 
         for house in houses {
-            let data = try Data(contentsOf: house.url)
-            let bundle = try Glider4Bundle.makeBundle(from: data, name: house.name)
+            let bundle = try Glider4Bundle.makeBundle(from: house.url, name: house.name)
             guard let session = GameSession(bundle: bundle) else {
                 XCTFail("Could not open \(house.name)")
                 continue

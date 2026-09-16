@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// App-wide navigation state for iPhone: house picker or a running game
+/// App-wide navigation state for iPhone and iPad: picker or a running game
 /// (no editor on iOS).
 final class MobileAppModel: ObservableObject {
     @Published var session: GameSession?
@@ -41,7 +41,7 @@ struct MobileRootView: View {
         .preferredColorScheme(.dark)
         .statusBarHidden()
         .onReceive(settings.$showAirflow) { show in
-            model.session?.play.showAirflow = show
+            model.session?.setAirflowVisible(show)
         }
         .onReceive(settings.$musicEnabled) { enabled in
             if enabled {
@@ -71,9 +71,12 @@ struct MobileHousePickerView: View {
     @State private var showOpenError = false
     @State private var didAutostart = false
     @State private var explorerDocument: HouseExplorerDocument?
+    @State private var searchText = ""
 
     var body: some View {
-        HStack(spacing: 0) {
+        GeometryReader { geo in
+        let layout = pickerLayout(for: geo.size)
+        layout {
             VStack {
                 Spacer(minLength: 0)
                 if let splash = splashImage {
@@ -85,6 +88,7 @@ struct MobileHousePickerView: View {
                 Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity)
+            .frame(height: artworkHeight(for: geo.size))
             .background(Color.black)
 
             VStack(alignment: .leading, spacing: 8) {
@@ -96,14 +100,33 @@ struct MobileHousePickerView: View {
                         settings.musicEnabled.toggle()
                     } label: {
                         Image(systemName: musicIconName)
+                            .frame(width: 44, height: 44)
                     }
+                    .accessibilityLabel("Toggle music")
                     Button {
                         showImporter = true
                     } label: {
                         Image(systemName: "folder")
+                            .frame(width: 44, height: 44)
                     }
+                    .accessibilityLabel("Import a house")
                 }
                 .padding(.top, 12)
+                .padding(.horizontal, 16)
+
+                HStack {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("Find a house", text: $searchText)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    if !searchText.isEmpty {
+                        Button { searchText = "" } label: {
+                            Image(systemName: "xmark.circle.fill")
+                        }.accessibilityLabel("Clear search")
+                    }
+                }
+                .padding(10)
+                .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
                 .padding(.horizontal, 16)
 
                 List {
@@ -133,22 +156,22 @@ struct MobileHousePickerView: View {
                         }
                     }
                     Section("Glider PRO") {
-                        ForEach(houses) { house in
+                        ForEach(filtered(houses)) { house in
                             houseRow(house)
                         }
                     }
                     Section("Glider 4.0") {
-                        ForEach(glider4Houses) { house in
+                        ForEach(filtered(AssetStore.startingGlider4Houses(from: glider4Houses))) { house in
                             houseRow(house)
                         }
                     }
                 }
                 .listStyle(.plain)
             }
-            .frame(width: 300)
+            .frame(width: pickerWidth(for: geo.size))
             .background(PanelTheme.base)
         }
-        .ignoresSafeArea(edges: [.top, .bottom])
+        }
         .onAppear {
             houses = AssetStore.bundledHouses
             glider4Houses = AssetStore.bundledGlider4Houses
@@ -189,6 +212,34 @@ struct MobileHousePickerView: View {
         }
     }
 
+    private func pickerWidth(for size: CGSize) -> CGFloat {
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            if size.width < size.height { return size.width }
+            return min(440, max(340, size.width * 0.38))
+        }
+        return min(330, size.width * 0.48)
+    }
+
+    private func pickerLayout(for size: CGSize) -> AnyLayout {
+        if UIDevice.current.userInterfaceIdiom == .pad, size.width < size.height {
+            return AnyLayout(VStackLayout(spacing: 0))
+        }
+        return AnyLayout(HStackLayout(spacing: 0))
+    }
+
+    private func artworkHeight(for size: CGSize) -> CGFloat? {
+        if UIDevice.current.userInterfaceIdiom == .pad, size.width < size.height {
+            return min(300, size.height * 0.28)
+        }
+        return nil
+    }
+
+    private func filtered(_ houses: [HouseBundle]) -> [HouseBundle] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if query.isEmpty { return houses }
+        return houses.filter { $0.name.localizedCaseInsensitiveContains(query) }
+    }
+
     private var musicIconName: String {
         if settings.musicEnabled {
             return "speaker.wave.2.fill"
@@ -221,7 +272,7 @@ struct MobileHousePickerView: View {
                 }
             } label: {
                 Image(systemName: "map")
-                    .frame(width: 30, height: 30)
+                    .frame(width: 44, height: 44)
             }
             .buttonStyle(.borderless)
             .accessibilityLabel("Explore \(house.name)")
@@ -268,6 +319,9 @@ struct MobileHousePickerView: View {
             }
         } else if UserDefaults.standard.bool(forKey: "autoplay") {
             session.beginPlay()
+        } else if UserDefaults.standard.bool(forKey: "autopause") {
+            session.beginPlay()
+            session.togglePause()
         }
     }
 

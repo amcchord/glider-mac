@@ -36,6 +36,7 @@ extension GamePlay {
         killAllBands()
         zeroTriggers()
         g4Storms.removeAll()
+        g4SwitchNextFrame.removeAll()
 
         for i in 0..<9 {
             localNumbers[i] = rt.neighborRoomNumber(of: thisRoomNumber, which: i)
@@ -52,6 +53,7 @@ extension GamePlay {
         mirrorRects.removeAll()
         g4WindowOpen = false
         drawARoomsObjects(redraw: false)
+        completeGlider4RoomEnemies()
         drawAirflowIfVisible()
         restoreWorkMap()
         shadowVisible = rt.shadowVisible(thisRoom)
@@ -95,6 +97,17 @@ extension GamePlay {
 
     func restoreWorkMap() {
         workMap.copyBits(from: backMap, srcRect: workRect, destRect: workRect)
+    }
+
+    /// Visual options must not restart enemy timers, refill dynamic maps,
+    /// or remove an airborne rubber band.
+    func redrawRoomAppearance() {
+        drawRoomBackground(localNumbers[GC.centralRoom])
+        mirrorRects.removeAll()
+        drawARoomsObjects(redraw: true)
+        drawAirflowIfVisible()
+        redrawAllGrease()
+        restoreWorkMap()
     }
 
     func backgroundImage(_ pictID: Int) -> CGImage? {

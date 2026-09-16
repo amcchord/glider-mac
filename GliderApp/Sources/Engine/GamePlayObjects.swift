@@ -80,6 +80,17 @@ extension GamePlay {
     /// CreateActiveRects (ObjectRects.c): the collision rectangles for one
     /// master object. Returns the (last) hot spot index created.
     func createActiveRects(_ who: Int) -> Int {
+        if let result = createGlider4ActiveRects(who) { return result }
+        let master = masterObjects[who]
+        if isGlider4Era, rt.glider4Rooms.indices.contains(master.roomNum),
+           rt.glider4Rooms[master.roomNum].objects[master.objectNum] == nil,
+           let object = master.theObject, object.what == ObjectWhat.invisTrans,
+           case let .transport(_, _, _, target, _) = object.data,
+           target == Glider4Importer.exitHouseWho {
+            // The synthetic right-wall marker is for the explorer. Actual
+            // G4 exits use destRect.left > 500, not token overlap.
+            return -1
+        }
         // Glider 4 air columns are 16 px wide for both floor and ceiling
         // vents (G-PlayUtils ExtractEventRects: mid-8 to mid+8), and its
         // fan wind is a 20 px band starting 10 px below the fan's top.

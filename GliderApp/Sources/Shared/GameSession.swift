@@ -128,7 +128,7 @@ final class GameSession: ObservableObject {
         play.isGlider4Era = isGlider4House
         play.showAirflow = AppSettings.shared.showAirflow
         if isGlider4House {
-            applyGlider4Overrides(rt)
+            applyGlider4Overrides(rt, bundle: bundle)
         }
         play.onStereoToggled = { [weak self] isOn in
             if isOn {
@@ -212,6 +212,7 @@ final class GameSession: ObservableObject {
         switch phase {
         case .playing:
             stopTimer()
+            clearAllInput()
             MusicPlayer.shared.stop()
             phase = .paused
         case .paused:
@@ -295,7 +296,18 @@ final class GameSession: ObservableObject {
         applyMixedInput()
     }
 
-    /// Hardware Return and any gameplay control start, resume, or restart
+    func setAirflowVisible(_ visible: Bool) {
+        play.showAirflow = visible
+        frame = play.currentFrameImage()
+    }
+
+    /// A direction or fire press can start the banner, but cannot dismiss
+    /// pause or discard the result/continue/high-score choices.
+    func handleGameplayControl() {
+        if case .banner = phase { beginPlay() }
+    }
+
+    /// Hardware Return explicitly starts, resumes, or restarts
     /// without requiring a touch on the screen.
     func handlePrimaryControl() {
         switch phase {
@@ -336,12 +348,13 @@ final class GameSession: ObservableObject {
         SavedGameStore.hasSave(for: bundle.name)
     }
 
-    func saveGame() {
+    @discardableResult
+    func saveGame() -> Bool {
         switch phase {
         case .playing, .paused:
             break
         default:
-            return
+            return false
         }
         let state = SavedGameState(
             house: play.rt.house,
@@ -355,7 +368,12 @@ final class GameSession: ObservableObject {
             foil: play.foilTotal,
             starsRemaining: play.numStarsRemaining,
             highScoreEligible: isHighScoreEligible)
-        try? SavedGameStore.save(state, houseName: bundle.name)
+        do {
+            try SavedGameStore.save(state, houseName: bundle.name)
+            return true
+        } catch {
+            return false
+        }
     }
 
     func resumeSavedGame() {

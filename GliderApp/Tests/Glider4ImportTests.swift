@@ -690,7 +690,8 @@ final class Glider4ImportTests: XCTestCase {
         play.renderFrame()
         dumpFrame(play, "/tmp/glider4-suction-duct.png")
 
-        play.theGlider.dest = QDRect(x: 38, y: 22, width: GC.gliderWide, height: GC.gliderHigh)
+        // Touch the actual 8px opening, not PRO's former 48px suction area.
+        play.theGlider.dest = QDRect(x: 38, y: 8, width: GC.gliderWide, height: GC.gliderHigh)
         play.theGlider.whole = play.theGlider.dest
         play.flagGliderNormal(play.theGlider)
         var travelled = false

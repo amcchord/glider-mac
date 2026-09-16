@@ -250,6 +250,40 @@ extension GamePlay {
             return
         }
 
+        if isGlider4Era {
+            if rightOpen, glider.dest.left > 500 {
+                if localNumbers[GC.eastRoom] == GC.roomIsEmpty {
+                    glider4RoomExit(side: 4)
+                    flagGameOver(.wonHouse)
+                } else {
+                    moveRoomToRoom(glider, where: GC.toRight)
+                }
+                return
+            }
+            if leftOpen, glider.dest.right < 12 {
+                if localNumbers[GC.westRoom] == GC.roomIsEmpty {
+                    glider4RoomExit(side: 3)
+                    flagGameOver(.wonHouse)
+                } else {
+                    moveRoomToRoom(glider, where: GC.toLeft)
+                }
+                return
+            }
+            if !rightOpen, glider.dest.right > 512 {
+                offsetGliderHorizontally(glider, by: 512 - Int(glider.dest.right))
+            }
+            if !leftOpen, glider.dest.left < 0 {
+                offsetGliderHorizontally(glider, by: -Int(glider.dest.left))
+            }
+            // SearchRects has no ceiling bounce. Its floor limit is five
+            // pixels below the floor line, not PRO's floor line itself.
+            if Int(glider.dest.bottom) > 330 + Glider4Importer.vShift {
+                startGliderFadingOut(glider)
+                playSound(Snd.fadeOut, 901)
+            }
+            return
+        }
+
         func burnOut() {
             glider.wasMode = 0
             startGliderFadingOut(glider)
@@ -507,14 +541,18 @@ extension GamePlay {
     // MARK: - Switches
 
     func handleSwitches(_ hotIndex: Int) {
-        if hotSpots[hotIndex].stillOver {
-            return
-        }
         let whoLinked = hotSpots[hotIndex].who
         let roomLinked = masterObjects[whoLinked].roomLink
         let objectLinked = masterObjects[whoLinked].objectLink
         let linkIndex = masterObjects[whoLinked].localLink
         guard let switchObject = masterObjects[whoLinked].theObject else { return }
+        if isGlider4Era, switchObject.what == ObjectWhat.powerSwitch {
+            // toggleIt is debounced for 90 ticks, including while held.
+            if gameFrame < (g4SwitchNextFrame[hotIndex] ?? 0) { return }
+            g4SwitchNextFrame[hotIndex] = gameFrame + 45
+        } else if hotSpots[hotIndex].stillOver {
+            return
+        }
 
         // Glider 4 thermostats are not wired to a single object: airOnIt
         // turns every vent and duct blower in the room back on.
@@ -553,6 +591,8 @@ extension GamePlay {
 
             if linkIndex != -1, let linkedObj = masterObjects[linkIndex].theObject {
                 switch linkedObj.what {
+                case ObjectWhat.leftFan, ObjectWhat.rightFan:
+                    if isGlider4Era, showAirflow { redrawRoomAppearance() }
                 case ObjectWhat.redClock, ObjectWhat.blueClock, ObjectWhat.yellowClock,
                      ObjectWhat.paper, ObjectWhat.battery, ObjectWhat.bands,
                      ObjectWhat.foil, ObjectWhat.star, ObjectWhat.helium:
@@ -832,9 +872,11 @@ extension GamePlay {
                 startGliderDuctingDown(glider, bounds: bounds, who: hotSpots[hotIndex])
             }
         case GC.ductItUp:
+            var touched = gliderInRect(glider, bounds)
+            if isGlider4Era { touched = sectGlider(glider, bounds, true) }
             if glider.mode == GC.gliderBurning {
                 burnOut()
-            } else if gliderInRect(glider, bounds),
+            } else if touched,
                       glider.mode != GC.gliderDuctingUp,
                       glider.mode != GC.gliderDuctingIn,
                       glider.mode != GC.gliderFadingOut,
@@ -876,6 +918,9 @@ extension GamePlay {
             if hotSpots[i].isOn {
                 if sectGlider(theGlider, hotSpots[i].bounds, hotSpots[i].doScrutinize) {
                     handleHotSpotCollision(theGlider, i)
+                    if isGlider4Era, theGlider.mode == GC.gliderTransporting {
+                        return  // Pascal clears hotRect immediately after Transport.
+                    }
                 } else {
                     hotSpots[i].stillOver = false
                 }

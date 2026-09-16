@@ -18,12 +18,15 @@ enum Glider4GameOverArtwork {
               let sheet = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
             return []
         }
+        return letters(from: sheet)
+    }()
+
+    static func letters(from sheet: CGImage) -> [CGImage] {
         let tops = [33, 77, 121, 165, 209, 253, 297]
         return tops.compactMap { top in
-            // Pascal/QuickDraw measures from the top edge. CGImage's crop
-            // rectangle measures from the bottom edge of the decoded image.
-            let cropY = sheet.height - top - 45
-            return sheet.cropping(to: CGRect(x: 375, y: cropY, width: 34, height: 45))
+            // CGImage cropping addresses image pixels from the top edge;
+            // only a default CGContext drawing coordinate system is flipped.
+            sheet.cropping(to: CGRect(x: 375, y: top, width: 34, height: 45))
         }
-    }()
+    }
 }

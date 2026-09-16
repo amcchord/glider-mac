@@ -211,9 +211,12 @@ Everything both platforms need, Foundation/AVFoundation only:
   key codes); the Options menu in `GliderCommands` binds to
   `AppSettings.shared`, and `ControlsSheet` handles remapping.
 
-## iPhone shell notes (Sources/iOS)
+## iPhone and iPad shell notes (Sources/iOS)
 
-- Landscape-only, full-screen. `MobileAppModel` (in `MobileRootView.swift`)
+- iPhone is landscape-only, full-screen; iPad supports portrait, landscape,
+  and resizable windows with native device-family support. Tablet controls
+  stay outside the room: side stacks in landscape, bottom stacks in portrait.
+  `MobileAppModel` (in `MobileRootView.swift`)
   routes picker / game; there is no editor on iOS. The picker lists
   bundled houses and imports others via `.fileImporter` (copied out of the
   security scope into tmp before opening).
@@ -234,14 +237,21 @@ Everything both platforms need, Foundation/AVFoundation only:
 - `ControlPanelsView.swift` draws the pillarbox fill plus `ControlPadsView`,
   the legend. The legend is laid out from the *same* `TouchLayout` as the
   hit testing, so labels always mark the regions that trigger them - keep
-  it that way. Direction glyphs sit low in their pads to clear the camera
-  housing, which lands halfway up whichever edge the phone rotated onto.
+  it that way. Glyphs are vertically centered, with subtle pad dividers;
+  phone safe-area insets move glyphs away from the camera housing.
   The room raster fills the available height with nearest-neighbor scaling;
   `MobileScoreboardView` redraws the 20-pixel title/status strip natively so
   it stays clean at that larger fractional scale and shows numeric rubber-
   band and energy totals. `PixelScreenUIView` mirrors the NSView presenter.
 - `-autostartHouse <name>` / `-autoplay 1` launch arguments exist for
-  headless simulator testing.
+  headless simulator testing. `-autopause 1` shows the pause card.
+- Keyboard and GameController input share the touch direction/energize
+  mixer. Gameplay buttons must not dismiss pause or restart after death;
+  explicit Return/Menu actions and onscreen buttons handle those choices.
+- Converted G4 bundles include `glider4.json`, preserving Pascal object
+  rectangles and room enemy metadata. `GamePlayGlider4.swift` applies these
+  rules without forcing them into PRO's fixed object geometry. Keep this
+  sidecar with the converted bundle; raw imports regenerate it.
 
 ## Testing philosophy
 
@@ -274,9 +284,7 @@ to determine correct behavior, fix, and keep the test.
 
 - Two-player "him & her" mode, QuickTime movies on in-game TVs, idle demo
   playback, and room-transition wipes are not implemented.
-- iOS: no house editor, no game controller support, and no iPad-tailored
-  layout yet (the iPhone UI runs scaled on iPad; `TARGETED_DEVICE_FAMILY`
-  is iPhone-only). Keep `Sources/Engine` and `Sources/Shared` free of
+- iOS has no house editor. Keep `Sources/Engine` and `Sources/Shared` free of
   AppKit/UIKit so both shells stay thin.
 - App Store release beyond TestFlight needs screenshots/metadata — and a
   think about the GPLv2-vs-App Store question first.

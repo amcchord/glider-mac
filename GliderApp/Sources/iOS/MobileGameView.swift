@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The in-game screen for iPhone: the pixel-exact frame centered between
-/// the themed control panels, with a full-screen touch layer on top and
+/// The in-game screen for iPhone and iPad: the classic frame surrounded by
+/// adaptive control panels, with a full-screen touch layer on top and
 /// SwiftUI overlays for banner / pause / game over.
 struct MobileGameView: View {
     @EnvironmentObject var model: MobileAppModel
@@ -11,33 +11,42 @@ struct MobileGameView: View {
     @StateObject private var gameController = GameControllerInput()
     @State private var showHighScores = UserDefaults.standard.bool(forKey: "autohighscores")
     @State private var explorerDocument: HouseExplorerDocument?
+    @State private var saveMessage = ""
 
     var body: some View {
         GeometryReader { geo in
             // One layout drives the pad legend and the hit testing, so the
             // labels always sit on the regions that trigger them.
-            let layout = TouchLayout.standard(for: geo.size)
+            let layout = TouchLayout.standard(
+                for: geo.size, tablet: UIDevice.current.userInterfaceIdiom == .pad,
+                leadingInset: geo.safeAreaInsets.leading, trailingInset: geo.safeAreaInsets.trailing)
             ZStack {
                 PanelTheme.base
-
-                HStack(spacing: 0) {
-                    ControlPanelView()
-                    GameScreenView(session: session)
-                        .frame(width: layout.gameSize.width, height: layout.gameSize.height)
-                        .overlay(alignment: .top) {
-                            MobileScoreboardView(session: session)
-                                .frame(height: layout.gameSize.height
-                                    * CGFloat(GC.scoreboardTall)
-                                    / CGFloat(GC.tileHigh + GC.scoreboardTall))
-                        }
-                        .overlay(ScreenBevel())
-                    ControlPanelView()
-                }
+                ControlPanelView()
+                GameScreenView(session: session)
+                    .frame(width: layout.gameSize.width, height: layout.gameSize.height)
+                    .overlay(ScreenBevel())
+                    .position(x: layout.gameRect.midX, y: layout.gameRect.midY)
 
                 ControlPadsView(layout: layout, activeZones: touch.activeZones)
 
                 TouchControlsView(session: session, model: touch, layout: layout)
 
+                MobileScoreboardView(session: session)
+                    .frame(width: layout.gameSize.width, height: layout.gameSize.height
+                        * CGFloat(GC.scoreboardTall) / CGFloat(GC.tileHigh + GC.scoreboardTall))
+                    .position(x: geo.size.width / 2, y: layout.gameRect.minY
+                        + layout.gameSize.height * CGFloat(GC.scoreboardTall)
+                        / CGFloat(GC.tileHigh + GC.scoreboardTall) / 2)
+
+                if layout.isTablet {
+                    Text("GLIDER")
+                        .font(.system(size: 14, weight: .bold, design: .rounded))
+                        .tracking(6)
+                        .foregroundStyle(PanelTheme.idleGlyph)
+                        .position(x: geo.size.width / 2, y: max(20, layout.gameRect.minY / 2))
+                        .allowsHitTesting(false)
+                }
                 overlay
             }
             .frame(width: geo.size.width, height: geo.size.height)
@@ -86,13 +95,13 @@ struct MobileGameView: View {
                      + "A held move sets the direction for either energize button.")
                     .font(.footnote)
                     .multilineTextAlignment(.center)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.white.opacity(0.75))
                 Text("Keyboard: arrows or A/D move, Q/E energize, Space fires. "
                      + "Controller: stick or D-pad moves, X/A energize, shoulders fire.")
                     .font(.caption)
                     .multilineTextAlignment(.center)
-                    .foregroundStyle(.secondary)
-                HStack {
+                    .foregroundStyle(Color.white.opacity(0.75))
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 130))], spacing: 8) {
                     Button("Begin") {
                         session.beginPlay()
                     }
@@ -111,6 +120,8 @@ struct MobileGameView: View {
                         showExplorer()
                     }
                     .buttonStyle(.bordered)
+                    Button("Houses") { model.backToPicker() }
+                        .buttonStyle(.bordered)
                 }
                 .padding(.top, 4)
             }
@@ -118,13 +129,17 @@ struct MobileGameView: View {
             overlayCard {
                 Text("Paused")
                     .font(.title.bold())
-                HStack {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 130))], spacing: 8) {
                     Button("Resume") {
                         session.togglePause()
                     }
                     .buttonStyle(.borderedProminent)
                     Button("Save Game") {
-                        session.saveGame()
+                        if session.saveGame() {
+                            saveMessage = "Progress saved"
+                        } else {
+                            saveMessage = "Could not save progress. Please try again."
+                        }
                     }
                     .buttonStyle(.bordered)
                     Button("End Game") {
@@ -139,7 +154,21 @@ struct MobileGameView: View {
                         showExplorer()
                     }
                     .buttonStyle(.bordered)
+                    Button("Save & Houses") {
+                        if session.saveGame() {
+                            model.backToPicker()
+                        } else {
+                            saveMessage = "Could not save progress. Please try again."
+                        }
+                    }
+                    .buttonStyle(.bordered)
                 }
+                if !saveMessage.isEmpty {
+                    Text(saveMessage).font(.caption).foregroundStyle(.secondary)
+                }
+                Text("Tap the room or use the pause button to pause. Escape or controller Menu also works.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
                 HStack(spacing: 24) {
                     Toggle("Music", isOn: $settings.musicEnabled)
                     Toggle("Show Airflow", isOn: $settings.showAirflow)
@@ -270,13 +299,23 @@ struct MobileGameView: View {
     }
 
     @ViewBuilder
-    private func overlayCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        VStack(spacing: 12) {
-            content()
+    private func overlayCard<Content: View>(@ViewBuilder content: @escaping () -> Content) -> some View {
+        GeometryReader { geo in
+            let card = VStack(spacing: 12) { content() }
+                .padding(24)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                .shadow(radius: 20)
+            ZStack {
+                Color.black.opacity(0.45)
+                ViewThatFits(in: .vertical) {
+                    card
+                    ScrollView { card }
+                        .scrollBounceBehavior(.basedOnSize)
+                }
+                .frame(width: min(620, geo.size.width - 48))
+                .padding(.vertical, 16)
+            }
         }
-        .padding(24)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-        .shadow(radius: 20)
     }
 
     private func showExplorer() {

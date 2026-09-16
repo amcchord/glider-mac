@@ -66,8 +66,24 @@ struct ControlPadsView: View {
             .frame(width: rect.width, height: rect.height)
             .overlay {
                 GlyphBlock(active: active, label: label, icon: icon)
+                    .padding(.leading, leadingInset(for: zone))
+                    .padding(.trailing, trailingInset(for: zone))
             }
             .offset(x: rect.minX, y: rect.minY)
+    }
+
+    private func leadingInset(for zone: TouchZone) -> CGFloat {
+        if zone == .moveLeft || zone == .fireLeft || zone == .energizeLeft {
+            return layout.leadingInset
+        }
+        return 0
+    }
+
+    private func trailingInset(for zone: TouchZone) -> CGFloat {
+        if zone == .moveRight || zone == .fireRight || zone == .energizeRight {
+            return layout.trailingInset
+        }
+        return 0
     }
 
     private func divider(centerX: CGFloat, y: CGFloat) -> some View {
@@ -86,9 +102,11 @@ struct MobileScoreboardView: View {
 
     var body: some View {
         let play = session.play
+        GeometryReader { geo in
+        let fontSize = max(11, min(18, geo.size.height * 0.46))
         HStack(spacing: 5) {
             Text(play.thisRoom.name.string)
-                .font(.system(size: 12, weight: .bold, design: .rounded))
+                .font(.system(size: fontSize + 1, weight: .bold, design: .rounded))
                 .lineLimit(1)
                 .minimumScaleFactor(0.55)
                 .truncationMode(.tail)
@@ -123,8 +141,17 @@ struct MobileScoreboardView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .frame(minWidth: 32, alignment: .leading)
+            Button {
+                session.handlePauseControl()
+            } label: {
+                Image(systemName: "pause.fill")
+                    .frame(width: max(24, geo.size.height), height: geo.size.height)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Pause game")
         }
-        .font(.system(size: 11, weight: .bold, design: .rounded))
+        .font(.system(size: fontSize, weight: .bold, design: .rounded))
         .foregroundStyle(Color.white)
         .padding(.horizontal, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -139,7 +166,7 @@ struct MobileScoreboardView: View {
             Color.black.opacity(0.9).frame(height: 2)
         }
         .clipped()
-        .accessibilityElement(children: .combine)
+        }
     }
 
     @ViewBuilder
