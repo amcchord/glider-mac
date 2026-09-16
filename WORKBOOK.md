@@ -33,5 +33,10 @@ round trips, linked G4 houses/Monty Hall, grease, lighting, and new fidelity
 and touch-layout tests. Universal iOS simulator build passed. Visual evidence
 is in `evidence/2026-09-15/` (iPhone 17 Pro; iPad mini, 11-inch, 13-inch).
 
-Next action: archive and upload the signed universal 1.2 build to TestFlight.
+Released code: `89ef59c`. Universal version **1.2 (202609160230)** uploaded
+successfully to App Store Connect at 22:31 EDT; Apple accepted the package
+for processing. Previous archive retained in `dist/Glider-iOS-pre-1.2.xcarchive`.
+
+Next action: user playtesting through TestFlight after Apple processing,
+especially landscape tablet thumb reach and physical controllers.
 Release outcome and limitations are recorded in `docs/progress/JOURNAL.md`.

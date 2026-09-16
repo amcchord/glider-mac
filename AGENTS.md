@@ -1,8 +1,8 @@
-# Agent Guide — Glider for Mac & iPhone
+# Agent Guide — Glider for Mac, iPhone & iPad
 
 A native Swift remake of Glider PRO (and Glider 4.0) built from John
-Calhoun's GPL sources, shipping as a macOS app and a landscape-only iPhone
-app that share one engine. This file explains how the project is organized,
+Calhoun's GPL sources, shipping on macOS, landscape iPhone, and native iPad
+with one shared engine. This file explains how the project is organized,
 how to build and test it, and the conventions that keep the port faithful.
 
 ## The one-sentence mental model

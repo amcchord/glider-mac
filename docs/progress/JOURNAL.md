@@ -49,7 +49,16 @@ layouts (including six balloon flight frames); this is not a claim of a
 complete bit-for-bit audiovisual emulation. Thermostat persistence on room
 reentry remains a future source-audit item.
 
-Release: pending signed 1.2 archive/upload. Preserve the preceding archive
-under `dist/Glider-iOS-pre-1.2.xcarchive`; rollback is selecting the prior
-TestFlight build or rebuilding baseline code with a fresh build number.
-No production backend or App Store public release is involved.
+Release outcome: implementation commit `89ef59c5b6860cc6ead72e3dc7b01e59e7808fc7`
+pushed to `origin/main`. `Tools/testflight.sh` successfully archived and
+uploaded **1.2 (202609160230)** on 2026-09-15 at 22:31 EDT. Apple reported
+“Upload succeeded” and “Uploaded package is processing”; export exited 0.
+Archive metadata confirms bundle `com.mcchord.glider`, version 1.2, arm64,
+and device families 1 (iPhone) and 2 (iPad). TestFlight availability still
+depends on Apple's processing/distribution workflow; not claimed ready yet.
+
+The preceding archive is retained at `dist/Glider-iOS-pre-1.2.xcarchive`;
+rollback is selecting the prior TestFlight build or rebuilding baseline code
+with a fresh build number. No production backend or public App Store release
+was changed. Next action: user TestFlight playtesting, particularly landscape
+tablet handling and physical controller input.
