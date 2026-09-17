@@ -126,3 +126,19 @@ Final acceptance after these refinements:
   `evidence/2026-09-17/`. Earlier iPad mini checks passed 4/4.
 - `git diff --check` passed. Prior version 1.2 archive validated and moved to
   `dist/Glider-iOS-pre-1.3.xcarchive` before release packaging.
+
+Release outcome: implementation commit
+`07ffc1e647ea21434d4667041845800204e87dfe` pushed to `origin/main`.
+`Tools/testflight.sh` archived and uploaded **1.3 (202609171404)** on
+2026-09-17 at 08:06 MDT. Apple reported “Upload succeeded”; export exited 0.
+Archive metadata confirms version/build and device families 1 (iPhone) and
+2 (iPad). TestFlight availability remains subject to Apple's processing and
+distribution workflow; upload acceptance is confirmed, availability is not.
+
+The preceding 1.2 archive remains at `dist/Glider-iOS-pre-1.3.xcarchive`.
+Rollback is selecting the previous TestFlight build or rebuilding the prior
+commit with a fresh build number. Simulator devices booted for this review
+were returned to their initial shutdown state. The only remaining unrelated
+working-tree edit is `Tools/glidertools/__init__.py`. No production backend
+or public App Store listing changed. Next action: physical iPhone/iPad user
+testing through TestFlight after processing, including VoiceOver usability.

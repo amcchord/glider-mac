@@ -32,6 +32,10 @@ Previous universal release: **1.2 (202609160230)**, implementation `89ef59c`.
 Its native iPad and original-source fidelity work is recorded in
 `docs/progress/JOURNAL.md`. No engine physics changed in the current pass.
 
-Next action: commit/push and upload 1.3 to TestFlight. The prior 1.2 archive is
-preserved at `dist/Glider-iOS-pre-1.3.xcarchive`. Release outcomes,
-evidence, and limitations belong in `docs/progress/JOURNAL.md`.
+Released code: `07ffc1e`. Universal **1.3 (202609171404)** uploaded successfully
+to App Store Connect at 08:06 MDT; Apple accepted the package for processing.
+The prior 1.2 archive is preserved at `dist/Glider-iOS-pre-1.3.xcarchive`.
+
+Next action: user testing in TestFlight after Apple processing, especially
+physical-device readability, thumb comfort, and VoiceOver. Release outcomes,
+evidence, and limitations are in `docs/progress/JOURNAL.md`.
