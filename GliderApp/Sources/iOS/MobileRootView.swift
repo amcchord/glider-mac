@@ -69,6 +69,7 @@ struct MobileHousePickerView: View {
     @State private var continueHouse: HouseBundle?
     @State private var showImporter = false
     @State private var showOpenError = false
+    @State private var openErrorMessage = "Choose a Glider PRO house folder or an original Glider 4 house file. If it’s stored in iCloud, download it to this device first."
     @State private var didAutostart = false
     @State private var explorerDocument: HouseExplorerDocument?
     @State private var searchText = ""
@@ -183,6 +184,9 @@ struct MobileHousePickerView: View {
                 continueHouse = (houses + glider4Houses).first { $0.name == lastName }
             }
             autostartIfRequested()
+            #if DEBUG
+            if UserDefaults.standard.bool(forKey: "autoImportError") { showOpenError = true }
+            #endif
         }
         .onDisappear {
             MusicPlayer.shared.stop()
@@ -194,10 +198,31 @@ struct MobileHousePickerView: View {
         ) { result in
             if case let .success(urls) = result, let url = urls.first {
                 importHouse(url)
+            } else if case .failure = result {
+                openErrorMessage = "The file couldn’t be read. Try downloading it to this device, then choose it again."
+                showOpenError = true
             }
         }
-        .alert("Couldn't open that house.", isPresented: $showOpenError) {
-            Button("OK", role: .cancel) {}
+        .accessibilityHidden(showOpenError)
+        .overlay {
+            if showOpenError {
+                FlightDialog(eyebrow: "House not opened", title: "Let’s try another door.", maxWidth: 540,
+                             onClose: { showOpenError = false }) { _ in
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text(openErrorMessage).fixedSize(horizontal: false, vertical: true)
+                        Text("Your saved flights haven’t changed.")
+                            .font(.subheadline).foregroundStyle(FlightTheme.muted)
+                        FlightAction(title: "Choose another file", symbol: "folder", kind: .primary,
+                                     id: "import.retry") {
+                            showOpenError = false
+                            showImporter = true
+                        }
+                        FlightAction(title: "Back to houses", kind: .quiet, id: "import.cancel") {
+                            showOpenError = false
+                        }
+                    }
+                }
+            }
         }
         .fullScreenCover(item: $explorerDocument) { document in
             HouseExplorerSheet(
@@ -311,8 +336,10 @@ struct MobileHousePickerView: View {
         }
         if UserDefaults.standard.bool(forKey: "autogameover") {
             session.beginPlay()
-            session.play.theScore = 12_345
-            session.play.displayedScore = 12_345
+            // Repeated visual tests must still reach the qualifying-name UI.
+            let score = max(12_345, session.highScore + 1)
+            session.play.theScore = score
+            session.play.displayedScore = score
             session.play.flagGameOver(.died)
             for _ in 0..<16 {
                 _ = session.play.stepFrame()

@@ -51,7 +51,7 @@ targets:
         PRODUCT_NAME: Glider
         PRODUCT_BUNDLE_IDENTIFIER: com.mcchord.glider
         INFOPLIST_FILE: Info-iOS.plist
-        MARKETING_VERSION: "1.2"
+        MARKETING_VERSION: "1.3"
         CURRENT_PROJECT_VERSION: "1"
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: 7PTN7E8EDS
@@ -70,6 +70,19 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         BUNDLE_LOADER: "$(TEST_HOST)"
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Glider.app/Contents/MacOS/Glider"
+  GliderMobileUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: Glider-iOS
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Glider-iOS
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: 7PTN7E8EDS
 schemes:
   Glider:
     build:
@@ -82,3 +95,6 @@ schemes:
     build:
       targets:
         Glider-iOS: all
+    test:
+      targets:
+        - GliderMobileUITests

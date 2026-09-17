@@ -9,31 +9,35 @@ struct HouseExplorerSheet: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
+                    Text("HOUSE MAP").font(.system(.caption2, design: .monospaced).bold()).tracking(2)
+                        .foregroundStyle(FlightTheme.muted)
                     Text(document.map.name)
-                        .font(.headline)
+                        .font(.system(.headline, design: .serif))
                     Text(explorerSubtitle)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(FlightTheme.muted)
                 }
                 Spacer()
                 if let onPlay {
-                    Button("Play House") {
-                        onPlay()
-                    }
-                    .buttonStyle(.borderedProminent)
+                    FlightAction(title: "Fly this house", kind: .primary, action: onPlay)
+                        .frame(maxWidth: 160)
                 }
                 Button {
                     onDismiss()
                 } label: {
                     Image(systemName: "xmark")
-                        .frame(width: 28, height: 28)
+                        .frame(width: 44, height: 44)
+                        .background(Color.white.opacity(0.5), in: RoundedRectangle(cornerRadius: 5))
+                        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(FlightTheme.rule))
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.plain)
                 .accessibilityLabel("Close house explorer")
+                .accessibilityIdentifier("map.close")
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            .background(.bar)
+            .foregroundStyle(FlightTheme.ink)
+            .background(FlightTheme.paper)
 
             HouseExplorerView(
                 map: document.map,

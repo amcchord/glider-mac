@@ -27,6 +27,8 @@ final class GameSession: ObservableObject {
     @Published private(set) var pendingHighScoreRank: Int?
     @Published private(set) var pendingHighScoreName = ""
     @Published private(set) var isHighScoreEligible = true
+    /// Secondary panels and text entry own hardware input until dismissed.
+    var hardwareControlsSuspended = false
 
     private var timer: Timer?
     private var inputMixer = ControlInputMixer()
@@ -304,12 +306,14 @@ final class GameSession: ObservableObject {
     /// A direction or fire press can start the banner, but cannot dismiss
     /// pause or discard the result/continue/high-score choices.
     func handleGameplayControl() {
+        guard !hardwareControlsSuspended else { return }
         if case .banner = phase { beginPlay() }
     }
 
     /// Hardware Return explicitly starts, resumes, or restarts
     /// without requiring a touch on the screen.
     func handlePrimaryControl() {
+        guard !hardwareControlsSuspended else { return }
         switch phase {
         case .banner:
             beginPlay()
@@ -326,6 +330,7 @@ final class GameSession: ObservableObject {
     }
 
     func handlePauseControl() {
+        guard !hardwareControlsSuspended else { return }
         switch phase {
         case .playing, .paused:
             togglePause()

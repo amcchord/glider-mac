@@ -248,6 +248,15 @@ Everything both platforms need, Foundation/AVFoundation only:
 - Keyboard and GameController input share the touch direction/energize
   mixer. Gameplay buttons must not dismiss pause or restart after death;
   explicit Return/Menu actions and onscreen buttons handle those choices.
+- App-owned mobile dialogs live in `MobileFlightMenus.swift`, using the
+  shared paper-and-ink `FlightPanel.swift` components. Keep copy, spacing,
+  large-text scrolling, safe areas, and 44-point controls consistent. The
+  system file picker remains native. Secondary panels and name editing set
+  `GameSession.hardwareControlsSuspended` to prevent input escaping behind them.
+- `GliderMobileUITests` runs with the `Glider-iOS` scheme on a simulator.
+  Tests rotate real iPad presentations, use larger text and the keyboard,
+  and retain screenshot attachments for visual review. Debug `-automodal`
+  and `-autoImportError` fixtures select specific dialogs.
 - Converted G4 bundles include `glider4.json`, preserving Pascal object
   rectangles and room enemy metadata. `GamePlayGlider4.swift` applies these
   rules without forcing them into PRO's fixed object geometry. Keep this

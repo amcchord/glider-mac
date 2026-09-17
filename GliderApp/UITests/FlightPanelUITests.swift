@@ -1,0 +1,125 @@
+import XCTest
+
+/// Real presentation/input checks; attachments preserve the rendered panels.
+final class FlightPanelUITests: XCTestCase {
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .landscapeLeft
+    }
+
+    private func launch(_ arguments: [String]) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = arguments
+        app.launch()
+        return app
+    }
+
+    private func capture(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private func tap(_ id: String, in app: XCUIApplication) {
+        let button = app.buttons[id]
+        XCTAssertTrue(button.waitForExistence(timeout: 10), id)
+        for _ in 0..<6 where !button.isHittable {
+            if app.scrollViews.firstMatch.exists { app.scrollViews.firstMatch.swipeUp() }
+            else { app.swipeUp() }
+        }
+        XCTAssertTrue(button.isHittable, id)
+        button.tap()
+    }
+
+    func testPauseHelpSaveAndEndConfirmation() {
+        let app = launch(["-autostartHouse", "The House", "-autopause", "1"])
+        XCTAssertTrue(app.buttons["flight.resume"].waitForExistence(timeout: 10))
+        capture("pause-landscape")
+        tap("menu.help", in: app)
+        XCTAssertTrue(app.staticTexts["Flight school".uppercased()].exists)
+        capture("help-landscape")
+        tap("dialog.close", in: app)
+        tap("flight.save", in: app)
+        XCTAssertTrue(app.otherElements["save.feedback"].exists || app.staticTexts["save.feedback"].exists)
+        capture("save-feedback")
+        tap("flight.resume", in: app)
+        tap("Pause game", in: app)
+        XCTAssertFalse(app.otherElements["save.feedback"].exists || app.staticTexts["save.feedback"].exists)
+        tap("flight.end", in: app)
+        capture("end-confirmation")
+        tap("end.cancel", in: app)
+        XCTAssertTrue(app.buttons["flight.resume"].exists)
+        tap("flight.end", in: app)
+        tap("end.confirm", in: app)
+        XCTAssertTrue(app.staticTexts["Flight finished"].waitForExistence(timeout: 5))
+    }
+
+    func testResultsPracticeAndScores() {
+        let app = launch(["-autostartHouse", "The House", "-autogameover", "1", "-automodal", "results"])
+        XCTAssertTrue(app.buttons["flight.practice"].waitForExistence(timeout: 10))
+        capture("results-landscape")
+        tap("menu.scores", in: app)
+        capture("scores-landscape")
+        tap("dialog.close", in: app)
+        // Closing the score book restores the results, not a fresh run.
+        XCTAssertTrue(app.staticTexts["Out of gliders"].exists)
+        tap("flight.practice", in: app)
+        capture("practice-confirmation")
+        tap("practice.cancel", in: app)
+        XCTAssertTrue(app.staticTexts["Out of gliders"].exists)
+        tap("flight.practice", in: app)
+        tap("practice.confirm", in: app)
+        XCTAssertFalse(app.buttons["practice.confirm"].exists)
+    }
+
+    func testImportErrorIsThemedAndDismissible() {
+        let app = launch(["-autoImportError", "1"])
+        XCTAssertTrue(app.buttons["import.cancel"].waitForExistence(timeout: 10))
+        capture("import-error")
+        tap("import.cancel", in: app)
+        XCTAssertFalse(app.buttons["import.cancel"].exists)
+    }
+
+    func testPortraitAndLargeText() {
+        XCUIDevice.shared.orientation = .portrait
+        let app = launch(["-autostartHouse", "The House", "-autopause", "1",
+                          "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])
+        XCTAssertTrue(app.buttons["flight.resume"].waitForExistence(timeout: 10))
+        capture("pause-large-text")
+        tap("menu.help", in: app)
+        capture("help-large-text")
+        tap("dialog.close", in: app)
+        // Returning from help restores the pause panel at its initial position.
+        if !app.buttons["flight.resume"].isHittable { app.scrollViews.firstMatch.swipeDown() }
+        tap("flight.resume", in: app)
+    }
+
+    func testWelcomeMapAndNameEntry() {
+        let app = launch(["-autostartHouse", "The House"])
+        XCTAssertTrue(app.buttons["flight.start"].waitForExistence(timeout: 10))
+        capture("welcome-landscape")
+        tap("menu.map", in: app)
+        XCTAssertTrue(app.buttons["map.close"].waitForExistence(timeout: 10))
+        capture("map-header")
+        tap("map.close", in: app)
+        app.terminate()
+        app.launchArguments = ["-autostartHouse", "The House", "-autogameover", "1", "-automodal", "results"]
+        app.launch()
+        let name = app.textFields["score.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        name.tap()
+        // XCTest reveals the software keyboard when text input begins.
+        name.typeText(" ")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["score.done"].isHittable)
+        XCTAssertLessThan(name.frame.maxY, app.keyboards.firstMatch.frame.minY)
+        capture("name-entry-keyboard")
+        name.typeText("Pilot\n")
+        XCTAssertTrue(app.staticTexts["Out of gliders"].exists)
+        capture("name-entry-return")
+        name.tap()
+        tap("score.done", in: app)
+        XCTAssertTrue(app.staticTexts["Out of gliders"].exists)
+    }
+}

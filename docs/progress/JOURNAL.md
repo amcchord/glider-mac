@@ -62,3 +62,67 @@ rollback is selecting the prior TestFlight build or rebuilding baseline code
 with a fresh build number. No production backend or public App Store release
 was changed. Next action: user TestFlight playtesting, particularly landscape
 tablet handling and physical controller input.
+
+## 2026-09-17 — Paper-and-ink mobile dialogs
+
+Repository/control checkout: `Glider`, `main`; baseline `4f68daa`.
+User authorized mobile UI cleanup, GitHub updates, and TestFlight upload.
+The unrelated `Tools/glidertools/__init__.py` edit is preserved and excluded.
+
+Implemented version 1.3:
+
+- `SharedUI/FlightPanel.swift` supplies warm paper surfaces, ink typography,
+  amber accents, ruled dividers, and custom 44-point buttons. Dialogs respect
+  safe areas and the keyboard; long/large text scrolls below a fixed header.
+- `iOS/MobileFlightMenus.swift` owns welcome, pause, flight-school help,
+  score/results, end-run, and practice-confirmation panels. Actions are
+  ordered by importance, save feedback is explicit, and ending/continuing
+  explains its consequences before committing. The Glider 4 death animation
+  remains, with a quieter two-action footer opening results or practice.
+- High scores use readable ruled rows on mobile; qualifying pilot names
+  save as typed. `GameSession` blocks hardware phase actions while secondary
+  panels, the map, or name editing own input.
+- Import failures offer a retry and useful recovery guidance, without
+  changing saved flights. The OS file picker deliberately stays native.
+  The shared house-map header matches the paper theme.
+- Added `FlightMenuTests` and simulator `FlightPanelUITests`; UI tests retain
+  screenshots, rotate iPads, exercise large text and software keyboard entry,
+  and check save/end-run/practice/back-navigation flows.
+
+Validation during implementation: all **84 macOS-hosted tests passed**, no
+failures or skips (`Test-Glider-2026.09.17_07-41-09--0600.xcresult`). This includes
+the byte-exact house round trips and existing gameplay/fidelity regressions;
+no engine physics changed. Initial phone tests exposed a large-text header
+that left too little content height; compact headers fixed this and the
+follow-up phone suite passed 5/5. iPad mini passed 4/4 presentation tests,
+including real portrait and landscape rotation (unlike the earlier release).
+An additional iPadOS 27 simulator run stalled during test teardown and was
+stopped; it is not counted as a completed validation. Final verification uses
+the installed 26.5 runtime and will be recorded with the release outcome.
+
+Limits: simulator validation, not physical-device/VoiceOver user testing.
+No production backend or public App Store release is in scope. Next action:
+finish final UI verification, push the implementation, preserve the 1.2
+archive, and upload the universal 1.3 build using `Tools/testflight.sh`.
+
+Keyboard review found that retaining the full results menu above a landscape
+phone keyboard crowded the name field. Editing now focuses the panel on the
+name and Done action. A first implementation exposed focus loss when
+`ViewThatFits` exchanged fitted and scrolling copies; a single measured
+scroll view now preserves field identity and focus. The focused name-entry
+test passes with the software keyboard visible, and asserts that the field
+is above the keyboard and Done is reachable. Return and Done both restore
+results without restarting the flight. Screenshots confirm the final layout.
+
+Final acceptance after these refinements:
+
+- `Glider`: **84 passed, 0 failed, 0 skipped**, result bundle
+  `Test-Glider-2026.09.17_08-01-19--0600.xcresult` in Xcode DerivedData.
+- `Glider-iOS`: **5 tests passed on each of 2 devices (10 runs)**, no failures
+  or skips, iPhone 17 Pro and iPad Pro 13-inch on 26.5. Result bundle:
+  `DerivedData/FlightPanels/AcceptanceUI.xcresult`. Tests include visible
+  keyboard geometry, Return and Done, portrait/landscape, and accessibility XL.
+- Inspected rendered panels and keyboard states; selected screenshots in
+  `evidence/2026-09-17/`. Earlier iPad mini checks passed 4/4.
+- `git diff --check` passed. Prior version 1.2 archive validated and moved to
+  `dist/Glider-iOS-pre-1.3.xcarchive` before release packaging.
