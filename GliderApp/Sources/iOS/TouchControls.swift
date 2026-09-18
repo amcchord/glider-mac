@@ -33,7 +33,20 @@ final class TouchControlsModel: ObservableObject {
 final class TouchControlsUIView: UIView {
     private var state = TouchZoneState()
     private var keyboardKeysDown = Set<UIKeyboardHIDUsage>()
-    var layout = TouchLayout(size: .zero, padWidth: 0)
+    var bindings = MobileKeyboardBindings() {
+        didSet { if oldValue != bindings { clearKeyboard() } }
+    }
+    var layout = TouchLayout(size: .zero, padWidth: 0) {
+        didSet {
+            if oldValue != layout {
+                // Rotation and keyboard attachment move the controls. Release
+                // existing touches instead of carrying invisible holds forward.
+                state.reset()
+                clearKeyboard()
+                onStateChanged?(state)
+            }
+        }
+    }
     var gameplayEnabled = false {
         didSet {
             if oldValue && !gameplayEnabled {
@@ -52,6 +65,15 @@ final class TouchControlsUIView: UIView {
     var onPauseControl: (() -> Void)?
 
     override var canBecomeFirstResponder: Bool { true }
+
+    override var keyCommands: [UIKeyCommand]? {
+        // SwiftUI's focus system otherwise consumes Return before pressesBegan.
+        let start = UIKeyCommand(input: "\r", modifierFlags: [], action: #selector(startOrResume))
+        start.wantsPriorityOverSystemBehavior = true
+        return [start]
+    }
+
+    @objc private func startOrResume() { onPrimaryControl?() }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -207,24 +229,11 @@ final class TouchControlsUIView: UIView {
     }
 
     private func isPauseKey(_ code: UIKeyboardHIDUsage) -> Bool {
-        code == .keyboardEscape || code == .keyboardTab || code == .keyboardP
+        bindings.action(for: code.rawValue) == .pause
     }
 
     private func keyboardZone(for code: UIKeyboardHIDUsage) -> TouchZone? {
-        switch code {
-        case .keyboardLeftArrow, .keyboardA:
-            return .moveLeft
-        case .keyboardRightArrow, .keyboardD:
-            return .moveRight
-        case .keyboardQ:
-            return .energizeLeft
-        case .keyboardDownArrow, .keyboardS, .keyboardE:
-            return .energizeRight
-        case .keyboardUpArrow, .keyboardW, .keyboardSpacebar:
-            return .fireRight
-        default:
-            return nil
-        }
+        bindings.action(for: code.rawValue)?.zone
     }
 }
 
@@ -232,12 +241,14 @@ final class TouchControlsUIView: UIView {
 /// engine's input snapshot, taps drive phase changes (begin/pause/restart).
 struct TouchControlsView: UIViewRepresentable {
     @ObservedObject var session: GameSession
+    @ObservedObject private var keyboard = MobileKeyboardSettings.shared
     let model: TouchControlsModel
     let layout: TouchLayout
 
     func makeUIView(context: Context) -> TouchControlsUIView {
         let view = TouchControlsUIView(frame: .zero)
         view.layout = layout
+        view.bindings = keyboard.bindings
         view.onZoneDown = { zone in
             context.coordinator.zoneDown(zone)
         }
@@ -265,8 +276,17 @@ struct TouchControlsView: UIViewRepresentable {
     func updateUIView(_ uiView: TouchControlsUIView, context: Context) {
         context.coordinator.session = session
         uiView.layout = layout
+        uiView.bindings = keyboard.bindings
         if case .playing = session.phase {
             uiView.gameplayEnabled = true
+            // SwiftUI may move focus while removing a menu. Reclaim the
+            // hardware responder after that removal, once play resumes.
+            if !session.hardwareControlsSuspended && !uiView.isFirstResponder {
+                DispatchQueue.main.async { [weak uiView] in
+                    guard let uiView, uiView.gameplayEnabled, uiView.window != nil else { return }
+                    uiView.becomeFirstResponder()
+                }
+            }
         } else {
             uiView.gameplayEnabled = false
         }
@@ -315,6 +335,10 @@ struct TouchControlsView: UIViewRepresentable {
         }
 
         func keyboardChanged(_ controls: ControlZoneSnapshot) {
+            guard !session.hardwareControlsSuspended else {
+                session.clearInput(.keyboard)
+                return
+            }
             session.setInput(controls, source: .keyboard)
             DispatchQueue.main.async { [model] in
                 model.setActiveZones(controls.activeZones, for: .keyboard)

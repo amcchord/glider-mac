@@ -1,7 +1,7 @@
 import SwiftUI
 
 private enum FlightMenu: String {
-    case help, scores, endRun, practice, results
+    case help, keyboard, scores, endRun, practice, results
     static var launchSelection: FlightMenu? {
         #if DEBUG
         if let value = UserDefaults.standard.string(forKey: "automodal") { return FlightMenu(rawValue: value) }
@@ -14,6 +14,7 @@ private enum FlightMenu: String {
 struct MobileFlightMenus: View {
     @EnvironmentObject var model: MobileAppModel
     @ObservedObject var session: GameSession
+    @ObservedObject private var keyboard = MobileKeyboardSettings.shared
     @ObservedObject private var settings = AppSettings.shared
     @State private var menu = FlightMenu.launchSelection
     @State private var explorer: HouseExplorerDocument?
@@ -25,6 +26,7 @@ struct MobileFlightMenus: View {
         Group {
             switch menu {
             case .help: helpPanel
+            case .keyboard: MobileKeyboardControls { menu = nil }
             case .scores: scoresPanel
             case .endRun: endRunPanel
             case .practice: practicePanel
@@ -107,6 +109,7 @@ struct MobileFlightMenus: View {
                             FlightAction(title: "High scores", id: "menu.scores") { menu = .scores }
                         }
                         FlightAction(title: "How to fly", symbol: "questionmark.circle", id: "menu.help") { menu = .help }
+                        FlightAction(title: "Keyboard controls", symbol: "keyboard", id: "menu.keyboard") { menu = .keyboard }
                         FlightAction(title: "End this run…", kind: .destructive, id: "flight.end") { menu = .endRun }
                     }
                 }
@@ -165,15 +168,22 @@ struct MobileFlightMenus: View {
                     helpSection("Touch", symbol: "hand.draw", text:
                         "Move with the middle buttons. Fire rubber bands above; energize below.\n\nHold a direction, then press either energize button with your other thumb to boost that way.")
                     helpSection("Keyboard", symbol: "keyboard", text:
-                        "← / → or A / D   Move\nQ / E   Energize\nSpace   Fire\nEsc or P   Pause\nReturn   Start or resume")
+                        keyboardHelp)
                     helpSection("Gamepad", symbol: "gamecontroller", text:
                         "Stick or D-pad   Move\nX / A or triggers   Energize\nShoulder buttons   Fire\nMenu   Pause")
                 }
                 FlightRule()
+                FlightAction(title: "Customize keyboard controls", symbol: "keyboard", id: "menu.keyboard") { menu = .keyboard }
                 Text("Tap the room or the pause icon to take a break. Saving lets you return to the same room later.")
                     .font(.subheadline).foregroundStyle(FlightTheme.muted)
             }
         }
+    }
+
+    private var keyboardHelp: String {
+        MobileKeyboardAction.allCases.map { action in
+            keyboard.bindings.keys(for: action).map(\.label).joined(separator: " / ") + "   " + action.title
+        }.joined(separator: "\n") + "\nEsc / Tab   Pause\nReturn   Start or resume"
     }
 
     private func helpSection(_ title: String, symbol: String, text: String) -> some View {

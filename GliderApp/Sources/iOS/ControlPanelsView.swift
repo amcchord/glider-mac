@@ -94,105 +94,141 @@ struct ControlPadsView: View {
     }
 }
 
-/// A native-resolution replacement for the 20-pixel QuickDraw scoreboard.
-/// The room itself remains the original nearest-neighbor raster; text and
-/// status glyphs stay crisp at the larger fractional iPhone scale.
+/// A native status bar with protected space for the complete score.
 struct MobileScoreboardView: View {
     @ObservedObject var session: GameSession
+    var stacked = false
+    var showsLabels = false
+    var narrow = false
 
     var body: some View {
-        let play = session.play
-        GeometryReader { geo in
-        let fontSize = max(11, min(18, geo.size.height * 0.46))
-        HStack(spacing: 5) {
-            Text(play.thisRoom.name.string)
-                .font(.system(size: fontSize + 1, weight: .bold, design: .rounded))
-                .lineLimit(1)
-                .minimumScaleFactor(0.55)
-                .truncationMode(.tail)
-                .shadow(color: .black.opacity(0.9), radius: 0, x: 1, y: 1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .layoutPriority(1)
-
-            if play.foilTotal > 0 {
-                Image(systemName: "shield.fill")
-                    .font(.system(size: 10, weight: .bold))
-                    .accessibilityLabel("Foil")
+        Group {
+            if stacked {
+                VStack(spacing: 0) {
+                    HStack(spacing: 12) { roomTitle; pauseButton }
+                        .frame(height: 44)
+                    if narrow {
+                        VStack(spacing: 0) {
+                            HStack {
+                                bandMetric
+                                Spacer(minLength: 8)
+                                energyMetric
+                            }.frame(height: 44)
+                            HStack {
+                                gliderMetric
+                                Spacer(minLength: 8)
+                                scoreMetric
+                            }.frame(height: 44)
+                        }.padding(.trailing, 8)
+                    } else {
+                        counters.frame(maxWidth: .infinity).frame(height: 44)
+                    }
+                }
+            } else {
+                HStack(spacing: 16) {
+                    roomTitle
+                    counters
+                    pauseButton
+                }
             }
-
-            counter(value: max(0, play.bandsTotal), label: "Rubber bands") {
-                RubberBandGlyph()
-                    .scaleEffect(0.36)
-                    .frame(width: 14, height: 12)
-            }
-            counter(value: abs(play.batteryTotal), label: "Energy") {
-                energyIcon(for: play)
-            }
-            counter(value: max(0, play.mortals), label: "Gliders") {
-                Image(systemName: "paperplane.fill")
-                    .font(.system(size: 11, weight: .bold))
-                    .rotationEffect(.degrees(-8))
-            }
-            Image(systemName: "star.fill")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(Color.yellow)
-            Text("\(play.displayedScore)")
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .frame(minWidth: 32, alignment: .leading)
-            Button {
-                session.handlePauseControl()
-            } label: {
-                Image(systemName: "pause.fill")
-                    .frame(width: max(24, geo.size.height), height: geo.size.height)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Pause game")
         }
-        .font(.system(size: fontSize, weight: .bold, design: .rounded))
-        .foregroundStyle(Color.white)
-        .padding(.horizontal, 8)
+        .padding(.leading, 12)
+        .padding(.trailing, 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(
-            LinearGradient(
-                colors: [Color(white: 0.42), Color(white: 0.28)],
-                startPoint: .top, endPoint: .bottom))
-        .overlay(alignment: .top) {
-            Color.white.opacity(0.32).frame(height: 1)
-        }
-        .overlay(alignment: .bottom) {
-            Color.black.opacity(0.9).frame(height: 2)
-        }
-        .clipped()
-        }
+        .foregroundStyle(FlightTheme.paper)
+        .background(Color(red: 0.14, green: 0.17, blue: 0.18))
+        .overlay(alignment: .bottom) { FlightTheme.accent.opacity(0.65).frame(height: 1) }
+        .dynamicTypeSize(.medium ... .xxxLarge)
     }
 
-    @ViewBuilder
-    private func energyIcon(for play: GamePlay) -> some View {
-        if play.batteryTotal < 0 {
-            Image(systemName: "balloon.fill")
-                .font(.system(size: 10, weight: .bold))
-        } else {
-            Image(systemName: "bolt.fill")
-                .font(.system(size: 10, weight: .bold))
-        }
+    private var roomTitle: some View {
+        Text(session.play.thisRoom.name.string)
+            .font(.system(size: titleSize, weight: .semibold, design: .rounded))
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("status.room")
     }
 
-    private func counter<Icon: View>(
-        value: Int, label: String, @ViewBuilder icon: @escaping () -> Icon
-    ) -> some View {
-        HStack(spacing: 2) {
-            icon()
-            Text("\(value)")
-                .monospacedDigit()
-                .contentTransition(.numericText())
+    private var titleSize: CGFloat {
+        if showsLabels { return 18 }
+        return 14
+    }
+
+    private var counters: some View {
+        HStack(spacing: counterSpacing) {
+            bandMetric
+            energyMetric
+            gliderMetric
+            Rectangle().fill(FlightTheme.paper.opacity(0.2)).frame(width: 1, height: 24)
+            scoreMetric
         }
         .fixedSize(horizontal: true, vertical: false)
-        .accessibilityElement(children: .ignore)
+        .layoutPriority(1)
+    }
+
+    private var bandMetric: some View {
+        metric("Bands", value: max(0, session.play.bandsTotal), symbol: "oval", id: "bands")
+    }
+    private var energyMetric: some View {
+        metric("Energy", value: abs(session.play.batteryTotal), symbol: energySymbol, id: "energy")
+    }
+    private var gliderMetric: some View {
+        metric("Gliders", value: max(0, session.play.mortals), symbol: gliderSymbol, id: "gliders")
+    }
+    private var scoreMetric: some View {
+        metric("Score", value: session.play.displayedScore, symbol: "star.fill", id: "score")
+    }
+
+    private var counterSpacing: CGFloat {
+        if showsLabels { return 16 }
+        return 10
+    }
+
+    private var energySymbol: String {
+        if session.play.batteryTotal < 0 { return "balloon.fill" }
+        return "bolt.fill"
+    }
+
+    private var gliderSymbol: String {
+        if session.play.foilTotal > 0 { return "shield.fill" }
+        return "paperplane.fill"
+    }
+
+    private func metric(_ label: String, value: Int, symbol: String, id: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if showsLabels {
+                Text(label.uppercased())
+                    .font(.system(size: 9, weight: .semibold))
+                    .tracking(0.8)
+                    .foregroundStyle(FlightTheme.paper.opacity(0.6))
+            }
+            HStack(spacing: 5) {
+                Image(systemName: symbol)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(FlightTheme.accent)
+                Text(value.formatted())
+                    .font(.system(size: 15, weight: .semibold, design: .monospaced))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .accessibilityIdentifier("status." + id + ".value")
+            }
+        }
+        .accessibilityElement(children: .combine)
         .accessibilityLabel(label)
-        .accessibilityValue("\(value)")
+        .accessibilityValue(value.formatted())
+        .accessibilityIdentifier("status." + id)
+    }
+
+    private var pauseButton: some View {
+        Button { session.handlePauseControl() } label: {
+            Image(systemName: "pause.fill")
+                .font(.system(size: 16, weight: .semibold))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Pause game")
     }
 }
 

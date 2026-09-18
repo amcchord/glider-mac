@@ -24,9 +24,21 @@ final class FlightPanelUITests: XCTestCase {
     private func tap(_ id: String, in app: XCUIApplication) {
         let button = app.buttons[id]
         XCTAssertTrue(button.waitForExistence(timeout: 10), id)
-        for _ in 0..<6 where !button.isHittable {
-            if app.scrollViews.firstMatch.exists { app.scrollViews.firstMatch.swipeUp() }
-            else { app.swipeUp() }
+        for _ in 0..<12 where !button.isHittable {
+            let scroll = app.scrollViews.firstMatch
+            if scroll.exists {
+                // Small drags avoid skipping an entire row in short phone
+                // windows at accessibility text sizes. Recover if overshot.
+                let lower = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
+                let upper = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+                if button.frame.maxY < scroll.frame.minY {
+                    upper.press(forDuration: 0.05, thenDragTo: lower)
+                } else {
+                    lower.press(forDuration: 0.05, thenDragTo: upper)
+                }
+            } else {
+                app.swipeUp()
+            }
         }
         XCTAssertTrue(button.isHittable, id)
         button.tap()
@@ -122,4 +134,65 @@ final class FlightPanelUITests: XCTestCase {
         tap("score.done", in: app)
         XCTAssertTrue(app.staticTexts["Out of gliders"].exists)
     }
+    func testStatusBarKeepsFullScoreInLandscapeAndPortrait() {
+        let app = launch(["-autostartHouse", "The House", "-autoplay", "1", "-autoStatusPreview", "1", "-autoKeyboardAttached", "0"])
+        let score = app.descendants(matching: .any)["status.score"].firstMatch
+        XCTAssertTrue(score.waitForExistence(timeout: 10))
+        XCTAssertEqual(score.value as? String, "123,456,789")
+        XCTAssertTrue(app.buttons["Pause game"].isHittable)
+        XCTAssertGreaterThanOrEqual(app.buttons["Pause game"].frame.height, 44)
+        XCTAssertLessThanOrEqual(score.frame.maxX, app.buttons["Pause game"].frame.minX)
+        capture("pixel-room-landscape")
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(score.waitForExistence(timeout: 5))
+        XCTAssertEqual(score.value as? String, "123,456,789")
+        XCTAssertTrue(app.buttons["Pause game"].isHittable)
+        capture("pixel-room-portrait")
+    }
+
+    func testKeyboardRemappingPersistsAndRestoresGameplayFocus() {
+        let app = launch(["-autostartHouse", "The House", "-autopause", "1", "-automodal", "keyboard"])
+        tap("keyboard.reset", in: app)
+        tap("keyboard.moveLeft", in: app)
+        app.typeKey("j", modifierFlags: [])
+        XCTAssertEqual(app.buttons["keyboard.moveLeft"].value as? String, "J")
+        tap("keyboard.fire", in: app)
+        app.typeKey("j", modifierFlags: [])
+        XCTAssertEqual(app.buttons["keyboard.fire"].value as? String, "J")
+        XCTAssertEqual(app.buttons["keyboard.moveLeft"].value as? String, "Space")
+        capture("keyboard-custom-mappings")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["keyboard.fire"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.buttons["keyboard.fire"].value as? String, "J")
+        tap("keyboard.pause", in: app)
+        app.typeKey("k", modifierFlags: [])
+        XCTAssertEqual(app.buttons["keyboard.pause"].value as? String, "K")
+        tap("dialog.close", in: app)
+        XCTAssertTrue(app.buttons["flight.resume"].exists)
+        app.typeKey("k", modifierFlags: [])
+        XCTAssertTrue(app.buttons["flight.resume"].wait(for: \.exists, toEqual: false, timeout: 5))
+        app.typeKey("k", modifierFlags: [])
+        XCTAssertTrue(app.buttons["flight.resume"].waitForExistence(timeout: 5))
+        tap("menu.keyboard", in: app)
+        tap("keyboard.reset", in: app)
+        XCTAssertEqual(app.buttons["keyboard.fire"].value as? String, "Space / ↑ / W")
+        capture("keyboard-default-mappings")
+    }
+
+    func testAttachedKeyboardHidesControlsAndKeepsPauseAccessible() {
+        let app = launch(["-autostartHouse", "The House", "-autoplay", "1",
+                          "-autoStatusPreview", "1", "-autoKeyboardAttached", "1"])
+        XCTAssertTrue(app.buttons["Pause game"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["FORWARD"].exists)
+        XCTAssertFalse(app.staticTexts["ENERGIZE"].exists)
+        capture("keyboard-fullscreen-landscape")
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(app.buttons["Pause game"].isHittable)
+        XCTAssertFalse(app.staticTexts["FORWARD"].exists)
+        capture("keyboard-fullscreen-portrait")
+        tap("Pause game", in: app)
+        XCTAssertTrue(app.buttons["flight.resume"].exists)
+    }
+
 }

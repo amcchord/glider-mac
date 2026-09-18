@@ -60,9 +60,10 @@ struct TouchLayout: Equatable {
     var size: CGSize
     /// Width of each pad, measured in from the screen edge.
     var padWidth: CGFloat
-    /// The largest 512x342 frame that fits the screen. The game view and
-    /// the control-panel geometry both use this same size.
+    /// The native status bar plus the original 512×322 room raster.
     var gameSize: CGSize = .zero
+    var scoreboardHeight: CGFloat = 44
+    var displayScale: CGFloat = 1
     var isTablet = false
     var padTop: CGFloat = 0
     var padBottom: CGFloat = 0
@@ -78,48 +79,80 @@ struct TouchLayout: Equatable {
     static let pauseTapMaxDuration: TimeInterval = 0.4
     static let pauseTapMaxDrift: CGFloat = 24
 
-    /// Pads fill the pillarbox beside the largest aspect-fit game screen,
-    /// widened slightly on narrow phones so a thumb still has room.
+    /// iPad artwork uses a whole number of physical display pixels per
+    /// source pixel. Points are not pixels on Retina displays (3× art on
+    /// a 2× screen occupies 1.5 points per original pixel).
     static func standard(
-        for size: CGSize, tablet: Bool = false,
+        for size: CGSize, tablet: Bool = false, displayScale: CGFloat = 2, keyboardAttached: Bool = false,
         leadingInset: CGFloat = 0, trailingInset: CGFloat = 0
     ) -> TouchLayout {
         guard size.width > 0, size.height > 0 else {
             return TouchLayout(size: size, padWidth: 0)
         }
+        let density = max(1, displayScale)
         let sourceWidth = CGFloat(GC.roomWide)
-        let sourceHeight = CGFloat(GC.tileHigh + GC.scoreboardTall)
+        let sourceHeight = CGFloat(GC.tileHigh)
+        if keyboardAttached {
+            var header: CGFloat = 44
+            if tablet { header = 56 }
+            if size.width < 768 { header = 88 }
+            if size.width < 512 { header = 132 }
+            let fittingScale = min(size.width / sourceWidth,
+                                   max(1, size.height - header) / sourceHeight)
+            let pixels = floor(fittingScale * density)
+            var scale = fittingScale
+            if pixels >= 1 { scale = pixels / density }
+            return TouchLayout(size: size, padWidth: 0,
+                               gameSize: CGSize(width: sourceWidth * scale, height: sourceHeight * scale + header),
+                               scoreboardHeight: header, displayScale: density, isTablet: tablet)
+        }
         if tablet {
-            if size.width < size.height * 1.3 {
-                // Portrait and narrow iPad windows: keep the whole room
-                // above two reachable control stacks, never under thumbs.
-                let padHeight = min(300, size.height * 0.30)
-                let scale = min(max(1, size.width - 32) / sourceWidth,
-                                max(1, size.height - padHeight - 150) / sourceHeight)
-                let gameSize = CGSize(width: sourceWidth * scale, height: sourceHeight * scale)
-                return TouchLayout(
-                    size: size, padWidth: min(180, size.width * 0.25), gameSize: gameSize,
-                    isTablet: true, padTop: size.height - padHeight - 28, padBottom: size.height - 28,
-                    gameTop: max(40, (size.height - padHeight - 60 - gameSize.height) / 2),
-                    fireEnd: 1 / 3, energizeStart: 2 / 3)
+            let belowRoom = size.width < size.height * 1.3
+            var padWidth = min(140, max(100, size.width * 0.10))
+            var padHeight = min(360, size.height * 0.52)
+            // Give artwork first claim on space. A 44-point control target
+            // plus a small gap is enough; unused margins become the pads.
+            var availableWidth = max(1, size.width - 96)
+            var availableHeight = max(1, size.height - 32)
+            if belowRoom {
+                padWidth = min(180, size.width * 0.25)
+                padHeight = min(300, size.height * 0.30)
+                availableWidth = max(1, size.width - 32)
+                availableHeight = max(1, size.height - padHeight - 100)
             }
-            let padWidth = min(140, max(100, size.width * 0.10))
-            let scale = min(max(1, size.width - padWidth * 2 - 32) / sourceWidth,
-                            max(1, size.height - 80) / sourceHeight)
-            let padHeight = min(360, size.height * 0.52)
-            let padCenter = min(size.height * 0.64, size.height - padHeight / 2 - 32)
+            // Compact windows put the title and counters on separate rows.
+            var header: CGFloat = 56
+            if availableWidth < 768 { header = 88 }
+            if availableWidth < 512 { header = 132 }
+            let fittingScale = min(availableWidth / sourceWidth,
+                                   max(1, availableHeight - header) / sourceHeight)
+            let pixels = floor(fittingScale * density)
+            var scale = fittingScale
+            if pixels >= 1 { scale = pixels / density }
+            let gameSize = CGSize(width: sourceWidth * scale,
+                                  height: sourceHeight * scale + header)
+            if !belowRoom { padWidth = floor(min(140, (size.width - gameSize.width) / 2 - 4) * density) / density }
+            var padCenter = min(size.height * 0.64, size.height - padHeight / 2 - 32)
+            var top = (size.height - gameSize.height) / 2
+            if belowRoom {
+                padCenter = size.height - padHeight / 2 - 28
+                top = max(24, (size.height - padHeight - 60 - gameSize.height) / 2)
+            }
             return TouchLayout(
-                size: size, padWidth: padWidth,
-                gameSize: CGSize(width: sourceWidth * scale, height: sourceHeight * scale),
+                size: size, padWidth: padWidth, gameSize: gameSize,
+                scoreboardHeight: header, displayScale: density,
                 isTablet: true, padTop: padCenter - padHeight / 2,
                 padBottom: padCenter + padHeight / 2,
-                fireEnd: 1 / 3, energizeStart: 2 / 3)
+                leadingInset: leadingInset, trailingInset: trailingInset,
+                gameTop: top, fireEnd: 1 / 3, energizeStart: 2 / 3)
         }
-        let pointScale = min(size.width / sourceWidth, size.height / sourceHeight)
-        let gameSize = CGSize(width: sourceWidth * pointScale, height: sourceHeight * pointScale)
+        let header: CGFloat = 44
+        let scale = min(size.width / sourceWidth, max(1, size.height - header) / sourceHeight)
+        let gameSize = CGSize(width: sourceWidth * scale, height: sourceHeight * scale + header)
         let pillar = (size.width - gameSize.width) / 2
         let padWidth = min(max(pillar, size.width * 0.17), size.width * 0.3)
         return TouchLayout(size: size, padWidth: padWidth, gameSize: gameSize,
+                           scoreboardHeight: header, displayScale: density,
                            leadingInset: leadingInset, trailingInset: trailingInset)
     }
 
@@ -131,8 +164,14 @@ struct TouchLayout: Equatable {
     var fireEndY: CGFloat { padTop + controlsHeight * fireEnd }
     var energizeStartY: CGFloat { padTop + controlsHeight * energizeStart }
     var gameRect: CGRect {
-        CGRect(x: (size.width - gameSize.width) / 2, y: gameTop ?? (size.height - gameSize.height) / 2,
+        CGRect(x: ((size.width - gameSize.width) / 2 * displayScale).rounded(.down) / displayScale,
+               y: ((gameTop ?? (size.height - gameSize.height) / 2) * displayScale).rounded(.down) / displayScale,
                width: gameSize.width, height: gameSize.height)
+    }
+
+    var roomRect: CGRect {
+        CGRect(x: gameRect.minX, y: gameRect.minY + scoreboardHeight,
+               width: gameSize.width, height: max(0, gameSize.height - scoreboardHeight))
     }
 
     func pad(at point: CGPoint) -> TouchPad {

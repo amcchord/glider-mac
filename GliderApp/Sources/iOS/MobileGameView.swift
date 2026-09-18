@@ -1,39 +1,36 @@
 import SwiftUI
 
 struct MobileGameView: View {
+    @Environment(\.displayScale) private var displayScale
     @EnvironmentObject var model: MobileAppModel
     @ObservedObject var session: GameSession
+    @StateObject private var keyboardPresence = KeyboardPresence()
     @StateObject private var touch = TouchControlsModel()
     @StateObject private var gameController = GameControllerInput()
 
     var body: some View {
         GeometryReader { geo in
             let layout = TouchLayout.standard(
-                for: geo.size, tablet: UIDevice.current.userInterfaceIdiom == .pad,
+                for: geo.size, tablet: UIDevice.current.userInterfaceIdiom == .pad, displayScale: displayScale,
+                keyboardAttached: keyboardPresence.isConnected,
                 leadingInset: geo.safeAreaInsets.leading, trailingInset: geo.safeAreaInsets.trailing)
             ZStack {
                 PanelTheme.base
                 ControlPanelView()
                 GameScreenView(session: session)
-                    .frame(width: layout.gameSize.width, height: layout.gameSize.height)
-                    .overlay(ScreenBevel())
-                    .position(x: layout.gameRect.midX, y: layout.gameRect.midY)
-                ControlPadsView(layout: layout, activeZones: touch.activeZones)
-                TouchControlsView(session: session, model: touch, layout: layout)
-                MobileScoreboardView(session: session)
-                    .frame(width: layout.gameSize.width, height: layout.gameSize.height
-                        * CGFloat(GC.scoreboardTall) / CGFloat(GC.tileHigh + GC.scoreboardTall))
-                    .position(x: geo.size.width / 2, y: layout.gameRect.minY
-                        + layout.gameSize.height * CGFloat(GC.scoreboardTall)
-                        / CGFloat(GC.tileHigh + GC.scoreboardTall) / 2)
-                if layout.isTablet {
-                    Text("GLIDER")
-                        .font(.system(size: 14, weight: .bold, design: .rounded))
-                        .tracking(6)
-                        .foregroundStyle(PanelTheme.idleGlyph)
-                        .position(x: geo.size.width / 2, y: max(20, layout.gameRect.minY / 2))
-                        .allowsHitTesting(false)
+                    .frame(width: layout.roomRect.width, height: layout.roomRect.height)
+                    .position(x: layout.roomRect.midX, y: layout.roomRect.midY)
+                if !keyboardPresence.isConnected {
+                    ControlPadsView(layout: layout, activeZones: touch.activeZones)
+                        .accessibilityIdentifier("touch.controls")
                 }
+                TouchControlsView(session: session, model: touch, layout: layout)
+                MobileScoreboardView(session: session, stacked: layout.scoreboardHeight > 60,
+                                     showsLabels: layout.isTablet, narrow: layout.scoreboardHeight > 100)
+                    .frame(width: layout.gameSize.width, height: layout.scoreboardHeight)
+                    .position(x: layout.gameRect.midX,
+                              y: layout.gameRect.minY + layout.scoreboardHeight / 2)
+
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
@@ -47,6 +44,12 @@ struct MobileGameView: View {
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
             gameController.attach(session: session, controlsModel: touch)
+        }
+        .onChange(of: keyboardPresence.isConnected) { _, _ in
+            session.clearInput(.touch)
+            session.clearInput(.keyboard)
+            touch.clear(.touch)
+            touch.clear(.keyboard)
         }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false

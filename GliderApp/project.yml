@@ -51,7 +51,7 @@ targets:
         PRODUCT_NAME: Glider
         PRODUCT_BUNDLE_IDENTIFIER: com.mcchord.glider
         INFOPLIST_FILE: Info-iOS.plist
-        MARKETING_VERSION: "1.3"
+        MARKETING_VERSION: "1.4"
         CURRENT_PROJECT_VERSION: "1"
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: 7PTN7E8EDS

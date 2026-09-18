@@ -346,6 +346,9 @@ struct MobileHousePickerView: View {
             }
         } else if UserDefaults.standard.bool(forKey: "autoplay") {
             session.beginPlay()
+            #if DEBUG
+            if UserDefaults.standard.bool(forKey: "autoStatusPreview") { session.prepareStatusPreview() }
+            #endif
         } else if UserDefaults.standard.bool(forKey: "autopause") {
             session.beginPlay()
             session.togglePause()

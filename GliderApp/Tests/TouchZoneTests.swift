@@ -6,7 +6,7 @@ import XCTest
 /// screen edges. An explicit movement hold wins over an energize button's
 /// own side, allowing the second thumb to boost the held direction.
 final class TouchZoneTests: XCTestCase {
-    // 1000x500 -> the game fills the height and is 748.5 points wide. The
+    // The native 44-point bar leaves 456 points for the room. The
     // 0.17 thumb-width floor makes padWidth 170.
     private let layout = TouchLayout.standard(for: CGSize(width: 1000, height: 500))
 
@@ -23,8 +23,8 @@ final class TouchZoneTests: XCTestCase {
             XCTAssertLessThanOrEqual(phoneLayout.gameSize.width, phoneSize.width + 0.0001)
             XCTAssertLessThanOrEqual(phoneLayout.gameSize.height, phoneSize.height + 0.0001)
             XCTAssertEqual(
-                phoneLayout.gameSize.width / phoneLayout.gameSize.height,
-                CGFloat(GC.roomWide) / CGFloat(GC.tileHigh + GC.scoreboardTall),
+                phoneLayout.roomRect.width / phoneLayout.roomRect.height,
+                CGFloat(GC.roomWide) / CGFloat(GC.tileHigh),
                 accuracy: 0.0001)
         }
     }
@@ -43,7 +43,7 @@ final class TouchZoneTests: XCTestCase {
         for size in [CGSize(width: 1133, height: 744), CGSize(width: 1194, height: 834),
                      CGSize(width: 1366, height: 1024)] {
             let tablet = TouchLayout.standard(for: size, tablet: true)
-            XCTAssertEqual(tablet.gameSize.width / tablet.gameSize.height, 512 / 342.0, accuracy: 0.0001)
+            XCTAssertEqual(tablet.roomRect.width / tablet.roomRect.height, 512 / 322.0, accuracy: 0.0001)
             XCTAssertGreaterThanOrEqual(tablet.gameRect.minX, tablet.padWidth)
             for zone in [TouchZone.fireLeft, .moveLeft, .energizeLeft,
                          .fireRight, .moveRight, .energizeRight] {
@@ -62,7 +62,7 @@ final class TouchZoneTests: XCTestCase {
         for size in [CGSize(width: 744, height: 1133), CGSize(width: 1024, height: 1366),
                      CGSize(width: 600, height: 800), CGSize(width: 500, height: 700)] {
             let layout = TouchLayout.standard(for: size, tablet: true)
-            XCTAssertGreaterThan(layout.gameSize.width, size.width * 0.8)
+            XCTAssertGreaterThanOrEqual(layout.gameSize.width, size.width * 0.5)
             XCTAssertGreaterThanOrEqual(layout.rect(of: .fireLeft).minY, layout.gameRect.maxY)
             for zone in [TouchZone.fireLeft, .moveLeft, .energizeLeft, .fireRight, .moveRight, .energizeRight] {
                 let rect = layout.rect(of: zone)
@@ -71,6 +71,46 @@ final class TouchZoneTests: XCTestCase {
                 XCTAssertEqual(layout.zone(at: CGPoint(x: rect.midX, y: rect.midY)), zone)
             }
         }
+    }
+
+    func testIPadArtworkUsesWholeDisplayPixelsAndAlignedOrigins() {
+        for size in [CGSize(width: 1210, height: 834), CGSize(width: 834, height: 1210),
+                     CGSize(width: 1366, height: 1024), CGSize(width: 1133, height: 744),
+                     CGSize(width: 500, height: 700), CGSize(width: 320, height: 600)] {
+            for density: CGFloat in [1, 2, 3] {
+                let layout = TouchLayout.standard(for: size, tablet: true, displayScale: density)
+                let scale = layout.roomRect.width * density / 512
+                if scale >= 1 { XCTAssertEqual(scale, scale.rounded(), accuracy: 0.00001) }
+                XCTAssertEqual(layout.roomRect.height * density / 322, scale, accuracy: 0.00001)
+                for origin in [layout.roomRect.minX, layout.roomRect.minY] {
+                    XCTAssertEqual(origin * density, (origin * density).rounded(), accuracy: 0.00001)
+                }
+                XCTAssertTrue(CGRect(origin: .zero, size: size).contains(layout.gameRect))
+                for zone in [TouchZone.fireLeft, .moveLeft, .energizeLeft, .fireRight, .moveRight, .energizeRight] {
+                    XCTAssertFalse(layout.rect(of: zone).intersects(layout.gameRect))
+                }
+            }
+        }
+        let eleven = TouchLayout.standard(for: CGSize(width: 1210, height: 834), tablet: true, displayScale: 2)
+        XCTAssertEqual(eleven.roomRect.size, CGSize(width: 1024, height: 644))
+        let thirteen = TouchLayout.standard(for: CGSize(width: 1366, height: 1024), tablet: true, displayScale: 2)
+        XCTAssertEqual(thirteen.roomRect.size, CGSize(width: 1024, height: 644))
+    }
+
+    func testKeyboardLayoutUsesTheWholeCanvasWithoutHiddenTouchZones() {
+        for size in [CGSize(width: 1210, height: 834), CGSize(width: 834, height: 1210),
+                     CGSize(width: 1376, height: 1032), CGSize(width: 600, height: 800)] {
+            let touch = TouchLayout.standard(for: size, tablet: true, displayScale: 2)
+            let keyboard = TouchLayout.standard(for: size, tablet: true, displayScale: 2, keyboardAttached: true)
+            XCTAssertEqual(keyboard.padWidth, 0)
+            XCTAssertEqual(keyboard.zone(at: CGPoint(x: 10, y: size.height / 2)), .center)
+            XCTAssertGreaterThanOrEqual(keyboard.roomRect.width, touch.roomRect.width)
+            let nextScale = keyboard.roomRect.width / 512 + 0.5
+            XCTAssertTrue(512 * nextScale > size.width || 322 * nextScale + keyboard.scoreboardHeight > size.height)
+            XCTAssertEqual(keyboard.roomRect.width * 2 / 512, (keyboard.roomRect.width * 2 / 512).rounded())
+        }
+        let thirteen = TouchLayout.standard(for: CGSize(width: 1376, height: 1032), tablet: true)
+        XCTAssertEqual(thirteen.roomRect.size, CGSize(width: 1280, height: 805))
     }
 
     func testOppositeEnergizeFollowsHeldForwardMovement() {

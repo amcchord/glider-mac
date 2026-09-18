@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// A UIView that displays a CGImage frame buffer with nearest-neighbor
-/// scaling, preserving the crisp look of the original 512x342 screen.
+/// scaling, preserving the crisp look of the original 512×322 room.
 /// Sibling of the macOS PixelScreenNSView; input is handled separately by
 /// the full-screen touch layer.
 final class PixelScreenUIView: UIView {
@@ -14,6 +14,9 @@ final class PixelScreenUIView: UIView {
         // MobileGameView gives this view the exact source aspect ratio, so
         // fill it without a second aspect-fit or rounding pass.
         layer.contentsGravity = .resize
+        // The native status bar has its own height; only scale the room.
+        layer.contentsRect = CGRect(x: 0, y: CGFloat(GC.scoreboardTall) / 342,
+                                    width: 1, height: CGFloat(GC.tileHigh) / 342)
         backgroundColor = .black
     }
 

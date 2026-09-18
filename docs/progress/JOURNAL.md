@@ -142,3 +142,71 @@ were returned to their initial shutdown state. The only remaining unrelated
 working-tree edit is `Tools/glidertools/__init__.py`. No production backend
 or public App Store listing changed. Next action: physical iPhone/iPad user
 testing through TestFlight after processing, including VoiceOver usability.
+
+## 2026-09-18 — Retina iPad layout and keyboard controls (1.4)
+
+User requested a larger, cleanly scaled iPad game, a repaired status bar,
+customizable keyboard controls, and new TestFlight builds via AustinLand.
+Follow-up clarified physical Retina pixels and automatic fullscreen artwork
+when a keyboard is attached. Work started from `91b0d31` on
+`codex/ipad-pixels-keyboard` in the project checkout.
+
+`TouchLayout` now separates the original 512×322 room from a native status
+bar, floors scale in physical screen pixels, and aligns origins to that grid.
+The follow-up sizing pass lets the room claim space before sizing touch pads:
+4× at 2420×1668 and 5× at 2752×2064. Keyboard presence uses GCKeyboard's
+initial state, connection/disconnection notifications, and foreground refresh.
+It hides the pads, removes their layout reservation, and clears held input.
+The next scale step never crops or stretches the art. Small windows stack
+status rows, and phones retain aspect-fit rooms with a 44-point header.
+
+The status bar protects numeric widths, including a nine-digit score stress
+case. Keyboard settings persist USB HID codes separately from Mac mappings;
+assignments replace aliases and swap conflicting controls instead of leaving
+an action unbound. Pause/help include a hardware-key capture editor and reset.
+Reserved menu keys and secondary-panel input gating remain. Gameplay reclaims
+its responder after menus. No engine physics or original artwork changed.
+
+Acceptance:
+
+- Final full macOS-hosted suite: **91 passed, 0 failed**, bundle
+  `DerivedData/iPadMac/FinalAcceptance.xcresult`. Earlier expanded-layout
+  tests caught touching control/game boundaries; a four-point gutter fixed
+  them. All 23 focused layout/mapping tests also passed before the full run.
+- iPad Pro 11-inch: **8/8 UI tests passed**, `AcceptanceUI.xcresult` under
+  `DerivedData/iPadPolish`. Includes actual synthetic letter-key remapping,
+  conflict swap, relaunch persistence, and pause/resume on the new binding.
+- iPhone 18 Pro: seven passed initially; large-text help navigation skipped
+  a row using full-page swipes. Smaller, direction-aware test drags fixed the
+  navigation helper; the focused rerun passed. Results: `PhoneAcceptance`
+  and `PhoneLargeText` bundles under `DerivedData/iPadPolish`.
+- iPad mini and iPad Pro 13-inch: **2/2 UI tests each**, `MiniAcceptance`
+  and `LargePadAcceptance`, covering real portrait/landscape rotation,
+  complete scores, and attached-keyboard presentation fixtures.
+- Examined screenshots, including narrow stacked headers. All 164,864 room
+  pixels form identical 4×4 blocks in 11-inch and mini landscape captures;
+  mini portrait uses identical 2×2 blocks. Original 3× prototype also passed.
+- Release macOS build and deep code-signature verification passed. Built app
+  copied to the root; `~/Desktop/Glider.zip` created (about 17 MB).
+- `git diff --check` passed. Selected screenshots: `evidence/2026-09-18/`.
+
+Limits: simulator keyboard-presence fixtures test the presentation paths;
+physical Bluetooth/Magic Keyboard attachment/detachment still needs a device
+play-test. XCTest's Return synthesis did not reach UIKit in the iOS 27 runner,
+so the hardware UI test uses the remapped pause key to verify responder return;
+reserved-key rejection and session phase behavior are covered separately.
+An explicit Return key command is provided for UIKit/SwiftUI focus handling.
+Failed exploratory UI runs spent time collecting simulator diagnostics; those
+completed test processes were stopped and acceptance disabled verbose failure
+diagnostics. No production engine behavior was changed to accommodate tests.
+
+Separate work appeared during the session: AppStore assets/scripts, a privacy
+manifest and its project resource entries, and AppStoreScreenshotTests. These
+are preserved and excluded from the iPad feature commit. The manifest is valid
+and is present in the shared checkout's build. The original Python asset-tool
+edit is also untouched. No public App Store submission is part of this task.
+
+Next action: push the feature, run `Tools/testflight.sh` with a temporary
+mode-600 API key obtained from AustinLand (never logged/committed), and verify
+the resulting universal 1.4 build in App Store Connect. Rollback is the previous
+TestFlight build or rebuilding the preceding commit with a fresh build number.

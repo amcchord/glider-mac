@@ -239,10 +239,23 @@ Everything both platforms need, Foundation/AVFoundation only:
   hit testing, so labels always mark the regions that trigger them - keep
   it that way. Glyphs are vertically centered, with subtle pad dividers;
   phone safe-area insets move glyphs away from the camera housing.
-  The room raster fills the available height with nearest-neighbor scaling;
-  `MobileScoreboardView` redraws the 20-pixel title/status strip natively so
-  it stays clean at that larger fractional scale and shows numeric rubber-
-  band and energy totals. `PixelScreenUIView` mirrors the NSView presenter.
+  iPad room art uses the largest whole physical-pixel multiple that fits
+  (`TouchLayout.standard(displayScale:)`), with pixel-aligned origins. Touch
+  gutters yield space to the room while keeping at least 44-point targets.
+  `KeyboardPresence` observes GCKeyboard attachment: connected keyboards hide
+  the pads and let the room use the entire canvas; disconnect restores them.
+  Layout changes clear held input. Clean scaling may leave a small letterbox.
+  The
+  512×322 room is cropped from the engine frame; the native status bar has
+  its own height (56 points, or stacked rows in narrow windows). Phones
+  retain aspect-fit room scaling with a 44-point native bar. Scores and
+  counters reserve their full width; only the room title may truncate.
+  `PixelScreenUIView` presents the cropped room with nearest-neighbor scaling.
+- `MobileKeyboardSettings` saves iOS USB HID mappings separately from Mac
+  key codes. The pause/help keyboard editor captures hardware keys, swaps
+  conflicts, and restores defaults. Escape/Tab and Return stay reserved.
+  Default aliases remain until their action is remapped. The gameplay
+  responder reclaims focus after a menu closes and play resumes.
 - `-autostartHouse <name>` / `-autoplay 1` launch arguments exist for
   headless simulator testing. `-autopause 1` shows the pause card.
 - Keyboard and GameController input share the touch direction/energize

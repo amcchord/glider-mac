@@ -269,6 +269,19 @@ final class GameSession: ObservableObject {
         }
     }
 
+    #if DEBUG
+    /// A stable room and long counters for screenshot/layout regression tests.
+    func prepareStatusPreview() {
+        stopTimer()
+        play.thisRoom.name = PascalString("A very long room name for the status bar", capacity: 31)
+        play.theScore = 123_456_789
+        play.displayedScore = play.theScore
+        play.bandsTotal = 999
+        play.batteryTotal = 999
+        play.mortals = 99
+    }
+    #endif
+
     // MARK: - Input
 
     func setInput(
