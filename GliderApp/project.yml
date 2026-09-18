@@ -23,6 +23,8 @@ targets:
         buildPhase: resources
       - path: Resources/Glider.icns
         buildPhase: resources
+      - path: Resources/PrivacyInfo.xcprivacy
+        buildPhase: resources
     settings:
       base:
         PRODUCT_NAME: Glider
@@ -46,6 +48,8 @@ targets:
         type: folder
         buildPhase: resources
       - path: Resources/Assets-iOS.xcassets
+      - path: Resources/PrivacyInfo.xcprivacy
+        buildPhase: resources
     settings:
       base:
         PRODUCT_NAME: Glider

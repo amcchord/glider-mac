@@ -1,0 +1,63 @@
+{
+  "appID": "6787770089",
+  "versionID": "773be4c5-eb7f-4078-baa6-89656be4bba7",
+  "locale": "en-US",
+  "screenshots": [
+    {
+      "id": "47ab091e-fe3d-4ce1-8b31-d236fc7f4e39",
+      "file": "AppStore/screenshots/ipad-13/01-classic-flight.png",
+      "displayType": "APP_IPAD_PRO_3GEN_129",
+      "state": "COMPLETE",
+      "md5": "f80a7e79d67b161d4ff1f2bec409e53e"
+    },
+    {
+      "id": "8a6c1574-284c-415f-8239-15d3ce4f794b",
+      "file": "AppStore/screenshots/ipad-13/02-glider-four.png",
+      "displayType": "APP_IPAD_PRO_3GEN_129",
+      "state": "COMPLETE",
+      "md5": "6c9f369c0a7affc7b3876f6f945bff02"
+    },
+    {
+      "id": "b5fe8ce9-2b6e-477c-95f2-0990679c0c6a",
+      "file": "AppStore/screenshots/ipad-13/03-explore-houses.png",
+      "displayType": "APP_IPAD_PRO_3GEN_129",
+      "state": "COMPLETE",
+      "md5": "cf222b1fed83c2ad8604d2513eed3892"
+    },
+    {
+      "id": "98488bcb-4797-45de-8f57-6641128c8452",
+      "file": "AppStore/screenshots/ipad-13/04-flight-school.png",
+      "displayType": "APP_IPAD_PRO_3GEN_129",
+      "state": "COMPLETE",
+      "md5": "a5820c233dc5f22b91bd7efe728bc1fa"
+    },
+    {
+      "id": "6dd0b226-f723-4f0b-b565-054dd06ffc26",
+      "file": "AppStore/screenshots/iphone-6.9/01-classic-flight.png",
+      "displayType": "APP_IPHONE_67",
+      "state": "COMPLETE",
+      "md5": "c6b34789cb5950864bfc6a3e455a5a26"
+    },
+    {
+      "id": "18e6b8a3-6ec0-4575-ae82-2ca198a1f8a7",
+      "file": "AppStore/screenshots/iphone-6.9/02-glider-four.png",
+      "displayType": "APP_IPHONE_67",
+      "state": "COMPLETE",
+      "md5": "b7c6d91d30af4caf62a7ce7d94a7e28b"
+    },
+    {
+      "id": "81a272c2-3263-48f7-8152-9f9a8acdac54",
+      "file": "AppStore/screenshots/iphone-6.9/03-explore-houses.png",
+      "displayType": "APP_IPHONE_67",
+      "state": "COMPLETE",
+      "md5": "26661aa9192b24151ec9dd0aa323da31"
+    },
+    {
+      "id": "12818566-8c60-496b-a1d0-4125e40ff6a5",
+      "file": "AppStore/screenshots/iphone-6.9/04-flight-school.png",
+      "displayType": "APP_IPHONE_67",
+      "state": "COMPLETE",
+      "md5": "ba986293d9202d915f8e454389083742"
+    }
+  ]
+}
