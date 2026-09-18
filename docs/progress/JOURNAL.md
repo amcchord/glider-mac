@@ -210,3 +210,23 @@ Next action: push the feature, run `Tools/testflight.sh` with a temporary
 mode-600 API key obtained from AustinLand (never logged/committed), and verify
 the resulting universal 1.4 build in App Store Connect. Rollback is the previous
 TestFlight build or rebuilding the preceding commit with a fresh build number.
+
+The final 13-inch iPad screenshots were also checked: every original room pixel
+occupies exactly 5×5 physical pixels, in both touch and keyboard layouts
+(2560×1610 room, origin 96,283 on the 2752×2064 display). Implementation commit
+`687b06e` is pushed to `origin/main`. Archive metadata confirms universal
+**1.4 (202609181938)**, iOS 17+, and the bundled concurrent privacy manifest.
+
+Release outcome: `Tools/testflight.sh` uploaded **1.4 (202609181938)** through
+AustinLand's App Store Connect key. Apple reported **Upload succeeded** and
+**EXPORT SUCCEEDED** at 15:40:49 EDT. The temporary key file was removed by the
+release helper after export. App Store Connect then confirmed processing
+**VALID** and internal state **IN_BETA_TESTING**; build ID
+`f909964a-a90c-459c-95a0-79b1a2a39440`, app `6787770089`. The existing blank
+English testing-notes localization was populated with these changes.
+External state is `READY_FOR_BETA_SUBMISSION`, matching the prior releases;
+this task did not expand the tester audience or submit public App Store review.
+The concurrent App Store preparation was independently committed as `425d74e`
+and pushed; its privacy manifest is included in this archive. The only remaining
+unrelated tracked edit is `Tools/glidertools/__init__.py`. Next action: user
+play-testing of 1.4, including real keyboard attach/detach and touch comfort.
