@@ -19,6 +19,8 @@ AustinLand for `glider-mac`. Credentials are used in memory and are not saved he
 - Manual release. The app remains a draft; no review submission or public release occurred.
 - Four iPhone screenshots (2868×1320) and four iPad screenshots (2752×2064).
   Each image was visually inspected and Apple's processing status was verified.
+- Version 1.4 build `202609181938`, processed by Apple and selected for the draft.
+  The selected build has an icon asset and includes the privacy manifest.
 
 ## Icon and privacy manifest
 
@@ -42,17 +44,17 @@ targets. This manifest does not replace the separate App Privacy form.
    no analytics, advertising, account, or networking SDK was found. Apple's
    public API does not expose this form. Browser access was not available in
    this task.
-3. Select the final processed 1.4 build from the iPad improvements task. The
-   screenshot set represents the current 1.4 interface, including keyboard
-   customization. Refresh screenshots if the final interface changes.
-4. Choose launch territories and finish any account-level agreements or trader
+3. Choose launch territories and finish any account-level agreements or trader
    declarations that Apple requires. Availability is currently unconfigured.
-5. Resolve the existing distribution-rights question before declaring content
+4. Resolve the existing distribution-rights question before declaring content
    rights or submitting. The local original Glider PRO release is GPLv2;
    the local Glider 4 `LICENSE` is MIT. The remake repository is private and
    a source-delivery plan is not recorded. Confirm the distribution plan,
    third-party house/art rights, license notices, and any required permission.
    No content-rights assertion or custom EULA was submitted by this task.
+
+The screenshots represent the selected 1.4 interface, including keyboard
+customization. Refresh them if the final interface changes before release.
 
 ## Reproduce screenshots
 

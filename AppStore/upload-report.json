@@ -59,5 +59,12 @@
       "state": "COMPLETE",
       "md5": "ba986293d9202d915f8e454389083742"
     }
-  ]
+  ],
+  "selectedBuild": {
+    "id": "f909964a-a90c-459c-95a0-79b1a2a39440",
+    "version": "1.4",
+    "buildNumber": "202609181938",
+    "processingState": "VALID",
+    "hasIcon": true
+  }
 }
