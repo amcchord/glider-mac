@@ -206,7 +206,7 @@ struct MobileHousePickerView: View {
         .accessibilityHidden(showOpenError)
         .overlay {
             if showOpenError {
-                FlightDialog(eyebrow: "House not opened", title: "Let’s try another door.", maxWidth: 540,
+                FlightDialog(title: "Couldn’t open house", maxWidth: 540,
                              onClose: { showOpenError = false }) { _ in
                     VStack(alignment: .leading, spacing: 16) {
                         Text(openErrorMessage).fixedSize(horizontal: false, vertical: true)

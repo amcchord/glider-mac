@@ -108,7 +108,6 @@ struct FlightPaper<Content: View>: View {
 /// Header stays visible when long copy or larger text requires scrolling.
 /// No tap-outside dismissal: a thumb must never throw away a run by accident.
 struct FlightDialog<Content: View>: View {
-    let eyebrow: String
     let title: String
     var subtitle: String = ""
     var maxWidth: CGFloat = 760
@@ -163,16 +162,6 @@ struct FlightDialog<Content: View>: View {
     private func header(compact: Bool) -> some View {
         HStack(alignment: .top, spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
-                if !compact {
-                    HStack(spacing: 8) {
-                        Image(systemName: "paperplane.fill")
-                            .foregroundStyle(FlightTheme.ink)
-                            .accessibilityHidden(true)
-                        Text(eyebrow.uppercased()).tracking(2)
-                    }
-                    .font(.system(.caption2, design: .monospaced).weight(.bold))
-                    .foregroundStyle(FlightTheme.muted)
-                }
                 Text(title)
                     .font(.system(.title2, design: .serif).weight(.bold))
                     .fixedSize(horizontal: false, vertical: true)
@@ -239,9 +228,7 @@ struct FlightSetting: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(title)
-        .accessibilityValue(stateLabel)
-        .accessibilityHint("Double-tap to change")
+        .accessibilityRepresentation { Toggle(title, isOn: $isOn) }
     }
     private var stateLabel: String {
         if isOn { return "ON" }

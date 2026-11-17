@@ -1,7 +1,7 @@
 import SwiftUI
 
 private enum FlightMenu: String {
-    case help, keyboard, scores, endRun, practice, results
+    case help, keyboard, keyboardFromHelp, scores, endRun, practice, results
     static var launchSelection: FlightMenu? {
         #if DEBUG
         if let value = UserDefaults.standard.string(forKey: "automodal") { return FlightMenu(rawValue: value) }
@@ -27,6 +27,7 @@ struct MobileFlightMenus: View {
             switch menu {
             case .help: helpPanel
             case .keyboard: MobileKeyboardControls { menu = nil }
+            case .keyboardFromHelp: MobileKeyboardControls { menu = .help }
             case .scores: scoresPanel
             case .endRun: endRunPanel
             case .practice: practicePanel
@@ -59,14 +60,12 @@ struct MobileFlightMenus: View {
     }
 
     private var welcomePanel: some View {
-        FlightDialog(eyebrow: "Ready for takeoff", title: session.bundle.name) { wide in
+        FlightDialog(title: session.bundle.name) { wide in
             FlightColumns(wide: wide) {
                 VStack(alignment: .leading, spacing: 14) {
                     if !session.bannerText.isEmpty {
                         Text(session.bannerText).font(.body).fixedSize(horizontal: false, vertical: true)
                     }
-                    Text("A paper plane. A whole house to explore.")
-                        .font(.subheadline).foregroundStyle(FlightTheme.muted)
                     FlightAction(title: "How to fly", symbol: "questionmark.circle", kind: .quiet,
                                  id: "menu.help") { menu = .help }
                 }
@@ -91,7 +90,7 @@ struct MobileFlightMenus: View {
     }
 
     private var pausePanel: some View {
-        FlightDialog(eyebrow: "Take a breather", title: "Flight paused",
+        FlightDialog(title: "Flight paused",
                      subtitle: session.bundle.name + " · " + session.play.thisRoom.name.string) { wide in
             VStack(spacing: 12) {
                 FlightColumns(wide: wide) {
@@ -119,7 +118,7 @@ struct MobileFlightMenus: View {
                         .accessibilityIdentifier("save.feedback")
                 }
                 FlightRule()
-                HStack(spacing: 16) {
+                helpLayout(wide: wide) {
                     FlightSetting(title: "Music", symbol: "music.note", isOn: $settings.musicEnabled)
                     FlightSetting(title: "Airflow guide", symbol: "wind", isOn: $settings.showAirflow)
                 }
@@ -128,7 +127,7 @@ struct MobileFlightMenus: View {
     }
 
     private var endRunPanel: some View {
-        FlightDialog(eyebrow: "Before you land", title: "End this run?", maxWidth: 520,
+        FlightDialog(title: "End this run?", maxWidth: 520,
                      onClose: { menu = nil }) { _ in
             VStack(alignment: .leading, spacing: 18) {
                 Text("This finishes your flight and records any qualifying score. To come back later, choose Save & leave from the pause menu.")
@@ -143,10 +142,10 @@ struct MobileFlightMenus: View {
     }
 
     private var practicePanel: some View {
-        FlightDialog(eyebrow: "Keep exploring", title: "Continue from this room?", maxWidth: 540,
+        FlightDialog(title: "Continue from this room?", maxWidth: 540,
                      onClose: { menu = .results }) { _ in
             VStack(alignment: .leading, spacing: 16) {
-                Text("You’ll get fresh gliders and keep your progress. From here on, this is a practice run: further scores won’t go on the high-score board.")
+                Text("Start this room with fresh gliders. Practice scores don’t count toward high scores.")
                     .fixedSize(horizontal: false, vertical: true)
                 Text("Any qualifying score from your finished run is already saved.")
                     .font(.subheadline).foregroundStyle(FlightTheme.muted)
@@ -161,7 +160,7 @@ struct MobileFlightMenus: View {
     }
 
     private var helpPanel: some View {
-        FlightDialog(eyebrow: "Flight school", title: "How to fly", onClose: { menu = nil }) { wide in
+        FlightDialog(title: "How to fly", onClose: { menu = nil }) { wide in
             VStack(alignment: .leading, spacing: 16) {
                 let layout = helpLayout(wide: wide)
                 layout {
@@ -173,8 +172,8 @@ struct MobileFlightMenus: View {
                         "Stick or D-pad   Move\nX / A or triggers   Energize\nShoulder buttons   Fire\nMenu   Pause")
                 }
                 FlightRule()
-                FlightAction(title: "Customize keyboard controls", symbol: "keyboard", id: "menu.keyboard") { menu = .keyboard }
-                Text("Tap the room or the pause icon to take a break. Saving lets you return to the same room later.")
+                FlightAction(title: "Customize keyboard controls", symbol: "keyboard", id: "menu.keyboard") { menu = .keyboardFromHelp }
+                Text("Tap the room or the pause button to pause. Save your flight to return to this room later.")
                     .font(.subheadline).foregroundStyle(FlightTheme.muted)
             }
         }
@@ -214,7 +213,7 @@ struct MobileFlightMenus: View {
     }
 
     private var resultsPanel: some View {
-        FlightDialog(eyebrow: "Flight log", title: resultTitle,
+        FlightDialog(title: resultTitle,
                      subtitle: resultsSubtitle) { wide in
             FlightColumns(wide: wide) {
                 VStack(alignment: .leading, spacing: 12) {
@@ -247,7 +246,7 @@ struct MobileFlightMenus: View {
             if case .gameOver(.died, _) = session.phase {
                 FlightAction(title: "Continue from this room…", symbol: "paperplane.fill", kind: .primary,
                              id: "flight.practice") { editingName = false; menu = .practice }
-                Text("Keep exploring in practice mode.").font(.caption).foregroundStyle(FlightTheme.muted)
+                Text("Practice scores don’t count.").font(.caption).foregroundStyle(FlightTheme.muted)
             }
             FlightAction(title: "Start a new flight", id: "flight.restart") {
                 editingName = false; menu = nil; session.startNewGame()
@@ -294,7 +293,7 @@ struct MobileFlightMenus: View {
     }
 
     private var scoresPanel: some View {
-        FlightDialog(eyebrow: "The best flights", title: "High scores", subtitle: session.bundle.name,
+        FlightDialog(title: "High scores", subtitle: session.bundle.name,
                      maxWidth: 680, onClose: closeScores) { _ in
             VStack(alignment: .leading, spacing: 0) {
                 if session.highScores.isEmpty {
@@ -332,9 +331,9 @@ struct MobileFlightMenus: View {
     }
     private func save(leave: Bool) {
         saveFailed = !session.saveGame()
-        if saveFailed { saveMessage = "Couldn’t save. Your flight is still here — try again." }
+        if saveFailed { saveMessage = "Couldn’t save. Your flight is still paused. Try again." }
         else if leave { model.backToPicker() }
-        else { saveMessage = "Flight saved. You can pick up in this room later." }
+        else { saveMessage = "Flight saved in this room." }
     }
     private var saveFeedbackColor: Color {
         if saveFailed { return FlightTheme.warning }

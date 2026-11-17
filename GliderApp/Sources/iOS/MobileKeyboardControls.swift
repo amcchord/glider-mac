@@ -8,7 +8,7 @@ struct MobileKeyboardControls: View {
     @State private var message = ""
 
     var body: some View {
-        FlightDialog(eyebrow: "Make yourself at home", title: "Keyboard controls",
+        FlightDialog(title: "Keyboard controls",
                      subtitle: "Connect a keyboard, choose a control, then press a key.",
                      maxWidth: 600, onClose: onClose) { _ in
             VStack(alignment: .leading, spacing: 10) {
