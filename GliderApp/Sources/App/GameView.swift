@@ -7,6 +7,10 @@ struct GameView: View {
     @ObservedObject var session: GameSession
     @State private var showHighScores = false
     @State private var explorerDocument: HouseExplorerDocument?
+    @State private var confirmEnd = false
+    @State private var feedback = ""
+    @FocusState private var editingName: Bool
+    @ObservedObject private var settings = AppSettings.shared
 
     var body: some View {
         ZStack {
@@ -31,7 +35,7 @@ struct GameView: View {
                         .keyboardShortcut(.defaultAction)
                         if session.hasSavedGame {
                             Button("Resume Saved Game") {
-                                session.resumeSavedGame()
+                                if !session.resumeSavedGame() { feedback = "Couldn’t open the saved flight." }
                             }
                         }
                         Button("High Scores") {
@@ -42,22 +46,31 @@ struct GameView: View {
                         }
                     }
                     .padding(.top, 8)
+                    if !feedback.isEmpty { Text(feedback).font(.callout) }
                 }
             case .paused:
                 overlayCard {
                     Text("Paused")
                         .font(.largeTitle.bold())
-                    Text("Press Tab to resume")
-                        .foregroundStyle(.secondary)
                     HStack {
-                        Button("Save Game") {
-                            session.saveGame()
+                        Button("Resume") { session.togglePause() }
+                            .keyboardShortcut(.defaultAction)
+                        if !session.isEditorPreview {
+                            Button("Save Game") {
+                                if session.saveGame() { feedback = "Flight saved in this room." }
+                                else { feedback = "Couldn’t save. Your flight is still paused. Try again." }
+                            }
                         }
-                        Button("End Game") {
-                            session.quitGame()
+                        if model.editorModel != nil {
+                            Button("Return to Editor") { model.finishTryOut() }
+                        } else {
+                            Button("End Run…") { confirmEnd = true }
                         }
-                        Button("High Scores") {
-                            showHighScores = true
+                    }
+                    if !feedback.isEmpty { Text(feedback).font(.callout) }
+                    HStack {
+                        if !session.isEditorPreview {
+                            Button("High Scores") { showHighScores = true }
                         }
                         Button("Explore House") {
                             showExplorer()
@@ -76,6 +89,21 @@ struct GameView: View {
             }
         }
         .navigationTitle(session.bundle.name)
+        .onReceive(session.$phase) { phase in
+            if case .playing = phase { feedback = "" }
+        }
+        .onChange(of: secondaryPanelOpen) { _, open in
+            session.hardwareControlsSuspended = open
+            if open {
+                session.clearAllInput()
+                if case .playing = session.phase { session.togglePause() }
+            }
+        }
+        .onDisappear { session.hardwareControlsSuspended = false }
+        .confirmationDialog("End this run?", isPresented: $confirmEnd) {
+            Button("End Run", role: .destructive) { session.quitGame() }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Any qualifying score will be recorded.") }
         .sheet(isPresented: $showHighScores) {
             VStack(spacing: 12) {
                 HighScoresBoardView(
@@ -101,6 +129,10 @@ struct GameView: View {
                     idealHeight: 720,
                     maxHeight: .infinity)
         }
+    }
+
+    private var secondaryPanelOpen: Bool {
+        showHighScores || explorerDocument != nil || editingName || confirmEnd || settings.showControlsSheet
     }
 
     private func glider4GameOver(score: Int) -> some View {
@@ -141,7 +173,7 @@ struct GameView: View {
         VStack(spacing: 10) {
             highScoreNameEditor
             if !session.isHighScoreEligible {
-                Text("Practice run — further scores are not eligible for the board.")
+                Text("Practice scores don’t count toward high scores.")
                     .foregroundStyle(.secondary)
             }
             HStack {
@@ -150,8 +182,8 @@ struct GameView: View {
                         session.continueFromCurrentRoom()
                     }
                 }
-                Button("High Scores") {
-                    showHighScores = true
+                if !session.isEditorPreview {
+                    Button("High Scores") { showHighScores = true }
                 }
                 Button("Explore House") {
                     showExplorer()
@@ -159,9 +191,10 @@ struct GameView: View {
                 Button("Play Again") {
                     session.startNewGame()
                 }
-                .keyboardShortcut(.defaultAction)
-                Button("House Select") {
-                    model.backToPicker()
+                if model.editorModel != nil {
+                    Button("Return to Editor") { model.finishTryOut() }
+                } else {
+                    Button("Choose a House") { model.backToPicker() }
                 }
             }
         }
@@ -182,6 +215,8 @@ struct GameView: View {
                         get: { session.pendingHighScoreName },
                         set: { session.renamePendingHighScore($0) }))
                     .textFieldStyle(.roundedBorder)
+                    .focused($editingName)
+                    .onSubmit { editingName = false }
                     .frame(width: 180)
             }
         }
@@ -218,7 +253,7 @@ struct GameScreenRepresentable: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: PixelScreenNSView, context: Context) {
-        context.coordinator.session = session
+        context.coordinator.update(session: session, view: nsView)
         if let frame = session.frame {
             nsView.present(frame)
         }
@@ -231,6 +266,7 @@ struct GameScreenRepresentable: NSViewRepresentable {
     final class Coordinator {
         var session: GameSession
         private var keysDown = Set<UInt16>()
+        private var wasPlaying = false
 
         init(session: GameSession) {
             self.session = session
@@ -243,50 +279,62 @@ struct GameScreenRepresentable: NSViewRepresentable {
             view.onKeyUp = { [weak self] event in
                 self?.handleKey(event, down: false)
             }
-            view.onFlagsChanged = { [weak self] event in
-                self?.updateInput(flags: event.modifierFlags)
+            view.onInputLost = { [weak self] in self?.clear() }
+            view.onWindowInactive = { [weak self] in
+                guard let self else { return }
+                self.clear()
+                if case .playing = self.session.phase { self.session.togglePause() }
             }
         }
 
-        private func handleKey(_ event: NSEvent, down: Bool) {
-            guard !event.isARepeat else { return }
-            let keyCode = event.keyCode
-            if down {
-                keysDown.insert(keyCode)
-            } else {
-                keysDown.remove(keyCode)
+        func update(session: GameSession, view: PixelScreenNSView) {
+            if self.session !== session {
+                clear()
+                self.session = session
+                wasPlaying = false
             }
-
-            // Any key starts play from the banner; Return restarts after a
-            // game ends (the game view is first responder, so SwiftUI
-            // keyboard shortcuts never see these events).
-            if down {
-                switch session.phase {
-                case .banner:
-                    session.beginPlay()
-                    return
-                case .gameOver:
-                    if keyCode == 36 || keyCode == 49 {
-                        session.startNewGame()
-                        if case .banner = session.phase {
-                            session.beginPlay()
-                        }
-                    }
-                    return
-                default:
-                    break
+            if case .playing = session.phase {
+                if !wasPlaying, let window = view.window, window.isKeyWindow, window.attachedSheet == nil {
+                    window.makeFirstResponder(view)
                 }
+                wasPlaying = true
+            } else if wasPlaying {
+                clear()
+                wasPlaying = false
             }
+        }
 
-            // Tab or Escape pauses (kEscPauseKey behavior).
-            if down, keyCode == 48 || keyCode == 53 {
+        private func clear() {
+            keysDown.removeAll()
+            session.clearInput(.keyboard)
+        }
+
+        func handleKey(_ event: NSEvent, down: Bool) {
+            guard !event.isARepeat, !session.hardwareControlsSuspended else { return }
+            let keyCode = event.keyCode
+            if !down {
+                if keysDown.remove(keyCode) != nil { updateInput() }
+                return
+            }
+            guard !event.modifierFlags.contains(.command) else { return }
+            if keyCode == 36 || keyCode == 76 {
+                session.handlePrimaryControl()
+                return
+            }
+            if keyCode == 48 || keyCode == 53 {
+                clear()
                 session.togglePause()
                 return
             }
-            updateInput(flags: NSEvent.modifierFlags)
+            let bindings = KeyBindings.current
+            guard KeyBindings.Control.allCases.contains(where: { bindings[keyPath: $0.key] == keyCode }) else { return }
+            session.handleGameplayControl()
+            guard case .playing = session.phase else { return }
+            keysDown.insert(keyCode)
+            updateInput()
         }
 
-        private func updateInput(flags: NSEvent.ModifierFlags) {
+        private func updateInput() {
             let bindings = KeyBindings.current
             let left = keysDown.contains(bindings.left)
             let right = keysDown.contains(bindings.right)

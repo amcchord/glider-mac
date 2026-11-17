@@ -7,12 +7,45 @@ struct KeyBindings: Codable, Equatable {
     var battery: UInt16 = 125  // down arrow
     var band: UInt16 = 49  // space
 
+    enum Control: String, CaseIterable {
+        case left = "Glide Left"
+        case right = "Glide Right"
+        case battery = "Energize"
+        case band = "Fire Rubber Band"
+
+        var key: WritableKeyPath<KeyBindings, UInt16> {
+            switch self {
+            case .left: return \.left
+            case .right: return \.right
+            case .battery: return \.battery
+            case .band: return \.band
+            }
+        }
+    }
+
+    // Return starts/resumes, Escape and Tab pause, and standalone modifiers
+    // arrive as flagsChanged rather than playable keys.
+    static func canAssign(_ code: UInt16) -> Bool {
+        !([36, 48, 53, 76].contains(code) || (54...63).contains(code))
+    }
+
+    mutating func assign(_ code: UInt16, to control: Control) -> Bool {
+        guard Self.canAssign(code) else { return false }
+        if let other = Control.allCases.first(where: { $0 != control && self[keyPath: $0.key] == code }) {
+            self[keyPath: other.key] = self[keyPath: control.key]
+        }
+        self[keyPath: control.key] = code
+        return true
+    }
+
     static var current: KeyBindings {
         get {
             guard let data = UserDefaults.standard.data(forKey: "keyBindings"),
                   let bindings = try? JSONDecoder().decode(KeyBindings.self, from: data) else {
                 return KeyBindings()
             }
+            let codes = Control.allCases.map { bindings[keyPath: $0.key] }
+            guard Set(codes).count == codes.count, codes.allSatisfy(canAssign) else { return KeyBindings() }
             return bindings
         }
         set {

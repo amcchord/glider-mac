@@ -7,19 +7,14 @@ struct ControlsSheet: View {
     @State private var bindings = KeyBindings.current
     @State private var recording: Control?
     @State private var monitor: Any?
-
-    enum Control: String, CaseIterable {
-        case left = "Glide Left"
-        case right = "Glide Right"
-        case battery = "Battery / Helium"
-        case band = "Rubber Band"
-    }
+    @State private var feedback = ""
+    typealias Control = KeyBindings.Control
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Controls")
                 .font(.title2.bold())
-            Text("Click a control, then press the key you want to use.")
+            Text("Choose a control and press a key. A key already in use swaps the two controls. Escape cancels.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
@@ -31,17 +26,21 @@ struct ControlsSheet: View {
                         Button {
                             beginRecording(control)
                         } label: {
-                            Text(recording == control ? "Press a key…" : KeyBindings.keyName(code(for: control)))
+                            Text(label(for: control))
                                 .frame(minWidth: 130)
                         }
                         .buttonStyle(.bordered)
-                        .tint(recording == control ? .accentColor : nil)
+                        .accessibilityLabel(control.rawValue)
+                        .accessibilityValue(label(for: control))
                     }
                 }
             }
 
+            if !feedback.isEmpty { Text(feedback).font(.caption) }
             HStack {
                 Button("Reset to Defaults") {
+                    stopRecording()
+                    feedback = ""
                     bindings = KeyBindings()
                     KeyBindings.current = bindings
                 }
@@ -61,31 +60,30 @@ struct ControlsSheet: View {
         }
     }
 
-    private func code(for control: Control) -> UInt16 {
-        switch control {
-        case .left: return bindings.left
-        case .right: return bindings.right
-        case .battery: return bindings.battery
-        case .band: return bindings.band
-        }
+    private func label(for control: Control) -> String {
+        if recording == control { return "Press a key…" }
+        return KeyBindings.keyName(bindings[keyPath: control.key])
     }
 
     private func beginRecording(_ control: Control) {
         stopRecording()
         recording = control
+        feedback = ""
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard event.window?.isKeyWindow == true else { return event }
+            if event.modifierFlags.contains(.command) { return event }
+            if event.keyCode == 53 { stopRecording(); return nil }
             assign(event.keyCode, to: control)
             return nil  // swallow the keystroke
         }
     }
 
     private func assign(_ keyCode: UInt16, to control: Control) {
-        switch control {
-        case .left: bindings.left = keyCode
-        case .right: bindings.right = keyCode
-        case .battery: bindings.battery = keyCode
-        case .band: bindings.band = keyCode
+        guard bindings.assign(keyCode, to: control) else {
+            feedback = "That key is reserved. Choose another key."
+            return
         }
+        feedback = ""
         KeyBindings.current = bindings
         stopRecording()
     }

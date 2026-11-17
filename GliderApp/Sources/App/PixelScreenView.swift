@@ -8,7 +8,8 @@ final class PixelScreenNSView: NSView {
 
     var onKeyDown: ((NSEvent) -> Void)?
     var onKeyUp: ((NSEvent) -> Void)?
-    var onFlagsChanged: ((NSEvent) -> Void)?
+    var onInputLost: (() -> Void)?
+    var onWindowInactive: (() -> Void)?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -42,10 +43,23 @@ final class PixelScreenNSView: NSView {
         }
     }
 
-    override func flagsChanged(with event: NSEvent) {
-        onFlagsChanged?(event)
-        super.flagsChanged(with: event)
+    override func resignFirstResponder() -> Bool {
+        onInputLost?()
+        return super.resignFirstResponder()
     }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if let window {
+            NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: window)
+        }
+        super.viewWillMove(toWindow: newWindow)
+        if let newWindow {
+            NotificationCenter.default.addObserver(self, selector: #selector(windowInactive),
+                                                   name: NSWindow.didResignKeyNotification, object: newWindow)
+        }
+    }
+
+    @objc private func windowInactive() { onWindowInactive?() }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
