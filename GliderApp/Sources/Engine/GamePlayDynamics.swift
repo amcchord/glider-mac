@@ -1534,8 +1534,17 @@ extension GamePlay {
         }
     }
 
+    func redrawGlider4GreaseCan(_ can: GreaseState, visible: Bool) {
+        var rect = can.dest
+        backupGrease(&rect, index: can.mapNum, isRight: can.isRight, frameHeight: 29)
+        guard visible, let map = savedMaps[safe: can.mapNum]?.map else { return }
+        let src = QDRect(x: 0, y: max(0, can.frame) * 29, width: 32, height: 29)
+        backMap.copyBits(from: map, srcRect: src, destRect: can.dest)
+    }
+
     func handleGrease() {
         guard !grease.isEmpty else { return }
+        let visible = !isGlider4Era || numLights > 0
         for i in grease.indices {
             if grease[i].mode == 1 {  // falling
                 grease[i].frame += 1
@@ -1566,7 +1575,7 @@ extension GamePlay {
                         }
                     }
                 }
-                if let map = savedMaps[safe: grease[i].mapNum]?.map {
+                if visible, let map = savedMaps[safe: grease[i].mapNum]?.map {
                     var frameHeight = 27
                     if isGlider4Era {
                         frameHeight = 29
@@ -1603,8 +1612,10 @@ extension GamePlay {
                         hotSpots[grease[i].hotNum].bounds.left -= Int16(spreadStep)
                     }
                 }
-                backMap.paintRect(src)
-                workMap.paintRect(src)
+                if visible {
+                    backMap.paintRect(src)
+                    workMap.paintRect(src)
+                }
 
                 if grease[i].isRight {
                     if grease[i].start >= grease[i].stop {
@@ -1620,7 +1631,7 @@ extension GamePlay {
     }
 
     func redrawAllGrease() {
-        guard !grease.isEmpty else { return }
+        guard !grease.isEmpty, !isGlider4Era || numLights > 0 else { return }
         for g in grease {
             guard g.hotNum >= 0, g.hotNum < hotSpots.count else { continue }
             var src = hotSpots[g.hotNum].bounds

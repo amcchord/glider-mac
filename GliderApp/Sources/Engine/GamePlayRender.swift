@@ -295,7 +295,13 @@ extension GamePlay {
                     }
                 case ObjectWhat.greaseRt:
                     if case let .bonus(_, length, _, state, _) = obj.data {
-                        if state != 0 {
+                        if isGlider4Era, redraw, let current = grease.first(where: {
+                            $0.where_ == roomNum && $0.who == i
+                        }) {
+                            // Rebuild the animation against the new background. The
+                            // current spill is painted from its live collision bounds.
+                            redrawGlider4GreaseCan(current, visible: !g4Dark)
+                        } else if state != 0 {
                             if redraw {
                                 dynamicNum = reBackUpGrease(where_: roomNum, who: i)
                             } else {
@@ -2102,7 +2108,6 @@ extension GamePlay {
         if !mirrorRects.isEmpty {
             drawReflection(theGlider)
         }
-        handleGrease()
         renderPendulums()
         if evenFrame {
             renderFlames()

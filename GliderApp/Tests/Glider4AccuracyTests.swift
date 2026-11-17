@@ -176,6 +176,65 @@ final class Glider4AccuracyTests: XCTestCase {
         XCTAssertEqual(sounds.filter { $0 == Snd.chord }.count, 2)
     }
 
+    func testChangingShowAirDoesNotFinishASpreadingGreaseSpill() throws {
+        let play = try fixture([.init(objectIs: 18,
+            bounds: QDRect(x: 210, y: 163, width: 32, height: 29), amount: 400, isOn: true)])
+        play.stepFrame()
+        for _ in 0..<10 { play.stepFrame() }
+        let grease = try XCTUnwrap(play.grease.first)
+        let spill = play.hotSpots[grease.hotNum].bounds
+        XCTAssertEqual(grease.mode, 2)
+        XCTAssertLessThan(spill.right, 370)
+        func unspilledPixels() throws -> [UInt8] {
+            let bytes = try XCTUnwrap(play.backMap.context.data).assumingMemoryBound(to: UInt8.self)
+            let offset = (Int(spill.bottom) - 1) * play.backMap.context.bytesPerRow + 370 * 4
+            return Array(UnsafeBufferPointer(start: bytes + offset, count: 16 * 4))
+        }
+        let before = try unspilledPixels()
+        play.showAirflow.toggle()
+        XCTAssertEqual(try unspilledPixels(), before)
+        XCTAssertEqual(play.hotSpots[grease.hotNum].bounds, spill)
+    }
+
+    func testRepaintingKeepsExactlyOneMirror() throws {
+        let play = try fixture([.init(objectIs: 41,
+            bounds: QDRect(x: 20, y: 100, width: 120, height: 80))])
+        let glass = play.mirrorRects
+        XCTAssertEqual(glass.count, 1)
+        play.showAirflow.toggle()
+        XCTAssertEqual(play.mirrorRects, glass)
+        play.showAirflow.toggle()
+        XCTAssertEqual(play.mirrorRects, glass)
+    }
+
+    func testFadingGliderCannotCollectAPrizeOrRetriggerAHazard() throws {
+        let play = try fixture([.init(objectIs: 17,
+            bounds: QDRect(x: 210, y: 160, width: 36, height: 35), amount: 250)])
+        play.startGliderFadingOut(play.theGlider)
+        play.stepFrame()
+        XCTAssertEqual(play.theGlider.mode, GC.gliderFadingOut)
+        XCTAssertEqual(play.theScore, 0)
+        XCTAssertTrue(play.getObjectState(room: 0, object: 1))
+        play.startGliderFadingIn(play.theGlider)
+        play.stepFrame()
+        XCTAssertEqual(play.theScore, 0)
+    }
+
+    func testLeavingThroughOpenWallPrecedesOldRoomHazards() throws {
+        let play = try fixture([.init(objectIs: 2,
+            bounds: QDRect(x: 510, y: 150, width: 30, height: 48))])
+        var next = play.rt.house.rooms[0]
+        next.suite = 1
+        play.rt.house.rooms.append(next)
+        play.rt.house.rooms[0].bounds = 40
+        play.determineRoomOpenings()
+        play.drawLocale()
+        play.theGlider.dest = QDRect(x: 501, y: 150, width: 48, height: 20)
+        play.stepFrame()
+        XCTAssertEqual(play.thisRoomNumber, 1)
+        XCTAssertEqual(play.theGlider.mode, GC.gliderNormal)
+    }
+
     func testSwitchedOffShredderIsSafeAndKeepsOriginalMouth() throws {
         let play = try fixture([.init(objectIs: 27,
             bounds: QDRect(x: 200, y: 170, width: 72, height: 32), isOn: false)])

@@ -4,16 +4,8 @@ import XCTest
 @testable import Glider
 
 final class Glider4ImportTests: XCTestCase {
-    private func glider4HouseURL(_ name: String) -> URL? {
-        // The original Glider 4 houses live in the reference checkout during
-        // development; skip gracefully if they are not present.
-        let url = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()  // Tests
-            .deletingLastPathComponent()  // GliderApp
-            .deletingLastPathComponent()  // workspace root
-            .appendingPathComponent("Reference/Glider4/Houses")
-            .appendingPathComponent(name)
-        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    private func glider4HouseURL(_ name: String) throws -> URL {
+        try XCTUnwrap(AssetStore.bundledGlider4Houses.first { $0.name == name }?.url)
     }
 
     func testBundledGlider4HousesPlayWithEraAssets() throws {
@@ -395,9 +387,7 @@ final class Glider4ImportTests: XCTestCase {
     }
 
     func testGlider4GreaseUsesPascalGeometryAndRestsWithoutJitter() throws {
-        guard let url = glider4HouseURL("Glass House") else {
-            throw XCTSkip("Reference Glider 4 houses not available")
-        }
+        let url = try glider4HouseURL("Glass House")
         let data = try Data(contentsOf: url)
         let parsed = try Glider4Importer.parseRooms(data)
         if let spilledRoom = parsed.rooms.firstIndex(where: { room in
@@ -910,9 +900,7 @@ final class Glider4ImportTests: XCTestCase {
     }
 
     func testPowerSwitchWiredToFan() throws {
-        guard let url = glider4HouseURL("The House") else {
-            throw XCTSkip("Reference Glider 4 houses not available")
-        }
+        let url = try glider4HouseURL("The House")
         let data = try Data(contentsOf: url)
         let house = try Glider4Importer.importHouse(data, name: "The House")
         // Room 21 (index 20) has a power switch wired to object 5 (a fan);
@@ -949,9 +937,7 @@ final class Glider4ImportTests: XCTestCase {
     }
 
     func testImportTheHouse() throws {
-        guard let url = glider4HouseURL("The House") else {
-            throw XCTSkip("Reference Glider 4 houses not available")
-        }
+        let url = try glider4HouseURL("The House")
         let data = try Data(contentsOf: url)
         XCTAssertTrue(Glider4Importer.looksLikeGlider4House(data))
         let house = try Glider4Importer.importHouse(data, name: "The House")

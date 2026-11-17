@@ -293,6 +293,7 @@ final class GamePlay {
             handleGlider(theGlider)
         }
         if playing {
+            handleGrease()
             renderFrame()
             handleDynamicScoreboard()
         }

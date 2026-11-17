@@ -939,10 +939,16 @@ extension GamePlay {
     }
 
     func handleInteraction() {
-        // Glider 4 skips SearchRects during the stair ascend/descend drift
-        // (lifeNormal is false), so the glider can't re-trigger the stairs
-        // it just arrived beside.
-        if theGlider.mode == GC.gliderG4Ascending || theGlider.mode == GC.gliderG4Descending {
+        if isGlider4Era {
+            // SearchRects runs during normal flight, fan turns and burning.
+            // Re-forming, shredding, stairs and transports do not touch objects.
+            let mode = theGlider.mode
+            guard mode == GC.gliderNormal || mode == GC.gliderFaceLeft
+                    || mode == GC.gliderFaceRight || mode == GC.gliderBurning else { return }
+            let previousRoom = thisRoomNumber
+            checkGliderInRoom(theGlider)
+            guard thisRoomNumber == previousRoom, !gameOver else { return }
+            checkForHotSpots()
             return
         }
         checkForHotSpots()
