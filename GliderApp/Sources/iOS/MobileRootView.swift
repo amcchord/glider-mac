@@ -8,13 +8,16 @@ final class MobileAppModel: ObservableObject {
 
     /// Returns false when the house could not be loaded.
     @discardableResult
-    func openHouse(_ bundle: HouseBundle) -> Bool {
+    func openHouse(_ bundle: HouseBundle, resuming: Bool = false) -> Bool {
         guard let newSession = GameSession(bundle: bundle.resolvingGlider4()) else {
             return false
         }
+        if resuming {
+            guard newSession.resumeSavedGame() else { return false }
+        } else {
+            newSession.startNewGame()
+        }
         session = newSession
-        newSession.startNewGame()
-        UserDefaults.standard.set(bundle.name, forKey: "lastPlayedHouse")
         return true
     }
 
@@ -43,7 +46,7 @@ struct MobileRootView: View {
         .onReceive(settings.$showAirflow) { show in
             model.session?.setAirflowVisible(show)
         }
-        .onReceive(settings.$musicEnabled) { enabled in
+        .onChange(of: settings.musicEnabled) { _, enabled in
             if enabled {
                 // Resume in-game music; the menus stay silent.
                 model.session?.resumeMusicForCurrentPhase()
@@ -66,10 +69,13 @@ struct MobileHousePickerView: View {
     @ObservedObject private var settings = AppSettings.shared
     @State private var houses: [HouseBundle] = []
     @State private var glider4Houses: [HouseBundle] = []
+    @State private var startingGlider4Houses: [HouseBundle] = []
+    @State private var importedHouses: [HouseBundle] = []
     @State private var continueHouse: HouseBundle?
     @State private var showImporter = false
     @State private var showOpenError = false
-    @State private var openErrorMessage = "Choose a Glider PRO house folder or an original Glider 4 house file. If it’s stored in iCloud, download it to this device first."
+    private static let houseError = "Choose a Glider PRO house file or folder, or an original Glider 4 file. Download the house to this device first if it’s in iCloud."
+    @State private var openErrorMessage = Self.houseError
     @State private var didAutostart = false
     @State private var explorerDocument: HouseExplorerDocument?
     @State private var searchText = ""
@@ -134,10 +140,8 @@ struct MobileHousePickerView: View {
                     if let continueHouse {
                         Section {
                             Button {
-                                if model.openHouse(continueHouse) {
-                                    model.session?.resumeSavedGame()
-                                } else {
-                                    showOpenError = true
+                                if !model.openHouse(continueHouse, resuming: true) {
+                                    reportError("The saved game couldn’t be opened. Choose the house below to start a new game.")
                                 }
                             } label: {
                                 HStack {
@@ -156,13 +160,18 @@ struct MobileHousePickerView: View {
                             .listRowBackground(Color.clear)
                         }
                     }
+                    if !importedHouses.isEmpty {
+                        Section("Imported") {
+                            ForEach(filtered(importedHouses)) { house in houseRow(house) }
+                        }
+                    }
                     Section("Glider PRO") {
                         ForEach(filtered(houses)) { house in
                             houseRow(house)
                         }
                     }
                     Section("Glider 4.0") {
-                        ForEach(filtered(AssetStore.startingGlider4Houses(from: glider4Houses))) { house in
+                        ForEach(filtered(startingGlider4Houses)) { house in
                             houseRow(house)
                         }
                     }
@@ -176,12 +185,14 @@ struct MobileHousePickerView: View {
         .onAppear {
             houses = AssetStore.bundledHouses
             glider4Houses = AssetStore.bundledGlider4Houses
+            startingGlider4Houses = AssetStore.startingGlider4Houses(from: glider4Houses)
+            importedHouses = ImportedHouseLibrary.standard.houses
             MusicPlayer.shared.stop()
             // Offer to pick up the last game left mid-house.
             continueHouse = nil
             if let lastName = UserDefaults.standard.string(forKey: "lastPlayedHouse"),
-               SavedGameStore.hasSave(for: lastName) {
-                continueHouse = (houses + glider4Houses).first { $0.name == lastName }
+               SavedGameStore.standard.hasSave(for: lastName) {
+                continueHouse = (houses + glider4Houses + importedHouses).first { $0.storageKey == lastName }
             }
             autostartIfRequested()
             #if DEBUG
@@ -198,9 +209,10 @@ struct MobileHousePickerView: View {
         ) { result in
             if case let .success(urls) = result, let url = urls.first {
                 importHouse(url)
-            } else if case .failure = result {
-                openErrorMessage = "The file couldn’t be read. Try downloading it to this device, then choose it again."
-                showOpenError = true
+            } else if case let .failure(error) = result {
+                let failure = error as NSError
+                if failure.domain == NSCocoaErrorDomain && failure.code == NSUserCancelledError { return }
+                reportError("The file couldn’t be read. Download it to this device, then choose it again.")
             }
         }
         .accessibilityHidden(showOpenError)
@@ -210,8 +222,6 @@ struct MobileHousePickerView: View {
                              onClose: { showOpenError = false }) { _ in
                     VStack(alignment: .leading, spacing: 16) {
                         Text(openErrorMessage).fixedSize(horizontal: false, vertical: true)
-                        Text("Your saved flights haven’t changed.")
-                            .font(.subheadline).foregroundStyle(FlightTheme.muted)
                         FlightAction(title: "Choose another file", symbol: "folder", kind: .primary,
                                      id: "import.retry") {
                             showOpenError = false
@@ -231,29 +241,29 @@ struct MobileHousePickerView: View {
                 onPlay: {
                     explorerDocument = nil
                     if !model.openHouse(document.bundle) {
-                        showOpenError = true
+                        reportError()
                     }
                 })
         }
     }
 
     private func pickerWidth(for size: CGSize) -> CGFloat {
+        if size.width <= size.height { return size.width }
         if UIDevice.current.userInterfaceIdiom == .pad {
-            if size.width < size.height { return size.width }
-            return min(440, max(340, size.width * 0.38))
+            return min(440, max(min(340, size.width * 0.55), size.width * 0.38))
         }
         return min(330, size.width * 0.48)
     }
 
     private func pickerLayout(for size: CGSize) -> AnyLayout {
-        if UIDevice.current.userInterfaceIdiom == .pad, size.width < size.height {
+        if size.width <= size.height {
             return AnyLayout(VStackLayout(spacing: 0))
         }
         return AnyLayout(HStackLayout(spacing: 0))
     }
 
     private func artworkHeight(for size: CGSize) -> CGFloat? {
-        if UIDevice.current.userInterfaceIdiom == .pad, size.width < size.height {
+        if size.width <= size.height {
             return min(300, size.height * 0.28)
         }
         return nil
@@ -276,7 +286,7 @@ struct MobileHousePickerView: View {
         HStack(spacing: 8) {
             Button {
                 if !model.openHouse(house) {
-                    showOpenError = true
+                    reportError()
                 }
             } label: {
                 HStack {
@@ -293,7 +303,7 @@ struct MobileHousePickerView: View {
                 if let document = HouseExplorerDocument.load(bundle: house) {
                     explorerDocument = document
                 } else {
-                    showOpenError = true
+                    reportError()
                 }
             } label: {
                 Image(systemName: "map")
@@ -364,29 +374,17 @@ struct MobileHousePickerView: View {
                 url.stopAccessingSecurityScopedResource()
             }
         }
-        let name = url.deletingPathExtension().lastPathComponent
-        let dst = FileManager.default.temporaryDirectory
-            .appendingPathComponent("Imported", isDirectory: true)
-            .appendingPathComponent(url.lastPathComponent)
-        try? FileManager.default.removeItem(at: dst)
         do {
-            try FileManager.default.createDirectory(
-                at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try FileManager.default.copyItem(at: url, to: dst)
+            let bundle = try ImportedHouseLibrary.standard.importHouse(at: url)
+            importedHouses = ImportedHouseLibrary.standard.houses
+            if !model.openHouse(bundle) { reportError() }
         } catch {
-            showOpenError = true
-            return
+            reportError()
         }
-        var opened = false
-        if let data = try? Data(contentsOf: url),
-           Glider4Importer.looksLikeGlider4House(data),
-           let bundle = try? Glider4Bundle.makeBundle(from: url, name: name) {
-            opened = model.openHouse(bundle)
-        } else {
-            opened = model.openHouse(HouseBundle(name: name, url: dst))
-        }
-        if !opened {
-            showOpenError = true
-        }
+    }
+
+    private func reportError(_ message: String = Self.houseError) {
+        openErrorMessage = message
+        showOpenError = true
     }
 }

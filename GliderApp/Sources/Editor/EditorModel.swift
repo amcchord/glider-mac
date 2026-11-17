@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import CoreGraphics
 import Foundation
+import UniformTypeIdentifiers
 
 /// Model for the house editor: an editable house, a current room, a selected
 /// object, and a live room preview rendered with the game's own renderer.
@@ -55,7 +56,7 @@ final class EditorModel: ObservableObject {
             sprites.pictExists(id)
         }
         if FileManager.default.fileExists(atPath: bundle.url.appendingPathComponent("g4music.wav").path) {
-            applyGlider4Overrides(runtime)
+            applyGlider4Overrides(runtime, bundle: bundle)
         }
         self.rt = runtime
         renderer = GamePlay(rt: runtime, sprites: sprites)
@@ -214,6 +215,10 @@ final class EditorModel: ObservableObject {
 
     func deleteCurrentRoom() {
         guard roomIndex >= 0, roomIndex < rt.numberOfRooms else { return }
+        guard rt.house.rooms.indices.contains(where: { $0 != roomIndex && Int(rt.house.rooms[$0].suite) != GC.roomIsEmpty }) else {
+            statusMessage = "Keep at least one room in the house."
+            return
+        }
         rt.house.rooms[roomIndex].suite = Int16(GC.roomIsEmpty)
         if Int(rt.house.firstRoom) == roomIndex {
             rt.house.firstRoom = Int16(rt.house.rooms.firstIndex { Int($0.suite) != GC.roomIsEmpty } ?? 0)
@@ -228,25 +233,50 @@ final class EditorModel: ObservableObject {
 
     // MARK: - Saving
 
-    func save(to url: URL) {
+    private var usesPackage: Bool { bundle.houseDataURL != bundle.url }
+
+    @discardableResult
+    func save(to url: URL) -> Bool {
         let data = HouseFile.write(rt.house)
         do {
-            try data.write(to: url)
+            if usesPackage {
+                var items = ["house.dat": FileWrapper(regularFileWithContents: data)]
+                for name in ["images", "sounds", "bounds.json", "glider4.json", "g4music.wav", "g4bass.wav"] {
+                    let source = bundle.url.appendingPathComponent(name)
+                    if FileManager.default.fileExists(atPath: source.path) {
+                        items[name] = try FileWrapper(url: source, options: .immediate)
+                    }
+                }
+                try FileWrapper(directoryWithFileWrappers: items).write(to: url, options: .atomic,
+                                                                         originalContentsURL: nil)
+            } else {
+                try data.write(to: url, options: .atomic)
+            }
             isDirty = false
             statusMessage = "Saved to \(url.lastPathComponent)"
+            return true
         } catch {
             statusMessage = "Save failed: \(error.localizedDescription)"
+            return false
         }
     }
 
-    func saveAs() {
+    @discardableResult
+    func saveAs() -> Bool {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = bundle.name
         panel.title = "Save House"
-        panel.message = "Saves in the original Glider PRO house format"
-        if panel.runModal() == .OK, let url = panel.url {
-            save(to: url)
+        if usesPackage {
+            panel.allowedContentTypes = [UTType(exportedAs: "com.mcchord.glider.house-package", conformingTo: .package)]
+            panel.message = "Save the house with its artwork, sounds, and room data."
+        } else {
+            panel.allowedContentTypes = [UTType(exportedAs: "com.mcchord.glider.house", conformingTo: .data)]
+            panel.message = "Save in Glider PRO house format."
         }
+        if panel.runModal() == .OK, let url = panel.url {
+            return save(to: url)
+        }
+        return false
     }
 }
 

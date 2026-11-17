@@ -15,38 +15,60 @@ struct SavedGameState: Codable {
     var starsRemaining: Int
     /// Optional so saved games written before practice continues still load.
     var highScoreEligible: Bool?
+    var enteredRect: QDRect?
+    var g4EntranceSide: Int?
+    var g4EnteredLeft: Bool?
+    var g4LoopsThruRoom: Int?
+    var runID: UUID?
+    var automatic: Bool?
 }
 
-enum SavedGameStore {
-    private static func directory() -> URL {
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+struct SavedGameStore {
+    static let standard = Self(directory: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Glider", isDirectory: true)
-            .appendingPathComponent("SavedGames", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
-    }
+            .appendingPathComponent("SavedGames", isDirectory: true))
+    let directory: URL
 
-    private static func url(for houseName: String) -> URL {
+    private func url(for houseName: String) -> URL {
         let safe = houseName.replacingOccurrences(of: "/", with: "-")
-        return directory().appendingPathComponent("\(safe).glidergame.json")
+        return directory.appendingPathComponent("\(safe).glidergame.json")
     }
 
-    static func hasSave(for houseName: String) -> Bool {
-        FileManager.default.fileExists(atPath: url(for: houseName).path)
+    func hasSave(for houseName: String) -> Bool {
+        load(houseName: houseName) != nil
     }
 
-    static func save(_ state: SavedGameState, houseName: String) throws {
+    func save(_ state: SavedGameState, houseName: String) throws {
+        guard Self.isUsable(state) else { throw CocoaError(.fileWriteUnknown) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let data = try JSONEncoder().encode(state)
-        try data.write(to: url(for: houseName))
+        try data.write(to: url(for: houseName), options: .atomic)
     }
 
-    static func load(houseName: String) -> SavedGameState? {
-        guard let data = try? Data(contentsOf: url(for: houseName)) else { return nil }
-        return try? JSONDecoder().decode(SavedGameState.self, from: data)
+    func load(houseName: String) -> SavedGameState? {
+        guard let data = try? Data(contentsOf: url(for: houseName)),
+              let state = try? JSONDecoder().decode(SavedGameState.self, from: data),
+              Self.isUsable(state) else { return nil }
+        return state
     }
 
-    static func delete(houseName: String) {
-        try? FileManager.default.removeItem(at: url(for: houseName))
+    /// A finished flight should no longer appear under Continue. Explicit
+    /// checkpoints, earlier builds' saves, and a different run are kept.
+    func retireAutosave(houseName: String, runID: UUID) -> Bool {
+        guard let state = load(houseName: houseName), state.automatic == true, state.runID == runID else { return false }
+        do {
+            try FileManager.default.removeItem(at: url(for: houseName))
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private static func isUsable(_ state: SavedGameState) -> Bool {
+        let rooms = state.house.rooms
+        return rooms.indices.contains(state.roomNumber)
+            && Int(rooms[state.roomNumber].suite) != GC.roomIsEmpty
+            && rooms.allSatisfy { $0.objects.count == Room.maxObjects && $0.tiles.count == Room.numTiles }
     }
 
     /// Carries mutable room/object state from an older converted house into
@@ -64,7 +86,8 @@ enum SavedGameStore {
             guard savedRoom.name == upgraded.rooms[roomIndex].name else { continue }
             upgraded.rooms[roomIndex].visited = savedRoom.visited
             for slot in savedRoom.objects.indices {
-                guard let savedObject = savedRoom.objects[slot],
+                guard upgraded.rooms[roomIndex].objects.indices.contains(slot),
+                      let savedObject = savedRoom.objects[slot],
                       var currentObject = upgraded.rooms[roomIndex].objects[slot],
                       savedObject.what == currentObject.what else {
                     continue

@@ -1,0 +1,127 @@
+import CryptoKit
+import Foundation
+
+/// Stores original house files, not converted output, so a later version of
+/// the importer can still correct an existing house. Publishing the entire
+/// entry in one rename keeps failed imports out of the picker.
+struct ImportedHouseLibrary {
+    static let standard = Self(directory: FileManager.default.urls(
+        for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("Glider/ImportedHouses", isDirectory: true))
+    let directory: URL
+    private let fm = FileManager.default
+
+    private struct Record: Codable {
+        let title: String
+        let file: String
+    }
+
+    var houses: [HouseBundle] {
+        let entries = (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil,
+                                                    options: .skipsHiddenFiles)) ?? []
+        return entries.compactMap(bundle(at:)).sorted {
+            $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
+    }
+
+    private func bundle(at entry: URL) -> HouseBundle? {
+        guard let data = try? Data(contentsOf: entry.appendingPathComponent("record.json")),
+              let record = try? JSONDecoder().decode(Record.self, from: data),
+              record.file == (record.file as NSString).lastPathComponent else { return nil }
+        let source = entry.appendingPathComponent("source").appendingPathComponent(record.file)
+        guard fm.fileExists(atPath: source.path) else { return nil }
+        return HouseBundle(name: record.title, url: source,
+                           persistenceID: "import-" + entry.lastPathComponent)
+    }
+
+    func importHouse(at url: URL) throws -> HouseBundle {
+        let name = url.deletingPathExtension().lastPathComponent
+        let values = try url.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey])
+        guard values.isSymbolicLink != true else { throw CocoaError(.fileReadUnsupportedScheme) }
+        let stage = directory.appendingPathComponent("." + UUID().uuidString, isDirectory: true)
+        let source = stage.appendingPathComponent("source", isDirectory: true)
+        try fm.createDirectory(at: source, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: stage) }
+        var digests: [(path: String, digest: SHA256.Digest)] = []
+        func store(_ data: Data, as path: String) throws {
+            let target = source.appendingPathComponent(path)
+            try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: target)
+            digests.append((path, SHA256.hash(data: data)))
+        }
+        func readFile(_ file: URL) throws -> Data {
+            let flags = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            guard flags.isRegularFile == true, flags.isSymbolicLink != true else {
+                throw CocoaError(.fileReadUnknown)
+            }
+            return try Data(contentsOf: file, options: .mappedIfSafe)
+        }
+        func validate(_ data: Data) throws {
+            let house = try HouseFile.read(data)
+            guard house.rooms.contains(where: { Int($0.suite) != GC.roomIsEmpty }) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+        }
+
+        let file = url.lastPathComponent
+        if values.isDirectory == true {
+            // Do not copy unrelated contents of a folder selected in Files.
+            let data = try readFile(url.appendingPathComponent("house.dat"))
+            try validate(data)
+            try store(data, as: file + "/house.dat")
+            for sidecar in ["bounds.json", "glider4.json", "g4music.wav", "g4bass.wav"] {
+                let item = url.appendingPathComponent(sidecar)
+                if fm.fileExists(atPath: item.path) {
+                    try store(readFile(item), as: file + "/" + sidecar)
+                }
+            }
+            for (folder, ext) in [("images", "png"), ("sounds", "wav")] {
+                let folderURL = url.appendingPathComponent(folder)
+                guard fm.fileExists(atPath: folderURL.path) else { continue }
+                let type = try folderURL.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+                guard type.isDirectory == true, type.isSymbolicLink != true else { throw CocoaError(.fileReadUnknown) }
+                for item in try fm.contentsOfDirectory(at: folderURL, includingPropertiesForKeys: nil,
+                                                       options: .skipsHiddenFiles)
+                    where item.pathExtension.lowercased() == ext {
+                    try store(readFile(item), as: file + "/" + folder + "/" + item.lastPathComponent)
+                }
+            }
+        } else {
+            let data = try readFile(url)
+            if Glider4Importer.looksLikeGlider4House(data) {
+                let chain = try Glider4Bundle.sourceFiles(startingAt: url)
+                // Validate all rooms before installing a catalog entry.
+                let imported = try Glider4Importer.importHouseWithMetadata(chain.map(\.data), name: name)
+                guard !imported.house.rooms.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+                for part in chain { try store(part.data, as: part.url.lastPathComponent) }
+            } else {
+                try validate(data)
+                try store(data, as: file)
+            }
+        }
+
+        var hash = SHA256()
+        hash.update(data: Data(file.utf8))
+        hash.update(data: Data([0]))
+        for part in digests.sorted(by: { $0.path < $1.path }) {
+            hash.update(data: Data(part.path.utf8))
+            hash.update(data: Data([0]))
+            hash.update(data: Data(part.digest))
+        }
+        let key = hash.finalize().map { String(format: "%02x", $0) }.joined()
+        let destination = directory.appendingPathComponent(key, isDirectory: true)
+        if let installed = bundle(at: destination) { return installed }
+        let titles = Set(houses.map { $0.name.lowercased() })
+        var title = name
+        var ordinal = 2
+        while titles.contains(title.lowercased()) {
+            title = "\(name) (\(ordinal))"
+            ordinal += 1
+        }
+        try JSONEncoder().encode(Record(title: title, file: file))
+            .write(to: stage.appendingPathComponent("record.json"))
+        try fm.moveItem(at: stage, to: destination)
+        return HouseBundle(name: title, url: destination.appendingPathComponent("source").appendingPathComponent(file),
+                           persistenceID: "import-" + key)
+    }
+}

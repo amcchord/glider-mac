@@ -7,6 +7,7 @@ struct EditorView: View {
     @ObservedObject var model: EditorModel
 
     @State private var showPalette = false
+    @State private var confirmLeaving = false
 
     var body: some View {
         HSplitView {
@@ -26,6 +27,11 @@ struct EditorView: View {
         }
         .frame(minWidth: 900, minHeight: 560)
         .navigationTitle("\(model.bundle.name) — Editor")
+        .alert("Save changes to \(model.bundle.name)?", isPresented: $confirmLeaving) {
+            Button("Save…") { if model.saveAs() { appModel.backToPicker() } }
+            Button("Discard Changes", role: .destructive) { appModel.backToPicker() }
+            Button("Cancel", role: .cancel) {}
+        }
         .sheet(isPresented: $showPalette) {
             PaletteSheet(model: model, isPresented: $showPalette)
         }
@@ -34,7 +40,7 @@ struct EditorView: View {
     private var toolbar: some View {
         HStack(spacing: 12) {
             Button {
-                appModel.backToPicker()
+                if model.isDirty { confirmLeaving = true } else { appModel.backToPicker() }
             } label: {
                 Label("Houses", systemImage: "chevron.left")
             }
@@ -75,32 +81,7 @@ struct EditorView: View {
     }
 
     private func tryOutHouse() {
-        // Play the edited house starting at the current room.
-        var house = model.rt.house
-        house.firstRoom = Int16(model.roomIndex)
-        let tempDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("GliderTryOut.glider-house", isDirectory: true)
-        try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-        let data = HouseFile.write(house)
-        let houseURL = tempDir.appendingPathComponent("house.dat")
-        try? data.write(to: houseURL)
-        // Carry over custom art/sounds/bounds if the source had them.
-        for sub in ["images", "sounds"] {
-            let src = model.bundle.url.appendingPathComponent(sub)
-            let dst = tempDir.appendingPathComponent(sub)
-            try? FileManager.default.removeItem(at: dst)
-            if FileManager.default.fileExists(atPath: src.path) {
-                try? FileManager.default.copyItem(at: src, to: dst)
-            }
-        }
-        if let boundsURL = model.bundle.boundsURL {
-            let dst = tempDir.appendingPathComponent("bounds.json")
-            try? FileManager.default.removeItem(at: dst)
-            try? FileManager.default.copyItem(at: boundsURL, to: dst)
-        }
-        let bundle = HouseBundle(name: model.bundle.name + " (Try Out)", url: tempDir)
-        appModel.openHouse(bundle)
-        appModel.session?.startNewGame()
+        appModel.tryOutEditor()
     }
 }
 

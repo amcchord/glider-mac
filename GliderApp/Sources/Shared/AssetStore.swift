@@ -7,8 +7,11 @@ import ImageIO
 struct HouseBundle: Identifiable, Hashable {
     let name: String
     let url: URL  // .glider-house directory (bundled) or a raw house file
+    var persistenceID: String? = nil
+    var temporaryOwner: TemporaryHouseDirectory? = nil
 
     var id: URL { url }
+    var storageKey: String { persistenceID ?? name }
 
     var houseDataURL: URL {
         if url.hasDirectoryPath || url.pathExtension == "glider-house" {
@@ -47,9 +50,10 @@ struct HouseBundle: Identifiable, Hashable {
         guard url.pathExtension == "glider4" || !url.hasDirectoryPath,
               let data = try? Data(contentsOf: url),
               Glider4Importer.looksLikeGlider4House(data),
-              let converted = try? Glider4Bundle.makeBundle(from: url, name: name) else {
+              var converted = try? Glider4Bundle.makeBundle(from: url, name: name) else {
             return self
         }
+        converted.persistenceID = persistenceID
         return converted
     }
 

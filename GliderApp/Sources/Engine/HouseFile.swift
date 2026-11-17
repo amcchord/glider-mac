@@ -20,6 +20,7 @@ enum HouseFile {
         let unusedBoolean = try r.u8()
         let firstRoom = try r.s16()
         let nRooms = try r.s16()
+        guard nRooms >= 0, Int(nRooms) <= r.remaining / 348 else { throw HouseFileError.truncated }
 
         var rooms: [Room] = []
         rooms.reserveCapacity(Int(nRooms))

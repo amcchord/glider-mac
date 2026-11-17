@@ -5,14 +5,33 @@ final class AppModel: ObservableObject {
     @Published var session: GameSession?
     @Published var editorModel: EditorModel?
 
-    func openHouse(_ bundle: HouseBundle) {
+    @discardableResult
+    func openHouse(_ bundle: HouseBundle) -> Bool {
+        guard let opened = GameSession(bundle: bundle.resolvingGlider4()) else { return false }
         editorModel = nil
-        session = GameSession(bundle: bundle.resolvingGlider4())
+        session = opened
+        return true
     }
 
     func editHouse(_ bundle: HouseBundle) {
+        guard let editor = EditorModel(bundle: bundle.resolvingGlider4()) else { return }
         session = nil
-        editorModel = EditorModel(bundle: bundle.resolvingGlider4())
+        editorModel = editor
+    }
+
+    func tryOutEditor() {
+        guard let editorModel else { return }
+        var house = editorModel.house
+        house.firstRoom = Int16(editorModel.roomIndex)
+        guard let preview = GameSession(bundle: editorModel.bundle, previewHouse: house) else { return }
+        session = preview
+        preview.startNewGame()
+    }
+
+    func finishTryOut() {
+        guard editorModel != nil else { return }
+        session = nil
+        MusicPlayer.shared.stop()
     }
 
     func backToPicker() {
@@ -45,7 +64,7 @@ struct RootView: View {
         .onReceive(settings.$showAirflow) { show in
             model.session?.setAirflowVisible(show)
         }
-        .onReceive(settings.$musicEnabled) { enabled in
+        .onChange(of: settings.musicEnabled) { _, enabled in
             if enabled {
                 // Resume in-game music; the menus stay silent.
                 model.session?.resumeMusicForCurrentPhase()
@@ -60,6 +79,8 @@ struct HousePickerView: View {
     @ObservedObject private var settings = AppSettings.shared
     @State private var houses: [HouseBundle] = []
     @State private var glider4Houses: [HouseBundle] = []
+    @State private var importedHouses: [HouseBundle] = []
+    @State private var openError = false
     @State private var selection: HouseBundle?
     @State private var explorerDocument: HouseExplorerDocument?
 
@@ -84,9 +105,14 @@ struct HousePickerView: View {
                 List(selection: Binding(
                     get: { selection?.id },
                     set: { id in
-                        selection = (houses + glider4Houses).first { $0.id == id }
+                        selection = (houses + glider4Houses + importedHouses).first { $0.id == id }
                     }
                 )) {
+                    if !importedHouses.isEmpty {
+                        Section("Imported") {
+                            ForEach(importedHouses) { house in Text(house.name).tag(house.id) }
+                        }
+                    }
                     Section("Glider PRO") {
                         ForEach(houses) { house in
                             Text(house.name).tag(house.id)
@@ -103,8 +129,7 @@ struct HousePickerView: View {
                 HStack {
                     Button("Play House") {
                         if let selection {
-                            model.openHouse(selection)
-                            model.session?.startNewGame()
+                            play(selection)
                         }
                     }
                     .keyboardShortcut(.defaultAction)
@@ -145,7 +170,8 @@ struct HousePickerView: View {
         .frame(minWidth: 720, minHeight: 480)
         .onAppear {
             houses = AssetStore.bundledHouses
-            glider4Houses = AssetStore.bundledGlider4Houses
+            glider4Houses = AssetStore.startingGlider4Houses(from: AssetStore.bundledGlider4Houses)
+            importedHouses = ImportedHouseLibrary.standard.houses
             selection = houses.first { $0.name == "Slumberland" } ?? houses.first
             MusicPlayer.shared.stop()
             if let name = UserDefaults.standard.string(forKey: "autoexploreHouse"),
@@ -162,8 +188,7 @@ struct HousePickerView: View {
                 onDismiss: { explorerDocument = nil },
                 onPlay: {
                     explorerDocument = nil
-                    model.openHouse(document.bundle)
-                    model.session?.startNewGame()
+                    play(document.bundle)
                 })
                 .frame(
                     idealWidth: 1040,
@@ -171,6 +196,15 @@ struct HousePickerView: View {
                     idealHeight: 720,
                     maxHeight: .infinity)
         }
+        .alert("Couldn’t open house", isPresented: $openError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Choose a Glider PRO house file or folder, or an original Glider 4 file.")
+        }
+    }
+
+    private func play(_ house: HouseBundle) {
+        if model.openHouse(house) { model.session?.startNewGame() } else { openError = true }
     }
 
     private var splashImage: NSImage? {
@@ -188,18 +222,13 @@ struct HousePickerView: View {
         panel.allowsMultipleSelection = false
         panel.message = "Choose a Glider PRO house, .glider-house bundle, or Glider 4.0 house"
         if panel.runModal() == .OK, let url = panel.url {
-            let name = url.deletingPathExtension().lastPathComponent
-            // Glider 4.0 house files are converted on the fly, bringing the
-            // Glider 4-era artwork and sounds along.
-            if let data = try? Data(contentsOf: url), Glider4Importer.looksLikeGlider4House(data),
-               let bundle = try? Glider4Bundle.makeBundle(from: url, name: name) {
-                model.openHouse(bundle)
-                model.session?.startNewGame()
-                return
+            do {
+                let house = try ImportedHouseLibrary.standard.importHouse(at: url)
+                importedHouses = ImportedHouseLibrary.standard.houses
+                play(house)
+            } catch {
+                openError = true
             }
-            let bundle = HouseBundle(name: name, url: url)
-            model.openHouse(bundle)
-            model.session?.startNewGame()
         }
     }
 }

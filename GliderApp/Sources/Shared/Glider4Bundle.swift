@@ -1,5 +1,21 @@
 import Foundation
 
+/// Separate conversions may be in use by different windows at the same time.
+final class TemporaryHouseDirectory: Hashable {
+    let url: URL
+
+    init() throws {
+        url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Glider-" + UUID().uuidString, isDirectory: true)
+            .appendingPathExtension("glider-house")
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+    }
+
+    static func == (lhs: TemporaryHouseDirectory, rhs: TemporaryHouseDirectory) -> Bool { lhs === rhs }
+    func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
+    deinit { try? FileManager.default.removeItem(at: url) }
+}
+
 /// Builds a playable .glider-house bundle from an original Glider 4.0 house
 /// file, carrying the Glider 4-era artwork and sounds along as per-house
 /// overrides so the game looks and sounds like 1991.
@@ -63,7 +79,11 @@ enum Glider4Bundle {
     /// Loads the selected file plus each classic `nextFile` sibling and
     /// converts the complete chain into one playable modern house.
     static func makeBundle(from sourceURL: URL, name: String) throws -> HouseBundle {
-        var files: [Data] = []
+        try makeBundle(fromFiles: sourceFiles(startingAt: sourceURL).map(\.data), name: name)
+    }
+
+    static func sourceFiles(startingAt sourceURL: URL) throws -> [(url: URL, data: Data)] {
+        var files: [(url: URL, data: Data)] = []
         var currentURL = sourceURL
         var visited = Set<String>()
 
@@ -72,11 +92,13 @@ enum Glider4Bundle {
             guard !visited.contains(standardized) else { break }
             visited.insert(standardized)
 
+            let kind = try currentURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            guard kind.isRegularFile == true, kind.isSymbolicLink != true else { throw CocoaError(.fileReadUnknown) }
             let data = try Data(contentsOf: currentURL)
             guard Glider4Importer.looksLikeGlider4House(data) else {
                 throw HouseFileError.badVersion(0)
             }
-            files.append(data)
+            files.append((currentURL, data))
 
             let link = try Glider4Importer.fileInfo(data).nextFile
                 .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -89,7 +111,7 @@ enum Glider4Bundle {
             currentURL = continuation
         }
 
-        return try makeBundle(fromFiles: files, name: name)
+        return files
     }
 
     /// Converts one standalone file. Kept for tests and callers that only
@@ -102,16 +124,14 @@ enum Glider4Bundle {
         let imported = try Glider4Importer.importHouseWithMetadata(files, name: name)
         let house = imported.house
 
-        let bundleDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("\(name).glider-house", isDirectory: true)
-        try? FileManager.default.removeItem(at: bundleDir)
-        try FileManager.default.createDirectory(at: bundleDir, withIntermediateDirectories: true)
+        let owner = try TemporaryHouseDirectory()
+        let bundleDir = owner.url
         try HouseFile.write(house).write(to: bundleDir.appendingPathComponent("house.dat"))
         try JSONEncoder().encode(imported.metadata)
             .write(to: bundleDir.appendingPathComponent("glider4.json"))
 
         guard let assets = Bundle.main.resourceURL?.appendingPathComponent("GameAssets") else {
-            return HouseBundle(name: name, url: bundleDir)
+            throw CocoaError(.fileNoSuchFile)
         }
 
         // Era artwork: the PRO-layout sheets recomposed from Glider 4 art.
@@ -119,8 +139,8 @@ enum Glider4Bundle {
         if FileManager.default.fileExists(atPath: proArt.path) {
             let imagesDir = bundleDir.appendingPathComponent("images")
             try FileManager.default.createDirectory(at: imagesDir, withIntermediateDirectories: true)
-            for file in (try? FileManager.default.contentsOfDirectory(at: proArt, includingPropertiesForKeys: nil)) ?? [] {
-                try? FileManager.default.copyItem(
+            for file in try FileManager.default.contentsOfDirectory(at: proArt, includingPropertiesForKeys: nil) {
+                try FileManager.default.copyItem(
                     at: file, to: imagesDir.appendingPathComponent(file.lastPathComponent))
             }
         }
@@ -131,7 +151,7 @@ enum Glider4Bundle {
         for (sndID, name) in [(1029, "g4music.wav"), (1030, "g4bass.wav")] {
             let src = g4SoundsDir.appendingPathComponent("\(sndID).wav")
             if FileManager.default.fileExists(atPath: src.path) {
-                try? FileManager.default.copyItem(at: src, to: bundleDir.appendingPathComponent(name))
+                try FileManager.default.copyItem(at: src, to: bundleDir.appendingPathComponent(name))
             }
         }
 
@@ -145,15 +165,16 @@ enum Glider4Bundle {
                 guard FileManager.default.fileExists(atPath: src.path) else { continue }
                 for proIndex in proIndices {
                     let dst = soundsDir.appendingPathComponent("\(1000 + proIndex).wav")
-                    try? FileManager.default.copyItem(at: src, to: dst)
+                    try FileManager.default.copyItem(at: src, to: dst)
                 }
             }
         }
 
-        return HouseBundle(name: name, url: bundleDir)
+        return HouseBundle(name: name, url: bundleDir, temporaryOwner: owner)
     }
 
     private static func continuationURL(named name: String, beside sourceURL: URL) -> URL? {
+        guard name == (name as NSString).lastPathComponent, name != ".", name != ".." else { return nil }
         let directory = sourceURL.deletingLastPathComponent()
         let exact = directory.appendingPathComponent(name)
         if FileManager.default.fileExists(atPath: exact.path) {

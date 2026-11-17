@@ -16,6 +16,10 @@ final class GameSession: ObservableObject {
     let rt: HouseRuntime
     let sprites: SpriteStore
     let sounds: SoundPlayer
+    let isEditorPreview: Bool
+    private let savedGames: SavedGameStore
+    private let defaults: UserDefaults
+    @Published private(set) var hasSavedGame = false
     private(set) var play: GamePlay
 
     @Published var frame: CGImage?
@@ -31,34 +35,28 @@ final class GameSession: ObservableObject {
     var hardwareControlsSuspended = false
 
     private var timer: Timer?
+    private var runID = UUID()
     private var inputMixer = ControlInputMixer()
 
-    init?(bundle: HouseBundle) {
+    init?(bundle: HouseBundle, previewHouse: House? = nil, savedGames: SavedGameStore = .standard,
+          defaults: UserDefaults = .standard) {
         self.bundle = bundle
-        guard let data = try? Data(contentsOf: bundle.houseDataURL),
-              let house = try? HouseFile.read(data) else {
-            return nil
-        }
-        var boundsRes: [Int: [Int]] = [:]
-        if let boundsURL = bundle.boundsURL,
-           let boundsData = try? Data(contentsOf: boundsURL),
-           let dict = try? JSONSerialization.jsonObject(with: boundsData) as? [String: [Int]] {
-            for (key, value) in dict {
-                if let id = Int(key) {
-                    boundsRes[id] = value
-                }
-            }
-        }
+        self.savedGames = savedGames
+        self.defaults = defaults
+        isEditorPreview = previewHouse != nil
+        let house: House
+        if let previewHouse { house = previewHouse }
+        else if let data = try? Data(contentsOf: bundle.houseDataURL), let loaded = try? HouseFile.read(data) { house = loaded }
+        else { return nil }
+        guard house.rooms.contains(where: { Int($0.suite) != GC.roomIsEmpty }) else { return nil }
+        let boundsRes = bundle.loadBoundsResource()
 
         let mainImages = Bundle.main.resourceURL!
             .appendingPathComponent("GameAssets").appendingPathComponent("Images")
         let mainSounds = Bundle.main.resourceURL!
             .appendingPathComponent("GameAssets").appendingPathComponent("Sounds")
-        let houseImages = bundle.imagesURL
-        let houseSounds = bundle.soundsURL
-
         let sprites = SpriteStore(resolve: { id in
-            if let houseImages {
+            if let houseImages = bundle.imagesURL {
                 let url = houseImages.appendingPathComponent("\(id).png")
                 if FileManager.default.fileExists(atPath: url.path) {
                     return url
@@ -78,7 +76,7 @@ final class GameSession: ObservableObject {
         self.rt = runtime
 
         self.sounds = SoundPlayer(urlForID: { id in
-            if let houseSounds {
+            if let houseSounds = bundle.soundsURL {
                 let url = houseSounds.appendingPathComponent("\(id).wav")
                 if FileManager.default.fileExists(atPath: url.path) {
                     return url
@@ -92,7 +90,10 @@ final class GameSession: ObservableObject {
         })
 
         play = GamePlay(rt: runtime, sprites: sprites)
-        highScores = HighScoreStore.entries(for: bundle.name)
+        if !isEditorPreview {
+            highScores = HighScoreStore.entries(for: bundle.storageKey, defaults: defaults)
+            hasSavedGame = savedGames.hasSave(for: bundle.storageKey)
+        }
         bannerText = house.banner.string
         trailerText = house.trailer.string
         wireCallbacks()
@@ -110,6 +111,9 @@ final class GameSession: ObservableObject {
         play.onGameOver = { [weak self] outcome, score in
             guard let self else { return }
             self.stopTimer()
+            if self.hasSavedGame, self.savedGames.retireAutosave(houseName: self.bundle.storageKey, runID: self.runID) {
+                self.hasSavedGame = false
+            }
             self.recordHighScore(score, outcome: outcome)
             if self.isGlider4House, case .died = outcome {
                 MusicPlayer.shared.stop()
@@ -146,7 +150,8 @@ final class GameSession: ObservableObject {
     func startNewGame() {
         stopTimer()
         inputMixer.reset()
-        isHighScoreEligible = true
+        runID = UUID()
+        isHighScoreEligible = !isEditorPreview
         pendingHighScoreID = nil
         pendingHighScoreRank = nil
         pendingHighScoreName = ""
@@ -207,7 +212,7 @@ final class GameSession: ObservableObject {
         if case .playing = phase {
             togglePause()
         }
-        saveGame()
+        saveGame(automatic: true)
     }
 
     func togglePause() {
@@ -251,6 +256,7 @@ final class GameSession: ObservableObject {
     }
 
     private func startTimer() {
+        stopTimer()
         timer = Timer.scheduledTimer(withTimeInterval: 1.0 / GC.framesPerSecond, repeats: true) { [weak self] _ in
             self?.tick()
         }
@@ -362,12 +368,9 @@ final class GameSession: ObservableObject {
 
     // MARK: - Saved games
 
-    var hasSavedGame: Bool {
-        SavedGameStore.hasSave(for: bundle.name)
-    }
-
     @discardableResult
-    func saveGame() -> Bool {
+    func saveGame(automatic: Bool = false) -> Bool {
+        guard !isEditorPreview else { return false }
         switch phase {
         case .playing, .paused:
             break
@@ -385,22 +388,30 @@ final class GameSession: ObservableObject {
             bands: play.bandsTotal,
             foil: play.foilTotal,
             starsRemaining: play.numStarsRemaining,
-            highScoreEligible: isHighScoreEligible)
+            highScoreEligible: isHighScoreEligible,
+            enteredRect: play.theGlider.enteredRect,
+            g4EntranceSide: play.g4EntranceSide, g4EnteredLeft: play.g4EnteredLeft,
+            g4LoopsThruRoom: play.g4LoopsThruRoom,
+            runID: runID, automatic: automatic)
         do {
-            try SavedGameStore.save(state, houseName: bundle.name)
+            try savedGames.save(state, houseName: bundle.storageKey)
+            hasSavedGame = true
+            defaults.set(bundle.storageKey, forKey: "lastPlayedHouse")
             return true
         } catch {
             return false
         }
     }
 
-    func resumeSavedGame() {
-        guard let state = SavedGameStore.load(houseName: bundle.name) else {
-            startNewGame()
-            return
+    @discardableResult
+    func resumeSavedGame() -> Bool {
+        guard !isEditorPreview, let state = savedGames.load(houseName: bundle.storageKey) else {
+            hasSavedGame = false
+            return false
         }
         stopTimer()
         inputMixer.reset()
+        runID = state.runID ?? UUID()
         var restoredHouse = state.house
         if isGlider4House {
             restoredHouse = SavedGameStore.upgradeHouseState(state.house, using: rt.house)
@@ -426,7 +437,10 @@ final class GameSession: ObservableObject {
         play.theGlider.dest = state.gliderDest
         play.theGlider.whole = state.gliderDest
         play.theGlider.facingRight = state.facingRight
-        play.theGlider.enteredRect = state.gliderDest
+        play.theGlider.enteredRect = state.enteredRect ?? state.gliderDest
+        if let side = state.g4EntranceSide { play.g4EntranceSide = side }
+        if let left = state.g4EnteredLeft { play.g4EnteredLeft = left }
+        if let loops = state.g4LoopsThruRoom { play.g4LoopsThruRoom = loops }
         play.readyLevel()
         play.startGliderFadingIn(play.theGlider)
         play.renderFrame()
@@ -434,6 +448,7 @@ final class GameSession: ObservableObject {
         phase = .playing
         startGameMusic()
         startTimer()
+        return true
     }
 
     // MARK: - High scores
@@ -445,7 +460,7 @@ final class GameSession: ObservableObject {
     func renamePendingHighScore(_ name: String) {
         pendingHighScoreName = name
         guard let id = pendingHighScoreID else { return }
-        highScores = HighScoreStore.rename(id, to: name, for: bundle.name)
+        highScores = HighScoreStore.rename(id, to: name, for: bundle.storageKey, defaults: defaults)
     }
 
     private func recordHighScore(_ score: Int, outcome: GameOutcome) {
@@ -481,14 +496,14 @@ final class GameSession: ObservableObject {
             roomsReached: roomsReached,
             roomName: roomName,
             completedHouse: completed,
-            for: bundle.name) else {
-            highScores = HighScoreStore.entries(for: bundle.name)
+            for: bundle.storageKey, defaults: defaults) else {
+            highScores = HighScoreStore.entries(for: bundle.storageKey, defaults: defaults)
             return
         }
         highScores = result.entries
         pendingHighScoreID = result.insertedID
         pendingHighScoreRank = result.rank
-        pendingHighScoreName = HighScoreStore.lastPlayerName()
+        pendingHighScoreName = HighScoreStore.lastPlayerName(defaults: defaults)
     }
 
     deinit {
