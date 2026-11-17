@@ -1,0 +1,43 @@
+name: iPhone Duo acceptance
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  duo:
+    runs-on: xcode-27
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare project and simulator
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          command -v xcodegen || brew install xcodegen
+          (cd GliderApp && xcodegen generate)
+          xcrun simctl list devices available
+          device=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | endswith("iOS-27-1")) | .value[] | select(.name == "iPhone Duo")][0].udid // empty')
+          if [[ -z "$device" ]]; then
+            device=$(xcrun simctl create "Glider Duo" com.apple.CoreSimulator.SimDeviceType.iPhone-Duo com.apple.CoreSimulator.SimRuntime.iOS-27-1)
+          fi
+          echo "DUO_DEVICE=$device" >> "$GITHUB_ENV"
+          xcrun simctl boot "$device"
+      - name: Run Duo interface tests
+        run: |
+          xcodebuild -quiet -project GliderApp/Glider.xcodeproj -scheme Glider-iOS \
+            -destination "platform=iOS Simulator,id=$DUO_DEVICE" \
+            -parallel-testing-enabled NO -resultBundlePath Duo.xcresult \
+            -only-testing:GliderMobileUITests/FlightPanelUITests test
+      - name: Collect results and screenshots
+        if: always()
+        run: |
+          if [[ -f Duo.xcresult/Info.plist ]]; then
+            mkdir -p DuoResults
+            xcrun xcresulttool get test-results summary --path Duo.xcresult | tee DuoResults/summary.json
+            xcrun xcresulttool export attachments --path Duo.xcresult --output-path DuoResults/Attachments
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: duo-results
+          path: DuoResults/
+          retention-days: 7

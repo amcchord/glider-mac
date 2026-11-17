@@ -6,4 +6,5 @@ DerivedData/
 .DS_Store
 /Glider.app/
 /dist/
+/worktrees/
 Tools/__pycache__/
