@@ -59,24 +59,20 @@ final class MusicPlayer {
     }
 
     init(urlForSegment: (Int) -> URL?) {
+        engine.attach(node)
         for i in 0..<7 {
             guard let url = urlForSegment(2000 + i),
-                  let file = try? AVAudioFile(forReading: url),
-                  let buffer = AVAudioPCMBuffer(
-                    pcmFormat: file.processingFormat,
-                    frameCapacity: AVAudioFrameCount(file.length)),
-                  (try? file.read(into: buffer)) != nil else {
-                return  // music unavailable; player stays silent
+                  let buffer = GameAudioBuffer.load(url) else {
+                buffers.removeAll()
+                return
             }
             buffers.append(buffer)
         }
-        engine.attach(node)
     }
 
     private func startEngineIfNeeded() -> Bool {
-        guard !buffers.isEmpty else { return false }
         if !connected {
-            engine.connect(node, to: engine.mainMixerNode, format: buffers[0].format)
+            engine.connect(node, to: engine.mainMixerNode, format: GameAudioBuffer.format)
             connected = true
         }
         if !engine.isRunning {
@@ -94,7 +90,7 @@ final class MusicPlayer {
     // MARK: - Transport
 
     func play(mode: Mode) {
-        guard isEnabled, startEngineIfNeeded() else { return }
+        guard isEnabled, !buffers.isEmpty, startEngineIfNeeded() else { return }
         node.stop()
         generation += 1
         glider4Active = false
@@ -121,27 +117,12 @@ final class MusicPlayer {
     private var g4RoomEntered = Date()
     private(set) var glider4Active = false
 
-    private func loadBuffer(_ url: URL) -> AVAudioPCMBuffer? {
-        guard let file = try? AVAudioFile(forReading: url),
-              let buffer = AVAudioPCMBuffer(
-                pcmFormat: file.processingFormat,
-                frameCapacity: AVAudioFrameCount(file.length)),
-              (try? file.read(into: buffer)) != nil else {
-            return nil
-        }
-        return buffer
-    }
-
     /// Start Glider 4 style music (imported houses).
     func playGlider4(theme themeURL: URL, bass bassURL: URL?) {
-        guard isEnabled, let theme = loadBuffer(themeURL) else { return }
+        stop()
+        guard isEnabled, let theme = GameAudioBuffer.load(themeURL) else { return }
         g4Theme = theme
-        if let bassURL {
-            g4Bass = loadBuffer(bassURL)
-        }
-        if buffers.isEmpty {
-            buffers.append(theme)  // establishes the engine format
-        }
+        g4Bass = bassURL.flatMap(GameAudioBuffer.load)
         guard startEngineIfNeeded() else { return }
         glider4Active = true
         isPlaying = true
@@ -151,13 +132,13 @@ final class MusicPlayer {
     /// DoTheMusic(kMusicSound): replay the theme on room entry and reset
     /// the bass clock.
     func glider4RoomChanged() {
-        guard glider4Active, isEnabled, let theme = g4Theme else { return }
+        guard glider4Active, isEnabled, let theme = g4Theme, startEngineIfNeeded() else { return }
         generation += 1
         g4RoomEntered = Date()
         node.stop()
         node.scheduleBuffer(theme, at: nil, options: [])
         node.play()
-        scheduleBassPulse(after: Double(theme.frameLength) / theme.format.sampleRate)
+        if g4Bass != nil { scheduleBassPulse(after: Double(theme.frameLength) / theme.format.sampleRate) }
     }
 
     private func scheduleBassPulse(after delay: TimeInterval) {
@@ -168,7 +149,7 @@ final class MusicPlayer {
     }
 
     private func pulseBass() {
-        guard glider4Active, isEnabled, isPlaying, let bass = g4Bass else { return }
+        guard glider4Active, isEnabled, isPlaying, let bass = g4Bass, startEngineIfNeeded() else { return }
         node.scheduleBuffer(bass, at: nil, options: [])
         if !node.isPlaying {
             node.play()

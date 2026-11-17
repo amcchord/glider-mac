@@ -9,11 +9,13 @@ enum AudioSessionSetup {
     private static var configured = false
 
     static func configureIfNeeded() {
-        guard !configured else { return }
-        configured = true
         let session = AVAudioSession.sharedInstance()
         do {
-            try session.setCategory(.playback, mode: .default)
+            if !configured {
+                try session.setCategory(.playback, mode: .default)
+                configured = true
+            }
+            // Interruptions can deactivate the session without changing its category.
             try session.setActive(true)
         } catch {
             NSLog("AudioSessionSetup: failed to activate session: \(error)")

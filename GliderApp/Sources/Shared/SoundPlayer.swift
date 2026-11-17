@@ -24,10 +24,10 @@ final class SoundPlayer {
 
     /// Connects the pool once, then (re)starts the engine whenever it is
     /// not running — audio session interruptions on iOS stop it silently.
-    private func startIfNeeded(format: AVAudioFormat) -> Bool {
+    private func startIfNeeded() -> Bool {
         if !connected {
             for node in players {
-                engine.connect(node, to: engine.mainMixerNode, format: format)
+                engine.connect(node, to: engine.mainMixerNode, format: GameAudioBuffer.format)
             }
             connected = true
         }
@@ -48,17 +48,7 @@ final class SoundPlayer {
             return cached
         }
         guard let url = urlForID(1000 + soundIndex),
-              let file = try? AVAudioFile(forReading: url),
-              let buffer = AVAudioPCMBuffer(
-                pcmFormat: file.processingFormat,
-                frameCapacity: AVAudioFrameCount(file.length)) else {
-            return nil
-        }
-        do {
-            try file.read(into: buffer)
-        } catch {
-            return nil
-        }
+              let buffer = GameAudioBuffer.load(url) else { return nil }
         buffers[soundIndex] = buffer
         return buffer
     }
@@ -67,7 +57,7 @@ final class SoundPlayer {
     /// important sounds; every sound gets its own voice from the pool.
     func play(_ soundIndex: Int, priority: Int) {
         guard !isMuted, let buffer = buffer(for: soundIndex) else { return }
-        guard startIfNeeded(format: buffer.format) else { return }
+        guard startIfNeeded() else { return }
         let node = players[nextPlayer]
         nextPlayer = (nextPlayer + 1) % players.count
         node.stop()
