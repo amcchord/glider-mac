@@ -93,7 +93,10 @@ struct TouchLayout: Equatable {
         var stage = usable
         var pads = usable
         let spacious = usable.height >= 520
-        var below = usable.width < usable.height * 1.3
+        // In short, nearly square windows a lower bank would take most of
+        // the height. Side controls leave substantially more room to fly.
+        var below = usable.width < usable.height
+        if usable.height >= 440 { below = usable.width < usable.height * 1.3 }
         if let panes = regions.panes {
             // The room never spans a fold. Keep both thumbs on their physical
             // sides when held like a book; in laptop pose use the lower half.

@@ -63,7 +63,7 @@ struct ControlPadsView: View {
         PadFace(active: active, edge: edge)
             .frame(width: rect.width, height: rect.height)
             .overlay {
-                GlyphBlock(active: active, label: label, icon: icon)
+                GlyphBlock(active: active, label: label, compact: min(rect.width, rect.height) < 66, icon: icon)
             }
             .offset(x: rect.minX, y: rect.minY)
     }
@@ -214,9 +214,7 @@ struct MobileScoreboardView: View {
     }
 }
 
-/// A pad's lit face. The pads reach a little past the pillarbox onto the
-/// game screen on narrow phones, so the fill fades toward the inside edge
-/// rather than laying a hard slab over the picture.
+/// A pad's lit face fades from the screen edge toward the room.
 private struct PadFace: View {
     let active: Bool
     let edge: HorizontalEdge
@@ -255,21 +253,35 @@ private struct PadFace: View {
 private struct GlyphBlock<Icon: View>: View {
     let active: Bool
     let label: String
+    let compact: Bool
     @ViewBuilder let icon: () -> Icon
 
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: iconSpacing) {
             icon()
-                .frame(height: 34)
+                .frame(height: iconHeight)
             Text(label)
-                .font(.system(size: 9, weight: .semibold, design: .rounded))
-                .tracking(1.5)
+                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                .tracking(letterSpacing)
                 .lineLimit(1)
-                .minimumScaleFactor(0.6)
+                .minimumScaleFactor(0.85)
         }
         .foregroundStyle(foreground)
         .shadow(color: shadow, radius: 8)
         .animation(.easeOut(duration: 0.12), value: active)
+    }
+
+    private var iconSpacing: CGFloat {
+        if compact { return 2 }
+        return 6
+    }
+    private var iconHeight: CGFloat {
+        if compact { return 27 }
+        return 34
+    }
+    private var letterSpacing: CGFloat {
+        if compact { return 0 }
+        return 1.2
     }
 
     private var foreground: Color {
@@ -334,7 +346,7 @@ private struct PanelBackground: View {
 
 enum PanelTheme {
     static let base = Color(red: 0.11, green: 0.11, blue: 0.13)
-    static let idleGlyph = Color(red: 0.55, green: 0.56, blue: 0.60).opacity(0.8)
+    static let idleGlyph = Color(red: 0.68, green: 0.70, blue: 0.74)
     static let activeGlyph = Color.white
     static let glow = Color(red: 0.6, green: 0.75, blue: 1.0).opacity(0.9)
     static let keyUp = Color.white.opacity(0.06)

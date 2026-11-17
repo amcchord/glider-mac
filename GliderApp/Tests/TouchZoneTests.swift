@@ -51,6 +51,13 @@ final class TouchZoneTests: XCTestCase {
         }
     }
 
+    func testShortWindowKeepsThumbsAtSidesAndRoomPlayable() {
+        let compact = TouchLayout.standard(for: CGSize(width: 340, height: 280))
+        assertFits(compact)
+        XCTAssertGreaterThan(compact.roomRect.height, 134)
+        XCTAssertLessThanOrEqual(compact.rect(of: .moveLeft).maxX, compact.gameRect.minX)
+    }
+
     func testBookFoldKeepsEachThumbOnItsOwnSideAndRoomOffHinge() {
         let size = CGSize(width: 951, height: 669)
         let hinge = CGRect(x: 455.5, y: -20, width: 40, height: 730)
