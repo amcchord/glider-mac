@@ -58,131 +58,134 @@ struct ControlZoneSnapshot: Equatable {
 /// hit testing and the drawn legend, so each label marks its true region.
 struct TouchLayout: Equatable {
     var size: CGSize
-    /// Width of each pad, measured in from the screen edge.
-    var padWidth: CGFloat
-    /// The native status bar plus the original 512×322 room raster.
-    var gameSize: CGSize = .zero
-    var scoreboardHeight: CGFloat = 44
-    var displayScale: CGFloat = 1
-    var isTablet = false
-    var padTop: CGFloat = 0
-    var padBottom: CGFloat = 0
-    var leadingInset: CGFloat = 0
-    var trailingInset: CGFloat = 0
-    var gameTop: CGFloat? = nil
-    /// Fire sits above movement and energize sits below it on both sides.
-    var fireEnd: CGFloat = 0.28
-    var energizeStart: CGFloat = 0.80
+    var padWidth: CGFloat = 0
+    private var padBounds: CGRect = .zero
+    private var reserved: [CGRect] = []
+    private var fireFraction: CGFloat = 1 / 3
+    private var energizeFraction: CGFloat = 2 / 3
+    var roomRect: CGRect = .zero
+    var scoreboardRect: CGRect = .zero
+    var showsMetricLabels = false
+    init(size: CGSize) { self.size = size }
+    var gameRect: CGRect { scoreboardRect.union(roomRect) }
+    var gameSize: CGSize { gameRect.size }
+    var scoreboardHeight: CGFloat { scoreboardRect.height }
+    var padTop: CGFloat { padBounds.minY }
+    var controlsBottom: CGFloat { padBounds.maxY }
+    var fireEndY: CGFloat { padTop + padBounds.height * fireFraction }
+    var energizeStartY: CGFloat { padTop + padBounds.height * energizeFraction }
 
-    /// A center touch counts as a pause tap only if it is released within
-    /// this long and without wandering.
     static let pauseTapMaxDuration: TimeInterval = 0.4
     static let pauseTapMaxDrift: CGFloat = 24
 
-    /// iPad artwork uses a whole number of physical display pixels per
-    /// source pixel. Points are not pixels on Retina displays (3× art on
-    /// a 2× screen occupies 1.5 points per original pixel).
+    /// The size is the safe, local window, not the physical device. Reserved
+    /// regions also use local coordinates and already include system margins.
     static func standard(
-        for size: CGSize, tablet: Bool = false, displayScale: CGFloat = 2, keyboardAttached: Bool = false,
-        leadingInset: CGFloat = 0, trailingInset: CGFloat = 0
+        for size: CGSize, displayScale: CGFloat = 2, keyboardAttached: Bool = false,
+        divisions: [CGRect] = [], occlusions: [CGRect] = []
     ) -> TouchLayout {
-        guard size.width > 0, size.height > 0 else {
-            return TouchLayout(size: size, padWidth: 0)
-        }
+        var result = TouchLayout(size: size)
+        result.reserved = divisions + occlusions
+        let regions = MobileDisplayRegions(size: size, divisions: divisions, occlusions: occlusions)
+        let usable = regions.unobstructed(regions.bounds)
+        guard !usable.isEmpty else { return result }
         let density = max(1, displayScale)
-        let sourceWidth = CGFloat(GC.roomWide)
-        let sourceHeight = CGFloat(GC.tileHigh)
-        if keyboardAttached {
-            var header: CGFloat = 44
-            if tablet { header = 56 }
-            if size.width < 768 { header = 88 }
-            if size.width < 512 { header = 132 }
-            let fittingScale = min(size.width / sourceWidth,
-                                   max(1, size.height - header) / sourceHeight)
-            let pixels = floor(fittingScale * density)
-            var scale = fittingScale
-            if pixels >= 1 { scale = pixels / density }
-            return TouchLayout(size: size, padWidth: 0,
-                               gameSize: CGSize(width: sourceWidth * scale, height: sourceHeight * scale + header),
-                               scoreboardHeight: header, displayScale: density, isTablet: tablet)
-        }
-        if tablet {
-            let belowRoom = size.width < size.height * 1.3
-            var padWidth = min(140, max(100, size.width * 0.10))
-            var padHeight = min(360, size.height * 0.52)
-            // Give artwork first claim on space. A 44-point control target
-            // plus a small gap is enough; unused margins become the pads.
-            var availableWidth = max(1, size.width - 96)
-            var availableHeight = max(1, size.height - 32)
-            if belowRoom {
-                padWidth = min(180, size.width * 0.25)
-                padHeight = min(300, size.height * 0.30)
-                availableWidth = max(1, size.width - 32)
-                availableHeight = max(1, size.height - padHeight - 100)
+        var stage = usable
+        var pads = usable
+        let spacious = usable.height >= 520
+        var below = usable.width < usable.height * 1.3
+        if let panes = regions.panes {
+            // The room never spans a fold. Keep both thumbs on their physical
+            // sides when held like a book; in laptop pose use the lower half.
+            stage = regions.unobstructed(panes.first)
+            if panes.horizontal {
+                pads = regions.unobstructed(panes.second)
+                below = false
+            } else {
+                below = true
             }
-            // Compact windows put the title and counters on separate rows.
-            var header: CGFloat = 56
-            if availableWidth < 768 { header = 88 }
-            if availableWidth < 512 { header = 132 }
-            let fittingScale = min(availableWidth / sourceWidth,
-                                   max(1, availableHeight - header) / sourceHeight)
-            let pixels = floor(fittingScale * density)
-            var scale = fittingScale
-            if pixels >= 1 { scale = pixels / density }
-            let gameSize = CGSize(width: sourceWidth * scale,
-                                  height: sourceHeight * scale + header)
-            if !belowRoom { padWidth = floor(min(140, (size.width - gameSize.width) / 2 - 4) * density) / density }
-            var padCenter = min(size.height * 0.64, size.height - padHeight / 2 - 32)
-            var top = (size.height - gameSize.height) / 2
-            if belowRoom {
-                padCenter = size.height - padHeight / 2 - 28
-                top = max(24, (size.height - padHeight - 60 - gameSize.height) / 2)
-            }
-            return TouchLayout(
-                size: size, padWidth: padWidth, gameSize: gameSize,
-                scoreboardHeight: header, displayScale: density,
-                isTablet: true, padTop: padCenter - padHeight / 2,
-                padBottom: padCenter + padHeight / 2,
-                leadingInset: leadingInset, trailingInset: trailingInset,
-                gameTop: top, fireEnd: 1 / 3, energizeStart: 2 / 3)
         }
-        let header: CGFloat = 44
-        let scale = min(size.width / sourceWidth, max(1, size.height - header) / sourceHeight)
-        let gameSize = CGSize(width: sourceWidth * scale, height: sourceHeight * scale + header)
-        let pillar = (size.width - gameSize.width) / 2
-        let padWidth = min(max(pillar, size.width * 0.17), size.width * 0.3)
-        return TouchLayout(size: size, padWidth: padWidth, gameSize: gameSize,
-                           scoreboardHeight: header, displayScale: density,
-                           leadingInset: leadingInset, trailingInset: trailingInset)
+
+        let isLaptop = regions.panes?.horizontal == true
+        var stackedAtSides = false
+        if !keyboardAttached {
+            if below {
+                let padHeight = min(300, max(132, pads.height * 0.30), pads.height)
+                let bottomGap = min(28, max(0, (pads.height - padHeight) * 0.08))
+                pads.origin.y = pads.maxY - bottomGap - padHeight
+                pads.size.height = padHeight
+                stage.size.height = max(0, pads.minY - stage.minY - 12)
+                result.padWidth = min(180, max(44, pads.width * 0.25), pads.width / 2)
+                if let panes = regions.panes {
+                    result.padWidth = min(result.padWidth, panes.first.maxX - pads.minX,
+                                          pads.maxX - panes.second.minX)
+                    result.padWidth = max(0, result.padWidth)
+                }
+            } else if isLaptop {
+                let height = min(300, pads.height)
+                pads = CGRect(x: pads.minX, y: pads.midY - height / 2, width: pads.width, height: height)
+                result.padWidth = min(180, max(44, pads.width * 0.25), pads.width / 2)
+            } else {
+                stackedAtSides = true
+                let gutter = min(48, stage.width * 0.25)
+                stage = stage.insetBy(dx: gutter, dy: 0)
+                if spacious {
+                    stage = stage.insetBy(dx: 0, dy: 16)
+                    let height = min(360, pads.height * 0.52)
+                    let center = min(pads.minY + pads.height * 0.64, pads.maxY - height / 2 - 32)
+                    pads = CGRect(x: pads.minX, y: center - height / 2, width: pads.width, height: height)
+                } else {
+                    // Leave at least a 44-point target for each end control.
+                    result.fireFraction = max(0.28, min(1 / 3, 44 / pads.height))
+                    result.energizeFraction = min(0.80, 1 - min(1 / 3, 44 / pads.height))
+                }
+            }
+        }
+
+        guard !stage.isEmpty else { return result }
+        let width = CGFloat(GC.roomWide)
+        let height = CGFloat(GC.tileHigh)
+        // Let the strip be wider than the raster in short windows. Only the
+        // room title may truncate; the pause target and counters must fit.
+        var header: CGFloat = 44
+        if spacious { header = 56 }
+        if stage.width < 490 { header = 88 }
+        if stage.width < 360 { header = 132 }
+        header = min(header, stage.height * 0.7)
+        let fit = min(stage.width / width, (stage.height - header) / height)
+        var scale = fit
+        if spacious {
+            let pixels = floor(fit * density)
+            if pixels >= 1 { scale = pixels / density }
+        }
+        let roomSize = CGSize(width: width * scale, height: height * scale)
+        func align(_ value: CGFloat) -> CGFloat { (value * density).rounded(.down) / density }
+        let x = max(stage.minX, align(stage.midX - roomSize.width / 2))
+        let y = max(stage.minY, align(stage.midY - (roomSize.height + header) / 2))
+        var stripWidth = max(roomSize.width, min(490, stage.width))
+        if header > 60 { stripWidth = stage.width }
+        let stripX = max(stage.minX, align(stage.midX - stripWidth / 2))
+        result.scoreboardRect = CGRect(x: stripX, y: y, width: stripWidth, height: header)
+        result.roomRect = CGRect(x: x, y: y + header, width: roomSize.width, height: roomSize.height)
+        result.showsMetricLabels = spacious && (stripWidth >= 680 || header > 60)
+        if !keyboardAttached {
+            if stackedAtSides {
+                let gutter = min(result.gameRect.minX - pads.minX, pads.maxX - result.gameRect.maxX)
+                result.padWidth = max(0, min(140, gutter - 4))
+            }
+            result.padBounds = pads
+        }
+        return result
     }
 
-    var controlsBottom: CGFloat {
-        if padBottom > padTop { return padBottom }
-        return size.height
-    }
-    var controlsHeight: CGFloat { controlsBottom - padTop }
-    var fireEndY: CGFloat { padTop + controlsHeight * fireEnd }
-    var energizeStartY: CGFloat { padTop + controlsHeight * energizeStart }
-    var gameRect: CGRect {
-        CGRect(x: ((size.width - gameSize.width) / 2 * displayScale).rounded(.down) / displayScale,
-               y: ((gameTop ?? (size.height - gameSize.height) / 2) * displayScale).rounded(.down) / displayScale,
-               width: gameSize.width, height: gameSize.height)
-    }
-
-    var roomRect: CGRect {
-        CGRect(x: gameRect.minX, y: gameRect.minY + scoreboardHeight,
-               width: gameSize.width, height: max(0, gameSize.height - scoreboardHeight))
+    func acceptsTouch(at point: CGPoint) -> Bool {
+        CGRect(origin: .zero, size: size).contains(point) && !reserved.contains { $0.contains(point) }
     }
 
     func pad(at point: CGPoint) -> TouchPad {
-        guard size.width > 0, size.height > 0, padWidth > 0 else { return .none }
-        guard point.y >= padTop, point.y <= controlsBottom else { return .none }
-        if point.x < padWidth {
-            return .back
-        }
-        if point.x > size.width - padWidth {
-            return .forward
-        }
+        guard padWidth > 0, padBounds.contains(point) else { return .none }
+        if point.x < padBounds.minX + padWidth { return .back }
+        if point.x >= padBounds.maxX - padWidth { return .forward }
         return .none
     }
 
@@ -213,27 +216,28 @@ struct TouchLayout: Equatable {
 
     /// Screen rect of one control zone, used to draw the legend.
     func rect(of zone: TouchZone) -> CGRect {
-        let rightX = size.width - padWidth
+        let leftX = padBounds.minX
+        let rightX = padBounds.maxX - padWidth
         let moveHeight = energizeStartY - fireEndY
         let energizeHeight = controlsBottom - energizeStartY
         switch zone {
         case .moveLeft:
-            return CGRect(x: 0, y: fireEndY, width: padWidth, height: moveHeight)
+            return CGRect(x: leftX, y: fireEndY, width: padWidth, height: moveHeight)
         case .moveRight:
             return CGRect(x: rightX, y: fireEndY, width: padWidth, height: moveHeight)
         case .fireLeft:
-            return CGRect(x: 0, y: padTop, width: padWidth, height: fireEndY - padTop)
+            return CGRect(x: leftX, y: padTop, width: padWidth, height: fireEndY - padTop)
         case .fireRight:
             return CGRect(x: rightX, y: padTop, width: padWidth, height: fireEndY - padTop)
         case .energizeLeft:
-            return CGRect(x: 0, y: energizeStartY, width: padWidth, height: energizeHeight)
+            return CGRect(x: leftX, y: energizeStartY, width: padWidth, height: energizeHeight)
         case .energizeRight:
             return CGRect(
                 x: rightX, y: energizeStartY, width: padWidth, height: energizeHeight)
         case .center:
             return CGRect(
-                x: padWidth, y: 0,
-                width: max(0, size.width - padWidth * 2), height: size.height)
+                x: leftX + padWidth, y: padTop,
+                width: max(0, padBounds.width - padWidth * 2), height: padBounds.height)
         }
     }
 }
@@ -256,6 +260,8 @@ struct TouchZoneState {
         _ id: AnyHashable, at point: CGPoint, in layout: TouchLayout, at time: TimeInterval = 0
     ) -> TouchZone {
         let zone = layout.zone(at: point)
+        // A fold and a camera are never an invisible pause button.
+        guard layout.acceptsTouch(at: point) else { return zone }
         touches[id] = Touch(
             zone: zone, startedAt: time, startPoint: point, drifted: false)
         return zone

@@ -55,6 +55,14 @@ targets:
         PRODUCT_NAME: Glider
         PRODUCT_BUNDLE_IDENTIFIER: com.mcchord.glider
         INFOPLIST_FILE: Info-iOS.plist
+        # Swift checks runtime availability separately. Earlier supported
+        # SDKs have no GeometryProxy.reservedRegions declaration to compile.
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) $(GLIDER_REGION_API)"
+        GLIDER_REGION_API: GLIDER_RESERVED_REGIONS
+        "GLIDER_REGION_API[sdk=iphone*17.*]": ""
+        "GLIDER_REGION_API[sdk=iphone*18.*]": ""
+        "GLIDER_REGION_API[sdk=iphone*26.*]": ""
+        "GLIDER_REGION_API[sdk=iphone*27.0*]": ""
         MARKETING_VERSION: "1.4"
         CURRENT_PROJECT_VERSION: "1"
         CODE_SIGN_STYLE: Automatic

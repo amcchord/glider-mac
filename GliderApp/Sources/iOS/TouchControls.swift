@@ -36,7 +36,7 @@ final class TouchControlsUIView: UIView {
     var bindings = MobileKeyboardBindings() {
         didSet { if oldValue != bindings { clearKeyboard() } }
     }
-    var layout = TouchLayout(size: .zero, padWidth: 0) {
+    var layout = TouchLayout(size: .zero) {
         didSet {
             if oldValue != layout {
                 // Rotation and keyboard attachment move the controls. Release

@@ -44,12 +44,10 @@ struct ControlPadsView: View {
                     .font(.system(size: 20, weight: .bold))
             }
 
-            divider(centerX: layout.padWidth / 2, y: layout.fireEndY)
-            divider(centerX: layout.padWidth / 2, y: layout.energizeStartY)
-            divider(centerX: layout.size.width - layout.padWidth / 2, y: layout.fireEndY)
-            divider(
-                centerX: layout.size.width - layout.padWidth / 2,
-                y: layout.energizeStartY)
+            divider(centerX: layout.rect(of: .moveLeft).midX, y: layout.fireEndY)
+            divider(centerX: layout.rect(of: .moveLeft).midX, y: layout.energizeStartY)
+            divider(centerX: layout.rect(of: .moveRight).midX, y: layout.fireEndY)
+            divider(centerX: layout.rect(of: .moveRight).midX, y: layout.energizeStartY)
         }
         .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
         .allowsHitTesting(false)
@@ -66,24 +64,8 @@ struct ControlPadsView: View {
             .frame(width: rect.width, height: rect.height)
             .overlay {
                 GlyphBlock(active: active, label: label, icon: icon)
-                    .padding(.leading, leadingInset(for: zone))
-                    .padding(.trailing, trailingInset(for: zone))
             }
             .offset(x: rect.minX, y: rect.minY)
-    }
-
-    private func leadingInset(for zone: TouchZone) -> CGFloat {
-        if zone == .moveLeft || zone == .fireLeft || zone == .energizeLeft {
-            return layout.leadingInset
-        }
-        return 0
-    }
-
-    private func trailingInset(for zone: TouchZone) -> CGFloat {
-        if zone == .moveRight || zone == .fireRight || zone == .energizeRight {
-            return layout.trailingInset
-        }
-        return 0
     }
 
     private func divider(centerX: CGFloat, y: CGFloat) -> some View {
