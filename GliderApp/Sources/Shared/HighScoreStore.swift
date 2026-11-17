@@ -48,10 +48,12 @@ enum HighScoreStore {
         roomName: String,
         completedHouse: Bool,
         for houseName: String,
-        defaults: UserDefaults = .standard
+        defaults: UserDefaults = .standard,
+        runID: UUID = UUID()
     ) -> HighScoreRecordResult? {
         guard score > 0 else { return nil }
         var current = entries(for: houseName, defaults: defaults)
+        guard !current.contains(where: { $0.id == runID }) else { return nil }
         if current.count >= maximumEntries,
            let last = current.last,
            score <= last.score {
@@ -59,7 +61,7 @@ enum HighScoreStore {
         }
 
         let entry = HighScoreEntry(
-            id: UUID(),
+            id: runID,
             playerName: lastPlayerName(defaults: defaults),
             score: score,
             roomsReached: roomsReached,

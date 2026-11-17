@@ -43,6 +43,7 @@ final class AppModel: ObservableObject {
 
 struct RootView: View {
     @StateObject private var model = AppModel()
+    @State private var documentNotice: String?
     @ObservedObject private var settings = AppSettings.shared
 
     var body: some View {
@@ -59,6 +60,16 @@ struct RootView: View {
             }
         }
         .environmentObject(model)
+        .onOpenURL { url in
+            documentNotice = ImportedHouseLibrary.standard.receiveDocument(
+                at: url, busy: model.editorModel != nil || model.session != nil
+            ) { house in
+                guard model.openHouse(house) else { return false }
+                model.session?.startNewGame()
+                return true
+            }
+        }
+        .overlay(alignment: .top) { HouseOpenNotice(message: $documentNotice) }
         .sheet(isPresented: $settings.showControlsSheet) {
             ControlsSheet(isPresented: $settings.showControlsSheet)
         }
@@ -230,7 +241,7 @@ struct HousePickerView: View {
         panel.message = "Choose a Glider PRO house, .glider-house bundle, or Glider 4.0 house"
         if panel.runModal() == .OK, let url = panel.url {
             do {
-                let house = try ImportedHouseLibrary.standard.importHouse(at: url)
+                let house = try ImportedHouseLibrary.standard.importDocument(at: url)
                 importedHouses = ImportedHouseLibrary.standard.houses
                 play(house)
             } catch {

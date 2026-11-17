@@ -8,6 +8,8 @@ final class GameControllerInput: ObservableObject {
     private weak var session: GameSession?
     private weak var controlsModel: TouchControlsModel?
     private var observers: [NSObjectProtocol] = []
+    private var phaseObservation: AnyCancellable?
+    private var blockedUntilRelease = Set<TouchZone>()
 
     init() {
         let center = NotificationCenter.default
@@ -38,6 +40,12 @@ final class GameControllerInput: ObservableObject {
     func attach(session: GameSession, controlsModel: TouchControlsModel) {
         self.session = session
         self.controlsModel = controlsModel
+        phaseObservation = session.$phase.sink { [weak self] phase in
+            guard let self else { return }
+            if case .playing = phase { return }
+            self.blockedUntilRelease = self.heldZones()
+            self.controlsModel?.clear(.gamepad)
+        }
         for controller in GCController.controllers() {
             configure(controller)
         }
@@ -47,6 +55,8 @@ final class GameControllerInput: ObservableObject {
     func detach() {
         session?.clearInput(.gamepad)
         controlsModel?.clear(.gamepad)
+        phaseObservation = nil
+        blockedUntilRelease.removeAll()
         session = nil
         controlsModel = nil
     }
@@ -109,13 +119,26 @@ final class GameControllerInput: ObservableObject {
     }
 
     private func publishCurrentState() {
+        let held = heldZones()
+        guard session?.acceptsGameplayInput == true else {
+            blockedUntilRelease = held
+            session?.clearInput(.gamepad)
+            controlsModel?.clear(.gamepad)
+            return
+        }
+        blockedUntilRelease.formIntersection(held)
+        let zones = held.subtracting(blockedUntilRelease)
+        let controls = ControlZoneSnapshot(activeZones: zones)
+        session?.setInput(controls, source: .gamepad)
+        controlsModel?.setActiveZones(zones, for: .gamepad)
+    }
+
+    private func heldZones() -> Set<TouchZone> {
         var zones = Set<TouchZone>()
         for controller in GCController.controllers() {
             zones.formUnion(activeZones(for: controller))
         }
-        let controls = ControlZoneSnapshot(activeZones: zones)
-        session?.setInput(controls, source: .gamepad)
-        controlsModel?.setActiveZones(zones, for: .gamepad)
+        return zones
     }
 
     private func activeZones(for controller: GCController) -> Set<TouchZone> {

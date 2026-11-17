@@ -38,6 +38,35 @@ struct ImportedHouseLibrary {
         }
     }
 
+    /// Finder, Files and document providers may grant access only for this
+    /// request. Coordinate the read and finish copying before releasing it.
+    func importDocument(at url: URL) throws -> HouseBundle {
+        guard url.isFileURL else { throw CocoaError(.fileReadUnsupportedScheme) }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        var coordinationError: NSError?
+        var result: Result<HouseBundle, Error>?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &coordinationError) { resolved in
+            result = Result { try importHouse(at: resolved) }
+        }
+        if let coordinationError { throw coordinationError }
+        guard let result else { throw CocoaError(.fileReadUnknown) }
+        return try result.get()
+    }
+
+    /// Never replace unsaved edits or a live run just because another app
+    /// opened a file. The imported house remains available in both pickers.
+    func receiveDocument(at url: URL, busy: Bool, open: (HouseBundle) -> Bool) -> String? {
+        do {
+            let house = try importDocument(at: url)
+            if busy { return "Imported “\(house.name)”. Open it from Houses when you’re ready." }
+            if open(house) { return nil }
+        } catch let issue as HouseImportIssue {
+            return issue.localizedDescription
+        } catch {}
+        return "Couldn’t open house. Choose a Glider PRO house or an original Glider 4 file."
+    }
+
     private func bundle(at entry: URL) -> HouseBundle? {
         guard let data = try? Data(contentsOf: entry.appendingPathComponent("record.json")),
               let record = try? JSONDecoder().decode(Record.self, from: data),

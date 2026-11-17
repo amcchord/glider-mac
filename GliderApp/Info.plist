@@ -40,12 +40,23 @@
 			<key>LSItemContentTypes</key>
 			<array>
 				<string>com.mcchord.glider.house</string>
+				<string>com.mcchord.glider.classic4-house</string>
 				<string>com.mcchord.glider.house-package</string>
 			</array>
 		</dict>
 	</array>
 	<key>UTExportedTypeDeclarations</key>
 	<array>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array><string>public.data</string></array>
+			<key>UTTypeDescription</key>
+			<string>Glider 4 House</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.mcchord.glider.classic4-house</string>
+			<key>UTTypeTagSpecification</key>
+			<dict><key>public.filename-extension</key><array><string>glider4</string></array></dict>
+		</dict>
 		<dict>
 			<key>UTTypeConformsTo</key>
 			<array><string>com.apple.package</string></array>

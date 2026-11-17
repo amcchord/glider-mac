@@ -33,10 +33,17 @@ final class GameSession: ObservableObject {
     @Published private(set) var pendingHighScoreName = ""
     @Published private(set) var isHighScoreEligible = true
     /// Secondary panels and text entry own hardware input until dismissed.
-    var hardwareControlsSuspended = false
+    var hardwareControlsSuspended = false {
+        didSet { if hardwareControlsSuspended { clearAllInput() } }
+    }
+    var acceptsGameplayInput: Bool {
+        if case .playing = phase { return !hardwareControlsSuspended }
+        return false
+    }
 
     private var timer: Timer?
     private var runID = UUID()
+    private var lastCheckpoint: (run: UUID, frame: Int, eligible: Bool)?
     private var inputMixer = ControlInputMixer()
 
     init?(bundle: HouseBundle, previewHouse: House? = nil, previewMetadata: [Glider4Importer.RoomMetadata]? = nil,
@@ -116,18 +123,7 @@ final class GameSession: ObservableObject {
             self?.sounds.play(index, priority: priority)
         }
         play.onGameOver = { [weak self] outcome, score in
-            guard let self else { return }
-            self.stopTimer()
-            if self.hasSavedGame, self.savedGames.retireAutosave(houseName: self.bundle.storageKey, runID: self.runID) {
-                self.hasSavedGame = false
-            }
-            self.recordHighScore(score, outcome: outcome)
-            if self.isGlider4House, case .died = outcome {
-                MusicPlayer.shared.stop()
-            } else {
-                MusicPlayer.shared.play(mode: .wholeScore)
-            }
-            self.phase = .gameOver(outcome, score: score)
+            self?.finishGame(outcome, score: score)
         }
         play.onRoomTransition = { kick in
             if MusicPlayer.shared.glider4Active {
@@ -240,10 +236,33 @@ final class GameSession: ObservableObject {
     }
 
     func quitGame() {
+        finishGame(.quit, score: play.theScore)
+    }
+
+    private func finishGame(_ outcome: GameOutcome, score: Int) {
+        switch phase {
+        case .playing, .paused: break
+        default: return
+        }
         stopTimer()
-        recordHighScore(play.theScore, outcome: .quit)
-        MusicPlayer.shared.play(mode: .wholeScore)
-        phase = .gameOver(.quit, score: play.theScore)
+        clearAllInput()
+        let alreadyFinished = defaults.string(forKey: finishedCheckpointKey) == runID.uuidString
+        if !isEditorPreview, var checkpoint = savedGames.load(houseName: bundle.storageKey), checkpoint.runID == runID {
+            // Keep explicit checkpoints playable, but never rank the same
+            // flight twice (even if an old checkpoint is resumed in a second window).
+            defaults.set(runID.uuidString, forKey: finishedCheckpointKey)
+            if checkpoint.automatic == true {
+                if savedGames.retireAutosave(houseName: bundle.storageKey, runID: runID) { hasSavedGame = false }
+            } else {
+                checkpoint.highScoreEligible = false
+                // The independent marker above also covers a disk write failure.
+                try? savedGames.save(checkpoint, houseName: bundle.storageKey)
+            }
+        }
+        if !alreadyFinished { recordHighScore(score, outcome: outcome) }
+        if isGlider4House, case .died = outcome { MusicPlayer.shared.stop() }
+        else { MusicPlayer.shared.play(mode: .wholeScore) }
+        phase = .gameOver(outcome, score: score)
     }
 
     /// Re-form in the room where the last glider was lost. The current
@@ -302,6 +321,7 @@ final class GameSession: ObservableObject {
         left: Bool, right: Bool, battery: Bool, band: Bool,
         source: ControlInputSource = .keyboard
     ) {
+        guard acceptsGameplayInput else { clearInput(source); return }
         inputMixer.set(
             ControlInputState(
                 leftHeld: left, rightHeld: right,
@@ -311,6 +331,7 @@ final class GameSession: ObservableObject {
     }
 
     func setInput(_ controls: ControlZoneSnapshot, source: ControlInputSource) {
+        guard acceptsGameplayInput else { clearInput(source); return }
         inputMixer.set(controls, for: source)
         applyMixedInput()
     }
@@ -376,6 +397,8 @@ final class GameSession: ObservableObject {
 
     // MARK: - Saved games
 
+    private var finishedCheckpointKey: String { "finishedCheckpoint-" + bundle.storageKey }
+
     @discardableResult
     func saveGame(automatic: Bool = false) -> Bool {
         guard !isEditorPreview else { return false }
@@ -384,6 +407,13 @@ final class GameSession: ObservableObject {
             break
         default:
             return false
+        }
+        if automatic, let lastCheckpoint, lastCheckpoint.run == runID,
+           lastCheckpoint.frame == play.gameFrame, lastCheckpoint.eligible == isHighScoreEligible,
+           hasSavedGame {
+            // Inactive and background are separate scene events. They should
+            // neither write twice nor turn a just-saved manual checkpoint into an autosave.
+            return true
         }
         let state = SavedGameState(
             house: play.rt.house,
@@ -396,7 +426,7 @@ final class GameSession: ObservableObject {
             bands: play.bandsTotal,
             foil: play.foilTotal,
             starsRemaining: play.numStarsRemaining,
-            highScoreEligible: isHighScoreEligible,
+            highScoreEligible: isHighScoreEligible && defaults.string(forKey: finishedCheckpointKey) != runID.uuidString,
             enteredRect: play.theGlider.enteredRect,
             g4EntranceSide: play.g4EntranceSide, g4EnteredLeft: play.g4EnteredLeft,
             g4LoopsThruRoom: play.g4LoopsThruRoom,
@@ -404,6 +434,7 @@ final class GameSession: ObservableObject {
         do {
             try savedGames.save(state, houseName: bundle.storageKey)
             hasSavedGame = true
+            lastCheckpoint = (runID, play.gameFrame, isHighScoreEligible)
             defaults.set(bundle.storageKey, forKey: "lastPlayedHouse")
             return true
         } catch {
@@ -413,13 +444,21 @@ final class GameSession: ObservableObject {
 
     @discardableResult
     func resumeSavedGame() -> Bool {
-        guard !isEditorPreview, let state = savedGames.load(houseName: bundle.storageKey) else {
+        guard !isEditorPreview, var state = savedGames.load(houseName: bundle.storageKey) else {
             hasSavedGame = false
             return false
         }
         stopTimer()
         inputMixer.reset()
+        lastCheckpoint = nil
         runID = state.runID ?? UUID()
+        if state.runID == nil {
+            // Give older checkpoints a stable identity before allowing them
+            // to qualify. A read-only legacy checkpoint is still playable.
+            state.runID = runID
+            do { try savedGames.save(state, houseName: bundle.storageKey) }
+            catch { state.highScoreEligible = false }
+        }
         var restoredHouse = state.house
         if isGlider4House {
             restoredHouse = SavedGameStore.upgradeHouseState(state.house, using: rt.house)
@@ -436,7 +475,9 @@ final class GameSession: ObservableObject {
         play.bandsTotal = state.bands
         play.foilTotal = state.foil
         play.numStarsRemaining = state.starsRemaining
-        isHighScoreEligible = state.highScoreEligible ?? true
+        isHighScoreEligible = (state.highScoreEligible ?? true)
+            && defaults.string(forKey: finishedCheckpointKey) != runID.uuidString
+            && !HighScoreStore.entries(for: bundle.storageKey, defaults: defaults).contains { $0.id == runID }
         pendingHighScoreID = nil
         pendingHighScoreRank = nil
         pendingHighScoreName = ""
@@ -466,7 +507,7 @@ final class GameSession: ObservableObject {
     }
 
     func renamePendingHighScore(_ name: String) {
-        pendingHighScoreName = name
+        pendingHighScoreName = String(name.prefix(24))
         guard let id = pendingHighScoreID else { return }
         highScores = HighScoreStore.rename(id, to: name, for: bundle.storageKey, defaults: defaults)
     }
@@ -504,7 +545,7 @@ final class GameSession: ObservableObject {
             roomsReached: roomsReached,
             roomName: roomName,
             completedHouse: completed,
-            for: bundle.storageKey, defaults: defaults) else {
+            for: bundle.storageKey, defaults: defaults, runID: runID) else {
             highScores = HighScoreStore.entries(for: bundle.storageKey, defaults: defaults)
             return
         }

@@ -162,9 +162,71 @@ final class HousePersistenceTests: XCTestCase {
         let explicit = try XCTUnwrap(saves.load(houseName: house.storageKey)?.runID)
         XCTAssertFalse(saves.retireAutosave(houseName: house.storageKey, runID: explicit))
         session.handleAppBackgrounded()
+        XCTAssertEqual(saves.load(houseName: house.storageKey)?.automatic, false)
+        session.togglePause()
+        _ = session.play.stepFrame()
+        session.handleAppBackgrounded()
         XCTAssertFalse(saves.retireAutosave(houseName: house.storageKey, runID: UUID()))
         XCTAssertTrue(saves.retireAutosave(houseName: house.storageKey, runID: explicit))
         XCTAssertFalse(saves.hasSave(for: house.storageKey))
+    }
+
+    func testFinishedCheckpointAndSecondWindowCannotRecordSameFlightTwice() throws {
+        let house = try pro("Fun House")
+        let first = try XCTUnwrap(GameSession(bundle: house, savedGames: saves, defaults: defaults))
+        first.startNewGame()
+        first.beginPlay()
+        first.play.theScore = 75
+        XCTAssertTrue(first.saveGame())
+        let parallel = try XCTUnwrap(GameSession(bundle: house, savedGames: saves, defaults: defaults))
+        XCTAssertTrue(parallel.resumeSavedGame())
+        first.quitGame()
+        first.renamePendingHighScore("Pilot")
+        first.quitGame()
+        parallel.play.theScore = 1000
+        parallel.quitGame()
+        XCTAssertEqual(HighScoreStore.entries(for: house.storageKey, defaults: defaults).map(\.playerName), ["Pilot"])
+        XCTAssertEqual(HighScoreStore.entries(for: house.storageKey, defaults: defaults).map(\.score), [75])
+        let reloaded = try XCTUnwrap(GameSession(bundle: house, savedGames: saves, defaults: defaults))
+        XCTAssertTrue(reloaded.resumeSavedGame(), "Keep the manual checkpoint available for practice")
+        XCTAssertFalse(reloaded.isHighScoreEligible)
+        reloaded.play.theScore = 2000
+        reloaded.quitGame()
+        XCTAssertEqual(reloaded.highScore, 75)
+    }
+
+    func testInputIsClearedAndNotReacquiredByPausedOrSuspendedSession() throws {
+        let session = try XCTUnwrap(GameSession(bundle: pro("Fun House"), savedGames: saves, defaults: defaults))
+        session.startNewGame()
+        session.beginPlay()
+        session.setInput(ControlZoneSnapshot(activeZones: [.moveRight]), source: .touch)
+        XCTAssertTrue(session.play.input.rightHeld)
+        session.hardwareControlsSuspended = true
+        XCTAssertFalse(session.play.input.rightHeld)
+        session.setInput(left: true, right: false, battery: true, band: true)
+        XCTAssertFalse(session.play.input.batteryHeld)
+        session.hardwareControlsSuspended = false
+        session.togglePause()
+        session.setInput(ControlZoneSnapshot(activeZones: [.moveRight, .fireLeft]), source: .gamepad)
+        session.togglePause()
+        XCTAssertFalse(session.play.input.rightHeld)
+        XCTAssertFalse(session.play.input.bandHeld)
+        session.togglePause()
+    }
+
+    func testOpeningExternalFilesDoesNotDisplaceAnActiveDocument() throws {
+        let original = try pro("Fun House")
+        var opened: [String] = []
+        let busy = library.receiveDocument(at: original.url, busy: true) { opened.append($0.name); return true }
+        XCTAssertNotNil(busy)
+        XCTAssertTrue(opened.isEmpty)
+        XCTAssertEqual(library.houses.count, 1)
+        let idle = library.receiveDocument(at: original.url, busy: false) { opened.append($0.name); return true }
+        XCTAssertNil(idle)
+        XCTAssertEqual(opened, [original.name])
+        XCTAssertNotNil(library.receiveDocument(at: scratch.appendingPathComponent("absent"), busy: false) { _ in
+            XCTFail("An unavailable file is never opened"); return false
+        })
     }
 
     func testEditorTryOutReturnsToSameDirtyRoomAndExportsWithClassicResources() throws {

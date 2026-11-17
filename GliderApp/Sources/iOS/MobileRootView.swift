@@ -28,6 +28,7 @@ final class MobileAppModel: ObservableObject {
 
 struct MobileRootView: View {
     @StateObject private var model = MobileAppModel()
+    @State private var documentNotice: String?
     @ObservedObject private var settings = AppSettings.shared
     @Environment(\.scenePhase) private var scenePhase
 
@@ -42,6 +43,12 @@ struct MobileRootView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .onOpenURL { url in
+            documentNotice = ImportedHouseLibrary.standard.receiveDocument(at: url, busy: model.session != nil) {
+                model.openHouse($0)
+            }
+        }
+        .overlay(alignment: .top) { HouseOpenNotice(message: $documentNotice) }
         .statusBarHidden()
         .onReceive(settings.$showAirflow) { show in
             model.session?.setAirflowVisible(show)
@@ -398,14 +405,8 @@ struct MobileHousePickerView: View {
     /// Copy the picked file (or .glider-house directory) out of its
     /// security scope, then open it like the Mac's "Open Other" flow.
     private func importHouse(_ url: URL) {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer {
-            if scoped {
-                url.stopAccessingSecurityScopedResource()
-            }
-        }
         do {
-            let bundle = try ImportedHouseLibrary.standard.importHouse(at: url)
+            let bundle = try ImportedHouseLibrary.standard.importDocument(at: url)
             importedHouses = ImportedHouseLibrary.standard.houses
             if !model.openHouse(bundle) { reportError() }
         } catch let issue as HouseImportIssue {
