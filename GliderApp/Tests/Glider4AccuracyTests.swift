@@ -140,6 +140,20 @@ final class Glider4AccuracyTests: XCTestCase {
         XCTAssertEqual(sounds.filter { $0 == Snd.bird }.count, 2)
     }
 
+    func testPickupCaptionShowsHouseAmountInsteadOfPROPointsArt() throws {
+        let play = try fixture([.init(objectIs: 21,
+            bounds: QDRect(x: 210, y: 160, width: 36, height: 35), amount: 13)])
+        let position = play.theGlider.dest
+        play.stepFrame()
+        XCTAssertEqual(play.g4PickupCaption?.amount, 13)
+        XCTAssertEqual(play.g4PickupCaption?.origin, QDPoint(v: position.bottom, h: position.left))
+        XCTAssertEqual(play.bandsTotal, 13)
+        XCTAssertEqual(play.theScore, 0)
+        XCTAssertTrue(play.flyingPoints.allSatisfy { $0.mode == -1 })
+        play.readyLevel()
+        XCTAssertNil(play.g4PickupCaption)
+    }
+
     func testLightSwitchUsesTheHouseRectangleAndStaysOnAfterReturning() throws {
         let play = try fixture([
             .init(objectIs: 24, bounds: QDRect(x: 150, y: 163, width: 90, height: 30)),
@@ -174,6 +188,46 @@ final class Glider4AccuracyTests: XCTestCase {
         play.theGlider.dest.offset(dh: 110, dv: 0)
         play.stepFrame()
         XCTAssertEqual(sounds.filter { $0 == Snd.chord }.count, 2)
+    }
+
+    func testFanTurnsForTwelveFramesWithoutKeyThrustOrGravity() throws {
+        let play = try fixture([
+            .init(objectIs: 12, bounds: QDRect(x: 400, y: 150, width: 32, height: 40), amount: 0, isOn: true),
+            .init(objectIs: 12, bounds: QDRect(x: 420, y: 150, width: 32, height: 40), amount: 0, isOn: true),
+        ])
+        play.stepFrame()
+        XCTAssertEqual(play.theGlider.mode, GC.gliderFaceLeft)
+        let start = play.theGlider.dest
+        play.input.rightHeld = true
+        play.input.batteryHeld = true
+        play.batteryTotal = 9
+        for _ in 0..<11 { play.stepFrame() }
+        XCTAssertEqual(play.theGlider.dest.top, start.top)
+        XCTAssertEqual(Int(play.theGlider.dest.left), Int(start.left) - 77)
+        XCTAssertEqual(play.theGlider.mode, GC.gliderFaceLeft)
+        XCTAssertEqual(play.batteryTotal, 9)
+        play.stepFrame()
+        XCTAssertEqual(play.theGlider.mode, GC.gliderNormal)
+        XCTAssertFalse(play.theGlider.facingRight)
+    }
+
+    func testShredderUsesTheOriginalChuteAndDropsBelowTheRoom() throws {
+        let play = try fixture([.init(objectIs: 27,
+            bounds: QDRect(x: 215, y: 170, width: 72, height: 32), isOn: true)])
+        play.stepFrame()
+        let mouth = try XCTUnwrap(play.hotSpots.first { $0.action == GC.shredIt })
+        let first = play.theGlider.dest
+        XCTAssertEqual(first.left, mouth.bounds.left + 12)
+        XCTAssertEqual(first.top, mouth.bounds.bottom)
+        XCTAssertEqual(first.height, 1)
+        for _ in 0..<35 { play.stepFrame() }
+        XCTAssertEqual(play.theGlider.dest.height, 36)
+        XCTAssertEqual(play.theGlider.dest.top, first.top)
+        let lives = play.mortals
+        play.stepFrame()
+        XCTAssertEqual(play.theGlider.dest.top, first.top + 8)
+        for _ in 0..<40 where play.theGlider.mode == GC.gliderShredding { play.stepFrame() }
+        XCTAssertEqual(play.mortals, lives - 1)
     }
 
     func testChangingShowAirDoesNotFinishASpreadingGreaseSpill() throws {

@@ -11,6 +11,7 @@ final class SpriteStore {
     private var plain: [Int: CGImage] = [:]
     private var masked: [Int: CGImage] = [:]
     private var sansWhite: [Int: CGImage] = [:]
+    private var g4Frames: [Glider4FlightArt.Frame: CGImage] = [:]
 
     init(resolve: @escaping (Int) -> URL?) {
         self.resolve = resolve
@@ -20,6 +21,22 @@ final class SpriteStore {
         plain.removeAll()
         masked.removeAll()
         sansWhite.removeAll()
+        g4Frames.removeAll()
+    }
+
+    /// Fade masks are stored separately from the four flight poses.
+    func glider4Frame(_ frame: Glider4FlightArt.Frame) -> CGImage? {
+        if let cached = g4Frames[frame] { return cached }
+        func crop(_ id: Int, _ rect: QDRect) -> CGImage? {
+            guard rect.width > 0, rect.height > 0 else { return nil }
+            return image(id)?.cropping(to: CGRect(x: Int(rect.left), y: Int(rect.top),
+                                                  width: rect.width, height: rect.height))
+        }
+        guard let art = crop(Glider4FlightArt.sheetID, frame.art),
+              let mask = crop(Glider4FlightArt.maskID, frame.mask),
+              let result = Self.applyMask(art, mask: mask) else { return nil }
+        g4Frames[frame] = result
+        return result
     }
 
     /// The raw image for a resource ID.

@@ -270,6 +270,12 @@ extension GamePlay {
     }
 
     func flagGliderShredding(_ glider: Glider, bounds: QDRect) {
+        if isGlider4Era {
+            glider.mode = GC.gliderShredding
+            glider.frame = 0
+            glider.dest = QDRect(x: Int(bounds.left) + 12, y: Int(bounds.bottom), width: 48, height: 0)
+            return
+        }
         playSound(Snd.caughtFire, 902)
         glider.dest.left = bounds.left + 36
         glider.dest.right = Int16(Int(glider.dest.left) + GC.gliderWide)
@@ -309,6 +315,7 @@ extension GamePlay {
         glider.frame = 0
         if isGlider4Era {
             // Glider 4 burns for 300 ticks (five seconds) before fading out.
+            glider.dest.top = glider.dest.bottom - 36
             glider.wasMode = 150
         } else {
             glider.wasMode = 60  // kFramesToBurn
@@ -318,12 +325,22 @@ extension GamePlay {
 
     func flagGliderFaceLeft(_ glider: Glider) {
         glider.mode = GC.gliderFaceLeft
+        if isGlider4Era {
+            g4TurnStartFrame = gameFrame
+            glider.frame = 0
+            return
+        }
         glider.frame = GC.lastAboutFaceFrame
         setGliderFrame(glider, GC.lastAboutFaceFrame)
     }
 
     func flagGliderFaceRight(_ glider: Glider) {
         glider.mode = GC.gliderFaceRight
+        if isGlider4Era {
+            g4TurnStartFrame = gameFrame
+            glider.frame = 0
+            return
+        }
         glider.frame = GC.firstAboutFaceFrame
         setGliderFrame(glider, GC.firstAboutFaceFrame)
     }
@@ -439,7 +456,7 @@ extension GamePlay {
             // Glider 4 has no horizontal inertia either: forVel is set
             // fresh each frame from the keys, fans and battery - the
             // glider starts and stops on a dime.
-            glider.hVel = glider.hDesiredVel
+            glider.hVel = glider.hDesiredVel + g4FanShift
         } else if glider.hVel > glider.hDesiredVel {
             glider.hVel -= Self.kHImpulse
             if glider.hVel < glider.hDesiredVel {
@@ -743,6 +760,10 @@ extension GamePlay {
     }
 
     func moveGliderFaceLeft(_ glider: Glider) {
+        if isGlider4Era {
+            moveGlider4Turn(glider, toRight: false)
+            return
+        }
         setGliderFrame(glider, glider.frame)
         moveGlider(glider)
         glider.frame -= 1
@@ -753,6 +774,10 @@ extension GamePlay {
     }
 
     func moveGliderFaceRight(_ glider: Glider) {
+        if isGlider4Era {
+            moveGlider4Turn(glider, toRight: true)
+            return
+        }
         setGliderFrame(glider, glider.frame)
         moveGlider(glider)
         glider.frame += 1
@@ -1025,6 +1050,16 @@ extension GamePlay {
     }
 
     func moveGliderShredding(_ glider: Glider) {
+        if isGlider4Era {
+            if glider.dest.height < 36 {
+                playSound(Snd.shred, 903)
+                glider.dest.bottom += 1
+            } else {
+                glider.dest.offset(dh: 0, dv: 8)
+                if Int(glider.dest.top) > 342 + Glider4Importer.vShift { offAMortal(glider) }
+            }
+            return
+        }
         let kDropShredSlow = 1
         let kDropShredFast = 4
         if glider.frame > 0 {
@@ -1149,6 +1184,7 @@ extension GamePlay {
             }
             return
         }
+        if isGlider4Era, theGlider.mode != GC.gliderNormal { return }
 
         theGlider.heldLeft = false
         theGlider.heldRight = false

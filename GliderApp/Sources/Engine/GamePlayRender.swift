@@ -1928,6 +1928,22 @@ extension GamePlay {
     }
 
     func renderFlyingPoints() {
+        if isGlider4Era {
+            guard let caption = g4PickupCaption else { return }
+            let age = gameFrame - caption.startFrame
+            guard age <= 60 else { return }
+            let x = Int(caption.origin.h) + age * 2
+            let y = Int(caption.origin.v) - age
+            var color = 5  // yellow on collection, then alternating red and blue
+            if age > 0 {
+                color = 35
+                if evenFrame { color = 210 }
+            }
+            drawText(workMap, String(caption.amount), x: x, y: y + 10, colorIndex: color,
+                     size: 12, bold: false, centered: false)
+            addBackRect(QDRect(x: x, y: y - 2, width: 48, height: 16))
+            return
+        }
         guard let sheet = sprites.maskedSheet(GC.pointsPictID) else { return }
         for i in flyingPoints.indices where flyingPoints[i].mode != -1 {
             if flyingPoints[i].mode > flyingPoints[i].stop {
@@ -1979,6 +1995,15 @@ extension GamePlay {
     /// PRO by (20, 16).
     func drawReflection(_ glider: Glider) {
         guard !glider.dontDraw else { return }
+        if isGlider4Era, let image = sprites.glider4Frame(Glider4FlightArt.player(glider)) {
+            let dest = glider.dest.offsetBy(dh: -16, dv: -32)
+            workMap.withClip(mirrorRects) {
+                workMap.copyBits(from: image, srcRect: QDRect(x: 0, y: 0, width: image.width, height: image.height),
+                                 destRect: dest)
+            }
+            addBackRect(dest)
+            return
+        }
         let sheetID = showFoil ? GC.gliderFoilPictID : GC.gliderPictID
         guard let sheet = sprites.maskedSheet(sheetID, maskID: GC.gliderPictID + 1000) else { return }
         var dest = glider.dest
@@ -1995,6 +2020,17 @@ extension GamePlay {
 
     func renderGlider(_ glider: Glider) {
         guard !glider.dontDraw else { return }
+        if isGlider4Era, let image = sprites.glider4Frame(Glider4FlightArt.player(glider)) {
+            if shadowVisible, let shadow = sprites.glider4Frame(Glider4FlightArt.shadow(glider.facingRight)) {
+                let dest = QDRect(x: Int(glider.dest.left), y: 325 + Glider4Importer.vShift, width: 48, height: 11)
+                workMap.copyBits(from: shadow, srcRect: QDRect(x: 0, y: 0, width: 48, height: 11), destRect: dest)
+                addBackRect(dest)
+            }
+            workMap.copyBits(from: image, srcRect: QDRect(x: 0, y: 0, width: image.width, height: image.height),
+                             destRect: glider.dest)
+            addBackRect(glider.dest)
+            return
+        }
         let which = glider.facingRight ? 0 : 1
 
         if shadowVisible, let shadowSheet = sprites.maskedSheet(GC.shadowPictID) {

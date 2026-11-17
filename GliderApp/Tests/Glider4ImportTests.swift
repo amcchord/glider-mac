@@ -856,6 +856,27 @@ final class Glider4ImportTests: XCTestCase {
         dumpFrame(play, "/tmp/glider4-mirror.png")
     }
 
+    func testTheHouseRendersItsPlaneFromTheOriginalObjectSheet() throws {
+        let session = try makeTheHouseSession()
+        let play = session.play
+        play.newGame()
+        let g = play.theGlider
+        play.flagGliderNormal(g)
+        g.dest = QDRect(x: 145, y: 100, width: 48, height: 20)
+        g.whole = g.dest
+        // Compare the presented room pixels with an independent composition
+        // from the original 48×20 art and silhouette, including transparency.
+        let body = QDRect(x: 0, y: 0, width: 48, height: 20)
+        let art = try XCTUnwrap(play.sprites.image(Glider4FlightArt.sheetID)?.cropping(to: CGRect(x: 0, y: 0, width: 48, height: 20)))
+        let mask = try XCTUnwrap(play.sprites.image(Glider4FlightArt.maskID)?.cropping(to: CGRect(x: 0, y: 0, width: 48, height: 20)))
+        let expected = PixelMap(body)
+        expected.copyBits(from: play.backMap, srcRect: g.dest, destRect: body)
+        expected.copyBits(from: try XCTUnwrap(SpriteStore.applyMask(art, mask: mask)), srcRect: body, destRect: body)
+        play.renderFrame()
+        XCTAssertEqual(pixels(play.finalMap, in: g.dest.offsetBy(dh: 0, dv: GC.scoreboardTall)), pixels(expected, in: body))
+        dumpFrame(play, "/tmp/glider4-original-player.png")
+    }
+
     func testOpenWindowBuffetsGlider() throws {
         let session = try makeTheHouseSession()
         let play = session.play

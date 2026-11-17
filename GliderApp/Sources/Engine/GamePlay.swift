@@ -141,6 +141,9 @@ final class GamePlay {
 
     // ExtractEventRects resets the air and per-object timers on room entry.
     var g4AirOut = false
+    var g4FanShift = 0
+    var g4TurnStartFrame = 0
+    var g4PickupCaption: (amount: Int, origin: QDPoint, startFrame: Int)?
     var g4NextInteractionFrame: [Int: Int] = [:]
 
     // Glider 4 lightning storm state, one entry per wall window in the
@@ -249,6 +252,7 @@ final class GamePlay {
     }
 
     func initGarbageRects() {
+        g4PickupCaption = nil
         back2WorkRects.removeAll()
         for i in sparkles.indices {
             sparkles[i].mode = -1

@@ -401,6 +401,8 @@ final class Glider4PlaytestTests: XCTestCase {
                 continue
             }
             let play = session.play
+            // Autopilot scores are not player records.
+            play.onGameOver = { _, _ in }
             play.newGame()
 
             var roomsSeen = Set<Int>()

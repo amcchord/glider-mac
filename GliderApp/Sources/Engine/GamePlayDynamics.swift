@@ -81,6 +81,12 @@ extension GamePlay {
     }
 
     func addFlyingPoint(_ rect: QDRect, points: Int, hVel: Int, vVel: Int) {
+        if isGlider4Era {
+            // FloatTheScore displays the literal house amount, including
+            // battery charge and band counts that have no PRO score sprite.
+            g4PickupCaption = (points, QDPoint(v: theGlider.dest.bottom, h: theGlider.dest.left), gameFrame)
+            return
+        }
         var centered = zeroCorner(SrcRects.pointsSrc[0])
         centerRectInRect(&centered, rect)
         for i in flyingPoints.indices where flyingPoints[i].mode == -1 {

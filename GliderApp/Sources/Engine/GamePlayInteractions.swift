@@ -722,7 +722,7 @@ extension GamePlay {
         case GC.pushItLeft:
             // Glider 4 fan wind adds shiftAmount 7; PRO fans push harder.
             if isGlider4Era {
-                glider.hDesiredVel += -7
+                g4FanShift = -7
                 // turnItLeft: the wind spins the glider to face downwind.
                 if glider.mode == GC.gliderNormal {
                     insureGliderFacingLeft(glider)
@@ -732,7 +732,7 @@ extension GamePlay {
             }
         case GC.pushItRight:
             if isGlider4Era {
-                glider.hDesiredVel += 7
+                g4FanShift = 7
                 if glider.mode == GC.gliderNormal {
                     insureGliderFacingRight(glider)
                 }
@@ -946,6 +946,7 @@ extension GamePlay {
             guard mode == GC.gliderNormal || mode == GC.gliderFaceLeft
                     || mode == GC.gliderFaceRight || mode == GC.gliderBurning else { return }
             let previousRoom = thisRoomNumber
+            g4FanShift = 0
             checkGliderInRoom(theGlider)
             guard thisRoomNumber == previousRoom, !gameOver else { return }
             checkForHotSpots()

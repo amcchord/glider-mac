@@ -59,6 +59,9 @@ final class GameSession: ObservableObject {
         let mainSounds = Bundle.main.resourceURL!
             .appendingPathComponent("GameAssets").appendingPathComponent("Sounds")
         let sprites = SpriteStore(resolve: { id in
+            if id == Glider4FlightArt.sheetID || id == Glider4FlightArt.maskID {
+                return Bundle.main.resourceURL?.appendingPathComponent("GameAssets/Glider4/images/\(-id).png")
+            }
             if let houseImages = bundle.imagesURL {
                 let url = houseImages.appendingPathComponent("\(id).png")
                 if FileManager.default.fileExists(atPath: url.path) {

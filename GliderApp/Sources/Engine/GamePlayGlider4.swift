@@ -5,6 +5,7 @@ import Foundation
 extension GamePlay {
     func resetGlider4RoomInteractions() {
         g4NextInteractionFrame.removeAll()
+        g4FanShift = 0
         g4AirOut = false
         guard isGlider4Era else { return }
         if rt.glider4Rooms.indices.contains(thisRoomNumber),
@@ -18,6 +19,24 @@ extension GamePlay {
                       case let .blower(_, _, initial, _, _, _) = object.data else { return false }
                 return initial == 0
             }
+        }
+    }
+
+    /// After the frame that catches the wind, DoSpecial moves a turning
+    /// plane by shiftAmount only. Falling and steering resume after phase 11.
+    func moveGlider4Turn(_ glider: Glider, toRight: Bool) {
+        if gameFrame == g4TurnStartFrame {
+            moveGlider(glider)
+            return
+        }
+        glider.frame += 1
+        glider.hVel = g4FanShift
+        glider.vVel = 0
+        glider.dest.offset(dh: g4FanShift, dv: 0)
+        glider.destShadow.offset(dh: g4FanShift, dv: 0)
+        if glider.frame >= 12 {
+            glider.facingRight = toRight
+            flagGliderNormal(glider)
         }
     }
 
