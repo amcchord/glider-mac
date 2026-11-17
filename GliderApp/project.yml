@@ -8,6 +8,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.9"
+    MARKETING_VERSION: "1.5"
+    CURRENT_PROJECT_VERSION: "1"
 targets:
   Glider:
     type: application
@@ -22,6 +24,9 @@ targets:
         type: folder
         buildPhase: resources
       - path: Resources/Glider.icns
+        buildPhase: resources
+      - path: Resources/Licenses
+        type: folder
         buildPhase: resources
       - path: Resources/PrivacyInfo.xcprivacy
         buildPhase: resources
@@ -48,6 +53,9 @@ targets:
         type: folder
         buildPhase: resources
       - path: Resources/Assets-iOS.xcassets
+      - path: Resources/Licenses
+        type: folder
+        buildPhase: resources
       - path: Resources/PrivacyInfo.xcprivacy
         buildPhase: resources
     settings:
@@ -63,8 +71,6 @@ targets:
         "GLIDER_REGION_API[sdk=iphone*18.*]": ""
         "GLIDER_REGION_API[sdk=iphone*26.*]": ""
         "GLIDER_REGION_API[sdk=iphone*27.0*]": ""
-        MARKETING_VERSION: "1.4"
-        CURRENT_PROJECT_VERSION: "1"
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: 7PTN7E8EDS
         TARGETED_DEVICE_FAMILY: "1,2"

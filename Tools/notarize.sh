@@ -22,7 +22,8 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROJECT_DIR="$ROOT_DIR/GliderApp"
-DIST_DIR="$ROOT_DIR/dist"
+mkdir -p "$ROOT_DIR/dist"
+DIST_DIR="$(mktemp -d "$ROOT_DIR/dist/mac-release-XXXXXXXX")"
 APP="$DIST_DIR/Glider.app"
 ZIP="$DIST_DIR/Glider.zip"
 DESKTOP_ZIP="$HOME/Desktop/Glider.zip"
@@ -69,21 +70,18 @@ fi
 # ---------------------------------------------------------------------------
 # 1. Build Release
 # ---------------------------------------------------------------------------
-if [ ! -d "$PROJECT_DIR/Glider.xcodeproj" ]; then
-  log "Generating Xcode project"
-  (cd "$PROJECT_DIR" && xcodegen generate)
-fi
+log "Generating Xcode project"
+(cd "$PROJECT_DIR" && xcodegen generate)
 
 log "Building Release"
 xcodebuild -project "$PROJECT_DIR/Glider.xcodeproj" -scheme Glider \
-  -configuration Release build >/dev/null
+  -destination 'generic/platform=macOS' -configuration Release ONLY_ACTIVE_ARCH=NO build >/dev/null
 
 BUILT_DIR="$(xcodebuild -project "$PROJECT_DIR/Glider.xcodeproj" -scheme Glider \
-  -configuration Release -showBuildSettings 2>/dev/null | awk '/ BUILT_PRODUCTS_DIR =/{print $3}')"
+  -destination 'generic/platform=macOS' -configuration Release -showBuildSettings 2>/dev/null | sed -n 's/^ *BUILT_PRODUCTS_DIR = //p' | head -1)"
 [ -d "$BUILT_DIR/Glider.app" ] || die "Built Glider.app not found in $BUILT_DIR."
 
 mkdir -p "$DIST_DIR"
-rm -rf "$APP"
 cp -R "$BUILT_DIR/Glider.app" "$APP"
 
 # ---------------------------------------------------------------------------
@@ -123,11 +121,6 @@ xcrun stapler staple "$APP"
 log "Rebuilding distribution zip with the stapled ticket"
 rm -f "$ZIP"
 ditto -c -k --keepParent "$APP" "$ZIP"
-cp -f "$ZIP" "$DESKTOP_ZIP"
-
-# Keep the ready-to-run copy at the workspace root current too.
-rm -rf "$ROOT_DIR/Glider.app"
-cp -R "$APP" "$ROOT_DIR/Glider.app"
 
 # ---------------------------------------------------------------------------
 # 5. Verify Gatekeeper acceptance
@@ -136,4 +129,11 @@ log "Verifying with Gatekeeper"
 spctl --assess --type execute --verbose=2 "$APP" || die "Gatekeeper rejected the app."
 xcrun stapler validate "$APP" || die "Stapled ticket failed validation."
 
-log "Done. Distributable: $DESKTOP_ZIP (also $ZIP)"
+if [ "${GLIDER_INSTALL_LOCAL_COPY:-1}" = "1" ]; then
+  cp -f "$ZIP" "$DESKTOP_ZIP"
+  if [ -e "$ROOT_DIR/Glider.app" ]; then
+    mv "$ROOT_DIR/Glider.app" "$DIST_DIR/Previous-Glider.app"
+  fi
+  cp -R "$APP" "$ROOT_DIR/Glider.app"
+fi
+log "Done. Distributable: $ZIP"

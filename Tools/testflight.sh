@@ -25,9 +25,6 @@ export PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROJECT_DIR="$ROOT_DIR/GliderApp"
-DIST_DIR="$ROOT_DIR/dist"
-ARCHIVE="$DIST_DIR/Glider-iOS.xcarchive"
-EXPORT_PLIST="$DIST_DIR/ExportOptions-TestFlight.plist"
 TEAM_ID="${TEAM_ID:-7PTN7E8EDS}"
 BUILD_NUMBER="${BUILD_NUMBER:-$(date -u +%Y%m%d%H%M)}"
 
@@ -37,10 +34,13 @@ die() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
 # ---------------------------------------------------------------------------
 # 0. Preflight: project and authentication
 # ---------------------------------------------------------------------------
-if [ ! -d "$PROJECT_DIR/Glider.xcodeproj" ]; then
-  log "Generating Xcode project"
-  (cd "$PROJECT_DIR" && xcodegen generate)
-fi
+[[ "$BUILD_NUMBER" =~ ^[0-9]+$ ]] || die "Use a numeric build number."
+DIST_DIR="$ROOT_DIR/dist/testflight-$BUILD_NUMBER"
+ARCHIVE="$DIST_DIR/Glider-iOS.xcarchive"
+EXPORT_PLIST="$DIST_DIR/ExportOptions-TestFlight.plist"
+[ ! -e "$ARCHIVE" ] || die "This build number already has an archive. Choose another build number."
+log "Generating Xcode project"
+(cd "$PROJECT_DIR" && xcodegen generate)
 
 # Default to the App Store Connect API key kept in the git-ignored
 # Reference folder (AuthKey_<KEYID>.p8); env vars still override.
@@ -77,7 +77,6 @@ fi
 # ---------------------------------------------------------------------------
 log "Archiving Glider-iOS (build number $BUILD_NUMBER)"
 mkdir -p "$DIST_DIR"
-rm -rf "$ARCHIVE"
 xcodebuild archive \
   -project "$PROJECT_DIR/Glider.xcodeproj" \
   -scheme Glider-iOS \
