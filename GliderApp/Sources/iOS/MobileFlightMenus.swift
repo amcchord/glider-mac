@@ -66,6 +66,9 @@ struct MobileFlightMenus: View {
                     if !session.bannerText.isEmpty {
                         Text(session.bannerText).font(.body).fixedSize(horizontal: false, vertical: true)
                     }
+                    if !saveMessage.isEmpty {
+                        Text(saveMessage).font(.subheadline).foregroundStyle(FlightTheme.warning)
+                    }
                     FlightAction(title: "How to fly", symbol: "questionmark.circle", kind: .quiet,
                                  id: "menu.help") { menu = .help }
                 }
@@ -73,7 +76,9 @@ struct MobileFlightMenus: View {
                 VStack(spacing: 8) {
                     if session.hasSavedGame {
                         FlightAction(title: "Resume saved flight", symbol: "play.fill", kind: .primary,
-                                     id: "flight.restore") { session.resumeSavedGame() }
+                                     id: "flight.restore") {
+                            if !session.resumeSavedGame() { saveMessage = "Couldn’t open the saved flight." }
+                        }
                         FlightAction(title: "Start a new flight", id: "flight.start") { session.beginPlay() }
                     } else {
                         FlightAction(title: "Start flying", symbol: "paperplane.fill", kind: .primary,
@@ -118,7 +123,8 @@ struct MobileFlightMenus: View {
                         .accessibilityIdentifier("save.feedback")
                 }
                 FlightRule()
-                helpLayout(wide: wide) {
+                let settingsLayout = helpLayout(wide: wide)
+                settingsLayout {
                     FlightSetting(title: "Music", symbol: "music.note", isOn: $settings.musicEnabled)
                     FlightSetting(title: "Airflow guide", symbol: "wind", isOn: $settings.showAirflow)
                 }

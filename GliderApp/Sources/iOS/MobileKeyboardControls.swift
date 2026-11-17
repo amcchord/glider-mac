@@ -85,12 +85,11 @@ private struct KeyboardKeyCapture: UIViewRepresentable {
         view.onKey = onKey
         view.active = active
         if active {
+            if view.window != nil { view.capture() }
             DispatchQueue.main.async { [weak view] in
                 guard let view, view.active, view.window != nil else { return }
                 view.capture()
             }
-        } else if view.isFirstResponder {
-            view.restoreResponder()
         }
     }
     static func dismantleUIView(_ view: KeyCaptureView, coordinator: ()) {
@@ -103,6 +102,10 @@ private final class KeyCaptureView: UIView {
     var onKey: ((MobileKeyboardKey) -> Void)?
     private weak var previousResponder: UIView?
     override var canBecomeFirstResponder: Bool { true }
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if active, window != nil { capture() }
+    }
     override var keyCommands: [UIKeyCommand]? {
         let reserved = UIKeyCommand(input: "\r", modifierFlags: [], action: #selector(reservedReturn))
         reserved.wantsPriorityOverSystemBehavior = true
@@ -119,8 +122,10 @@ private final class KeyCaptureView: UIView {
         }
     }
     func restoreResponder() {
+        guard isFirstResponder else { return }
         resignFirstResponder()
-        previousResponder?.becomeFirstResponder()
+        if previousResponder?.window != nil { previousResponder?.becomeFirstResponder() }
+        previousResponder = nil
     }
     private func findResponder(in view: UIView?) -> UIView? {
         guard let view else { return nil }
@@ -133,7 +138,10 @@ private final class KeyCaptureView: UIView {
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         // The editor owns input even between assignments; menu shortcuts
         // must never resume the game behind it.
-        guard active, let key = presses.first?.key else { return }
+        guard active, let key = presses.first?.key else {
+            super.pressesBegan(presses, with: event)
+            return
+        }
         onKey?(MobileKeyboardKey(code: key.keyCode.rawValue, label: label(for: key)))
     }
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {}

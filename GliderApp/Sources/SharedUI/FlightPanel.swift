@@ -118,10 +118,15 @@ struct FlightDialog<Content: View>: View {
 
     var body: some View {
         GeometryReader { geo in
-            let width = min(maxWidth, geo.size.width - 32)
+            #if os(iOS)
+            let pane = geo.gliderPreferredPane
+            #else
+            let pane = CGRect(origin: .zero, size: geo.size)
+            #endif
+            let width = min(maxWidth, pane.width - 32)
             let wide = width >= 620 && !typeSize.isAccessibilitySize
-            let keyboardHeight = geo.size.height < 260
-            let compactHeader = keyboardHeight || (geo.size.height < 500 && typeSize.isAccessibilitySize)
+            let keyboardHeight = pane.height < 260
+            let compactHeader = keyboardHeight || (pane.height < 500 && typeSize.isAccessibilitySize)
             ZStack {
                 Color.black.opacity(0.64).ignoresSafeArea()
                     .contentShape(Rectangle())
@@ -151,9 +156,10 @@ struct FlightDialog<Content: View>: View {
                     .padding(20)
                 }
                 .frame(width: max(1, width))
-                .frame(maxHeight: max(1, geo.size.height - 24))
+                .frame(maxHeight: max(1, pane.height - 24))
                 .padding(.vertical, 12)
                 .accessibilityAddTraits(.isModal)
+                .position(x: pane.midX, y: pane.midY)
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
