@@ -36,7 +36,7 @@ extension GamePlay {
         killAllBands()
         zeroTriggers()
         g4Storms.removeAll()
-        g4SwitchNextFrame.removeAll()
+        resetGlider4RoomInteractions()
 
         for i in 0..<9 {
             localNumbers[i] = rt.neighborRoomNumber(of: thisRoomNumber, which: i)
@@ -145,10 +145,7 @@ extension GamePlay {
         numLights = rt.numberOfLights(localNumbers[GC.centralRoom])
         let isLit = numLights > 0
         if wasLit != isLit {
-            drawRoomBackground(localNumbers[GC.centralRoom])
-            drawARoomsObjects(redraw: true)
-            drawAirflowIfVisible()
-            restoreWorkMap()
+            redrawRoomAppearance()
             shadowVisible = rt.shadowVisible(thisRoom)
         }
     }
@@ -523,9 +520,7 @@ extension GamePlay {
                     if isLit {
                         drawMirror(itsRect)
                     }
-                    if !redraw {
-                        mirrorRects.append(itsRect.insetBy(dh: 4, dv: 4))
-                    }
+                    mirrorRects.append(itsRect.insetBy(dh: 4, dv: 4))
                 case ObjectWhat.mousehole, ObjectWhat.faucet:
                     if isLit {
                         drawSimpleClutter(what, itsRect)

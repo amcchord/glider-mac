@@ -3,6 +3,24 @@ import Foundation
 /// Glider 4 rules that cannot be expressed by a PRO object alone. The
 /// source is G-PlayUtils ExtractEventRects / ResetAnimate and G-PlayActive.
 extension GamePlay {
+    func resetGlider4RoomInteractions() {
+        g4NextInteractionFrame.removeAll()
+        g4AirOut = false
+        guard isGlider4Era else { return }
+        if rt.glider4Rooms.indices.contains(thisRoomNumber),
+           let condition = rt.glider4Rooms[thisRoomNumber].conditionCode {
+            g4AirOut = condition == 1
+        } else {
+            // Legacy converted bundles encode airOut in each vent's initial state.
+            g4AirOut = thisRoom.objects.contains { object in
+                guard let object,
+                      [ObjectWhat.floorVent, ObjectWhat.ceilingVent, ObjectWhat.ceilingBlower].contains(object.what),
+                      case let .blower(_, _, initial, _, _, _) = object.data else { return false }
+                return initial == 0
+            }
+        }
+    }
+
     func createGlider4ActiveRects(_ who: Int) -> Int? {
         let master = masterObjects[who]
         guard isGlider4Era, rt.glider4Rooms.indices.contains(master.roomNum),
@@ -25,6 +43,7 @@ extension GamePlay {
         case 5:
             action = GC.transportIt
         case 8:
+            enabled = !g4AirOut
             bounds = QDRect(top: Int16(far), left: Int16(middle - 8),
                             bottom: Int16(325 + Glider4Importer.vShift), right: Int16(middle + 8))
             action = GC.liftIt
@@ -33,6 +52,7 @@ extension GamePlay {
                 bounds.bottom = bounds.top + 8
                 action = GC.ductItUp
             } else {
+                enabled = !g4AirOut
                 bounds = QDRect(top: Int16(24 + Glider4Importer.vShift), left: Int16(middle - 8),
                                 bottom: Int16(far), right: Int16(middle + 8))
                 action = GC.dropIt
@@ -45,8 +65,16 @@ extension GamePlay {
             bounds = QDRect(top: bounds.top + 10, left: bounds.right,
                             bottom: bounds.top + 30, right: Int16(original.amount))
             action = GC.pushItRight
-        case 16, 17, 19, 20, 21:
+        case 16, 17, 20, 21:
             action = GC.rewardIt
+        case 19:
+            action = GC.rewardIt
+            enabled = original.amount > 0
+        case 24, 26, 28:
+            if original.objectIs == 28, case let .switchObj(_, _, link, _, _) = object.data, link == -1 {
+                return -1
+            }
+            action = GC.switchIt
         case 27:
             bounds.top -= 4
             bounds.bottom -= 12

@@ -28,7 +28,7 @@ final class Glider4AccuracyTests: XCTestCase {
 
     /// A real THINK Pascal record, with no PRO geometry baked into the
     /// fixture. This exercises the binary importer and engine together.
-    private func fixture(_ objects: [Glider4Importer.G4Object]) throws -> GamePlay {
+    private func fixture(_ objects: [Glider4Importer.G4Object], condition: Int16 = 0) throws -> GamePlay {
         var data = Data(repeating: 0, count: Glider4Importer.fileSize)
         data.replaceSubrange(0..<4, with: [1, 0, 0, 1])
         var writer = BinaryWriter()
@@ -41,7 +41,7 @@ final class Glider4AccuracyTests: XCTestCase {
         writer.s16(-1)
         writer.s16(0)
         writer.s32(0)
-        writer.s16(0)
+        writer.s16(condition)
         for i in 0..<16 {
             var object = Glider4Importer.G4Object()
             if i < objects.count { object = objects[i] }
@@ -100,6 +100,80 @@ final class Glider4AccuracyTests: XCTestCase {
         play.theGlider.whole = play.theGlider.dest
         play.stepFrame()
         XCTAssertFalse(play.gameOver)
+    }
+
+    func testThermostatRestoresOnlyThisVisitsAirAndSoundsOnce() throws {
+        let play = try fixture([
+            .init(objectIs: 8, bounds: QDRect(x: 100, y: 310, width: 40, height: 8), amount: 40),
+            .init(objectIs: 9, bounds: QDRect(x: 300, y: 24, width: 40, height: 8), amount: 180),
+            .init(objectIs: 26, bounds: QDRect(x: 215, y: 163, width: 30, height: 24)),
+        ], condition: 1)
+        var sounds: [Int] = []
+        play.playSound = { sound, _ in sounds.append(sound) }
+        func vents() -> [Bool] {
+            play.hotSpots.filter { $0.action == GC.liftIt || $0.action == GC.dropIt }.map(\.isOn)
+        }
+        XCTAssertEqual(vents(), [false, false])
+        play.stepFrame()
+        XCTAssertEqual(vents(), [true, true])
+        XCTAssertEqual(sounds.filter { $0 == Snd.blowerOn }.count, 1)
+        play.showAirflow = true
+        XCTAssertEqual(vents(), [true, true], "Changing Show Air must not reset the room")
+        play.drawLocale()
+        XCTAssertEqual(vents(), [false, false], "Entering the room again restores its air-out condition")
+    }
+
+    func testReturningRearmsTrickButNotPaper() throws {
+        let play = try fixture([
+            .init(objectIs: 19, bounds: QDRect(x: 210, y: 160, width: 36, height: 35), amount: 150),
+            .init(objectIs: 17, bounds: QDRect(x: 210, y: 160, width: 36, height: 35), amount: 250),
+        ])
+        var sounds: [Int] = []
+        play.playSound = { sound, _ in sounds.append(sound) }
+        play.stepFrame()
+        XCTAssertEqual(play.theScore, 400)
+        play.stepFrame()
+        XCTAssertEqual(play.theScore, 400)
+        play.drawLocale()
+        play.stepFrame()
+        XCTAssertEqual(play.theScore, 550)
+        XCTAssertEqual(sounds.filter { $0 == Snd.bird }.count, 2)
+    }
+
+    func testLightSwitchUsesTheHouseRectangleAndStaysOnAfterReturning() throws {
+        let play = try fixture([
+            .init(objectIs: 24, bounds: QDRect(x: 150, y: 163, width: 90, height: 30)),
+        ], condition: 2)
+        XCTAssertEqual(play.numLights, 0)
+        play.stepFrame()
+        XCTAssertEqual(play.numLights, 1)
+        play.drawLocale()
+        XCTAssertEqual(play.numLights, 1)
+    }
+
+    func testShredderCatchesPartialOverlapButNotTouchingEdges() throws {
+        let play = try fixture([.init(objectIs: 27,
+            bounds: QDRect(x: 238, y: 170, width: 72, height: 32), isOn: true)])
+        // Inset touch rect's right edge equals the left edge of the blades.
+        play.stepFrame()
+        XCTAssertEqual(play.theGlider.mode, GC.gliderNormal)
+        play.theGlider.dest.offset(dh: 1, dv: 0)
+        play.stepFrame()
+        XCTAssertEqual(play.theGlider.mode, GC.gliderShredding)
+    }
+
+    func testGuitarRepeatDelayIsPerInstrument() throws {
+        let play = try fixture([
+            .init(objectIs: 29, bounds: QDRect(x: 180, y: 120, width: 72, height: 160)),
+            .init(objectIs: 29, bounds: QDRect(x: 290, y: 120, width: 72, height: 160)),
+        ])
+        var sounds: [Int] = []
+        play.playSound = { sound, _ in sounds.append(sound) }
+        play.stepFrame()
+        play.stepFrame()
+        play.theGlider.dest.offset(dh: 110, dv: 0)
+        play.stepFrame()
+        XCTAssertEqual(sounds.filter { $0 == Snd.chord }.count, 2)
     }
 
     func testSwitchedOffShredderIsSafeAndKeepsOriginalMouth() throws {

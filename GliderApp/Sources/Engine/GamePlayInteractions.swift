@@ -22,6 +22,8 @@ extension GamePlay {
             glideBounds.top += 5
             glideBounds.right -= 10
             glideBounds.bottom -= 5
+            // SearchRects calls QuickDraw SectRect: edges alone do not overlap.
+            return rect.width > 0 && rect.height > 0 && glideBounds.intersects(rect)
         } else {
             if glider.mode == GC.gliderBurning {
                 glideBounds.top += 6
@@ -491,6 +493,15 @@ extension GamePlay {
             }
             hotSpots[hotIndex].isOn = false
         case ObjectWhat.invisBonus:
+            if isGlider4Era {
+                guard hotSpots[hotIndex].isOn else { return }
+                let points = bonusPoints(object)
+                playSound(Snd.bird, 812)
+                addFlyingPoint(bounds, points: points, hVel: glider.hVel / 2, vVel: glider.vVel / 2)
+                theScore += points
+                hotSpots[hotIndex].isOn = false
+                return
+            }
             var points = 0
             if case let .bonus(_, _, p, _, _) = object.data {
                 points = Int(p)
@@ -548,8 +559,8 @@ extension GamePlay {
         guard let switchObject = masterObjects[whoLinked].theObject else { return }
         if isGlider4Era, switchObject.what == ObjectWhat.powerSwitch {
             // toggleIt is debounced for 90 ticks, including while held.
-            if gameFrame < (g4SwitchNextFrame[hotIndex] ?? 0) { return }
-            g4SwitchNextFrame[hotIndex] = gameFrame + 45
+            if gameFrame < (g4NextInteractionFrame[hotIndex] ?? 0) { return }
+            g4NextInteractionFrame[hotIndex] = gameFrame + 45
         } else if hotSpots[hotIndex].stillOver {
             return
         }
@@ -568,6 +579,9 @@ extension GamePlay {
 
         if setObjectState(room: roomLinked, object: objectLinked, action: switchType, local: linkIndex) {
             var newRect = hotSpots[hotIndex].bounds
+            if isGlider4Era {
+                newRect = rt.objectRect(switchObject, customPictSize: customPictRect)
+            }
             switch switchObject.what {
             case ObjectWhat.lightSwitch:
                 playSound(Snd.switchSnd, 700)
@@ -580,7 +594,9 @@ extension GamePlay {
                 drawThermostat(newRect, state: newState)
             case ObjectWhat.powerSwitch:
                 playSound(Snd.switchSnd, 700)
-                drawPowerSwitch(newRect, state: newState)
+                if !isGlider4Era || numLights > 0 {
+                    drawPowerSwitch(newRect, state: newState)
+                }
             case ObjectWhat.knifeSwitch:
                 playSound(Snd.switchSnd, 700)
                 drawKnifeSwitch(newRect, state: newState)
@@ -641,24 +657,18 @@ extension GamePlay {
     /// Glider 4 airOnIt: restore the room's air by forcing every vent and
     /// duct blower in the current room back on.
     private func glider4ThermostatTouched() {
-        var changed = false
-        for i in 0..<numLocalMasterObjects {
-            guard masterObjects[i].roomNum == thisRoomNumber,
-                  let obj = masterObjects[i].theObject else { continue }
-            switch obj.what {
-            case ObjectWhat.floorVent, ObjectWhat.ceilingVent, ObjectWhat.ceilingBlower:
-                if setObjectState(room: thisRoomNumber, object: masterObjects[i].objectNum,
-                                  action: GC.forceOn, local: i) {
-                    changed = true
-                }
-            default:
-                break
+        guard g4AirOut else { return }
+        g4AirOut = false
+        playSound(Snd.blowerOn, 701)
+        for i in hotSpots.indices {
+            let master = masterObjects[hotSpots[i].who]
+            guard master.roomNum == thisRoomNumber, let what = master.theObject?.what else { continue }
+            if what == ObjectWhat.floorVent || what == ObjectWhat.ceilingVent || what == ObjectWhat.ceilingBlower {
+                hotSpots[i].isOn = true
             }
         }
-        if changed {
-            drawAirflowIfVisible()
-            restoreWorkMap()
-        }
+        drawAirflowIfVisible()
+        restoreWorkMap()
     }
 
     private func handleMicrowaveAction(_ hotIndex: Int, _ glider: Glider) {
@@ -769,7 +779,7 @@ extension GamePlay {
         case GC.switchIt:
             handleSwitches(hotIndex)
         case GC.shredIt:
-            if glider.mode != GC.gliderShredding, gliderInRect(glider, bounds) {
+            if glider.mode != GC.gliderShredding, isGlider4Era || gliderInRect(glider, bounds) {
                 if foilTotal > 0 || glider.mode == GC.gliderLosingFoil {
                     playSound(Snd.foilHit, 400)
                     if foilTotal > 0 {
@@ -786,9 +796,9 @@ extension GamePlay {
             if isGlider4Era {
                 // Glider 4's playIt: the guitar re-strums every 120 ticks
                 // for as long as the glider touches the strings.
-                if g4LoopsThruRoom >= g4NextStrumFrame {
+                if gameFrame >= (g4NextInteractionFrame[hotIndex] ?? 0) {
                     playSound(Snd.chord, 302)
-                    g4NextStrumFrame = g4LoopsThruRoom + 60
+                    g4NextInteractionFrame[hotIndex] = gameFrame + 60
                 }
             } else if !hotSpots[hotIndex].stillOver {
                 playSound(Snd.chord, 302)

@@ -50,6 +50,8 @@ enum Glider4Importer {
     /// fixed sprite sizes. Keep it beside the converted binary house.
     struct RoomMetadata: Codable {
         var objects: [Int: G4Object] = [:]
+        // Optional so previously converted houses still decode.
+        var conditionCode: Int?
         var animateDelay: Int = 0
         var animateKind: Int = -1
         var animateNumber: Int = 0
@@ -297,7 +299,7 @@ enum Glider4Importer {
         let lightCombo = Int16(HouseRuntime.mergeFloorSuite(floor: GC.numUndergroundFloors, suite: suite))
 
         var pending: [PendingTransport] = []
-        var metadata = RoomMetadata(animateDelay: max(0, g4.animateDelay),
+        var metadata = RoomMetadata(conditionCode: g4.conditionCode, animateDelay: max(0, g4.animateDelay),
                                     animateKind: g4.animateKind, animateNumber: g4.animateNumber)
         var pendingPowerSwitches: [(slot: Int, target: Int)] = []
         var g4IndexToSlot: [Int: Int] = [:]

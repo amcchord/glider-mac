@@ -139,9 +139,9 @@ final class GamePlay {
     // when a stair transport fires, consumed on arrival in the next room.
     var g4StairArrival = 0
 
-    // Glider 4 guitars re-strum every 120 ticks while touched (playIt);
-    // the next frame count (in g4LoopsThruRoom time) a strum may play.
-    var g4NextStrumFrame = 0
+    // ExtractEventRects resets the air and per-object timers on room entry.
+    var g4AirOut = false
+    var g4NextInteractionFrame: [Int: Int] = [:]
 
     // Glider 4 lightning storm state, one entry per wall window in the
     // current room (G-PlayActive MonitorStorm).
@@ -154,7 +154,6 @@ final class GamePlay {
         var nextTime = 0
     }
     var g4Storms: [G4Storm] = []
-    var g4SwitchNextFrame: [Int: Int] = [:]
 
     /// Draw the air columns of blowers and fans (the classic Show Air option).
     var showAirflow = false {
@@ -453,7 +452,6 @@ final class GamePlay {
         let didntExitEntrance = exitSide == 0 || g4EntranceSide != exitSide
         let loops = g4LoopsThruRoom
         g4LoopsThruRoom = 0
-        g4NextStrumFrame = 0
         guard didntExitEntrance, thisRoom.visited == 0 else { return }
         rt.house.rooms[thisRoomNumber].visited = 1
 
