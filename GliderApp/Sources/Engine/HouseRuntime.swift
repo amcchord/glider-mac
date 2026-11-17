@@ -35,8 +35,8 @@ final class HouseRuntime {
             return -1
         }
         let first = Int(house.firstRoom)
-        if first < 0 || first >= house.rooms.count {
-            return 0
+        if !house.rooms.indices.contains(first) || Int(house.rooms[first].suite) == GC.roomIsEmpty {
+            return house.rooms.firstIndex { Int($0.suite) != GC.roomIsEmpty } ?? -1
         }
         return first
     }

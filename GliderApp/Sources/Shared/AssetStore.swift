@@ -127,7 +127,10 @@ final class AssetStore {
             guard let data = try? Data(contentsOf: house.url),
                   let info = try? Glider4Importer.fileInfo(data) else { continue }
             let link = info.nextFile.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            if !link.isEmpty, link != "nil" { continuations.insert(link) }
+            if !link.isEmpty, link != "nil" {
+                continuations.insert(link)
+                if link.hasSuffix(".glider4") { continuations.insert(String(link.dropLast(8))) }
+            }
         }
         return houses.filter { !continuations.contains($0.name.lowercased()) }
     }

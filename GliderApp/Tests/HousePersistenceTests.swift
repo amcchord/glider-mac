@@ -70,6 +70,43 @@ final class HousePersistenceTests: XCTestCase {
         XCTAssertGreaterThan(try HouseFile.read(Data(contentsOf: converted.houseDataURL)).rooms.count, 30)
     }
 
+    func testChooseContainingFolderForLinkedFilesRatherThanInstallingPartialHouse() throws {
+        let parts = try Glider4Bundle.sourceFiles(startingAt: classic().url)
+        let folder = scratch.appendingPathComponent("Originals", isDirectory: true)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let first = folder.appendingPathComponent(parts[0].url.lastPathComponent)
+        try parts[0].data.write(to: first)
+        XCTAssertThrowsError(try library.importHouse(at: first)) { XCTAssertTrue($0 is HouseImportIssue) }
+        XCTAssertTrue(library.houses.isEmpty)
+        for part in parts.dropFirst() {
+            try part.data.write(to: folder.appendingPathComponent(part.url.lastPathComponent))
+        }
+        let house = try library.importHouse(at: folder)
+        XCTAssertEqual(try Glider4Bundle.sourceFiles(startingAt: house.url).count, parts.count)
+        XCTAssertEqual(try library.importHouse(at: first).storageKey, house.storageKey)
+    }
+
+    func testLegacyImportProgressRequiresMatchingHouseAndKeepsOriginals() throws {
+        let template = try pro("Fun House")
+        let old = HouseBundle(name: "My imported house", url: template.url)
+        let original = try XCTUnwrap(GameSession(bundle: old, savedGames: saves, defaults: defaults))
+        original.startNewGame()
+        original.beginPlay()
+        original.play.theScore = 512
+        XCTAssertTrue(original.saveGame())
+        original.quitGame()
+        let wrong = HouseBundle(name: old.name, url: try pro("Slumberland").url, persistenceID: "import-wrong")
+        let unrelated = try XCTUnwrap(GameSession(bundle: wrong, savedGames: saves, defaults: defaults))
+        XCTAssertFalse(unrelated.hasSavedGame)
+        XCTAssertEqual(unrelated.highScore, 0)
+        let right = HouseBundle(name: old.name, url: template.url, persistenceID: "import-right")
+        let adopted = try XCTUnwrap(GameSession(bundle: right, savedGames: saves, defaults: defaults))
+        XCTAssertTrue(adopted.hasSavedGame)
+        XCTAssertEqual(adopted.highScore, 512)
+        XCTAssertEqual(defaults.string(forKey: "lastPlayedHouse"), right.storageKey)
+        XCTAssertTrue(saves.hasSave(for: old.storageKey))
+    }
+
     func testG4CheckpointRestoresEntranceClockAndPracticeEligibility() throws {
         let bundle = try classic().resolvingGlider4()
         let session = try XCTUnwrap(GameSession(bundle: bundle, savedGames: saves, defaults: defaults))
@@ -136,11 +173,16 @@ final class HousePersistenceTests: XCTestCase {
         let editor = try XCTUnwrap(model.editorModel)
         editor.setRoom(2)
         editor.house.rooms[2].name = PascalString("Edited room", capacity: 28)
+        let slot = try XCTUnwrap(editor.rt.glider4Rooms[2].objects.keys.sorted().first)
+        let originalBounds = try XCTUnwrap(editor.rt.glider4Rooms[2].objects[slot]).bounds
+        editor.moveObject(slot, dh: 12, dv: 5)
+        let movedBounds = originalBounds.offsetBy(dh: 12, dv: 5)
         model.tryOutEditor()
         let session = try XCTUnwrap(model.session)
         XCTAssertTrue(session.isGlider4House)
         XCTAssertEqual(session.play.thisRoomNumber, 2)
         XCTAssertEqual(session.play.thisRoom.name.string, "Edited room")
+        XCTAssertEqual(session.rt.glider4Rooms[2].objects[slot]?.bounds, movedBounds)
         XCTAssertFalse(session.isHighScoreEligible)
         XCTAssertFalse(session.saveGame())
         model.finishTryOut()
@@ -152,6 +194,10 @@ final class HousePersistenceTests: XCTestCase {
         let reopened = try XCTUnwrap(EditorModel(bundle: HouseBundle(name: "Edited", url: target)))
         XCTAssertFalse(reopened.rt.glider4Rooms.isEmpty)
         XCTAssertEqual(reopened.house.rooms[2].name.string, "Edited room")
+        XCTAssertEqual(reopened.rt.glider4Rooms[2].objects[slot]?.bounds, movedBounds)
+        reopened.setRoom(2)
+        reopened.deleteObject(slot)
+        XCTAssertNil(reopened.rt.glider4Rooms[2].objects[slot])
         editor.house.rooms[2].name = PascalString("Saved again", capacity: 28)
         XCTAssertTrue(editor.save(to: target))
         XCTAssertFalse(editor.isDirty)

@@ -79,108 +79,33 @@ struct MobileHousePickerView: View {
     @State private var didAutostart = false
     @State private var explorerDocument: HouseExplorerDocument?
     @State private var searchText = ""
+    @Environment(\.layoutDirection) private var contentDirection
 
     var body: some View {
         GeometryReader { geo in
-        let layout = pickerLayout(for: geo.size)
-        layout {
-            VStack {
-                Spacer(minLength: 0)
-                if let splash = splashImage {
-                    Image(uiImage: splash)
-                        .resizable()
-                        .interpolation(.none)
-                        .aspectRatio(contentMode: .fit)
+            let regions = geo.gliderDisplayRegions
+            if let panes = regions.panes {
+                let art = regions.unobstructed(panes.first)
+                let list = regions.unobstructed(panes.second)
+                ZStack(alignment: .topLeading) {
+                    artwork.frame(width: art.width, height: art.height)
+                        .position(x: art.midX, y: art.midY)
+                    houseList.environment(\.layoutDirection, contentDirection)
+                        .frame(width: list.width, height: list.height)
+                        .position(x: list.midX, y: list.midY)
                 }
-                Spacer(minLength: 0)
+                .environment(\.layoutDirection, .leftToRight)
+            } else {
+                let area = regions.preferredPane
+                let layout = pickerLayout(for: area.size)
+                layout {
+                    artwork.frame(height: artworkHeight(for: area.size))
+                    houseList.frame(width: pickerWidth(for: area.size))
+                }
+                .environment(\.layoutDirection, contentDirection)
+                .frame(width: area.width, height: area.height)
+                .position(x: area.midX, y: area.midY)
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: artworkHeight(for: geo.size))
-            .background(Color.black)
-
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("Houses")
-                        .font(.title2.bold())
-                    Spacer()
-                    Button {
-                        settings.musicEnabled.toggle()
-                    } label: {
-                        Image(systemName: musicIconName)
-                            .frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel("Toggle music")
-                    Button {
-                        showImporter = true
-                    } label: {
-                        Image(systemName: "folder")
-                            .frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel("Import a house")
-                }
-                .padding(.top, 12)
-                .padding(.horizontal, 16)
-
-                HStack {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("Find a house", text: $searchText)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    if !searchText.isEmpty {
-                        Button { searchText = "" } label: {
-                            Image(systemName: "xmark.circle.fill")
-                        }.accessibilityLabel("Clear search")
-                    }
-                }
-                .padding(10)
-                .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
-                .padding(.horizontal, 16)
-
-                List {
-                    if let continueHouse {
-                        Section {
-                            Button {
-                                if !model.openHouse(continueHouse, resuming: true) {
-                                    reportError("The saved game couldn’t be opened. Choose the house below to start a new game.")
-                                }
-                            } label: {
-                                HStack {
-                                    Image(systemName: "play.circle.fill")
-                                        .font(.title3)
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text("Continue")
-                                            .fontWeight(.semibold)
-                                        Text(continueHouse.name)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                }
-                            }
-                            .listRowBackground(Color.clear)
-                        }
-                    }
-                    if !importedHouses.isEmpty {
-                        Section("Imported") {
-                            ForEach(filtered(importedHouses)) { house in houseRow(house) }
-                        }
-                    }
-                    Section("Glider PRO") {
-                        ForEach(filtered(houses)) { house in
-                            houseRow(house)
-                        }
-                    }
-                    Section("Glider 4.0") {
-                        ForEach(filtered(startingGlider4Houses)) { house in
-                            houseRow(house)
-                        }
-                    }
-                }
-                .listStyle(.plain)
-            }
-            .frame(width: pickerWidth(for: geo.size))
-            .background(PanelTheme.base)
-        }
         }
         .onAppear {
             houses = AssetStore.bundledHouses
@@ -247,6 +172,104 @@ struct MobileHousePickerView: View {
         }
     }
 
+    private var artwork: some View {
+        ZStack {
+            Color.black
+            if let splash = Self.splashImage {
+                Image(uiImage: splash)
+                    .resizable().interpolation(.none).aspectRatio(contentMode: .fit)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    private var houseList: some View {
+        let pro = filtered(houses)
+        let classic = filtered(startingGlider4Houses)
+        let imported = filtered(importedHouses)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Houses")
+                    .font(.title2.bold())
+                Spacer()
+                Button {
+                    settings.musicEnabled.toggle()
+                } label: {
+                    Image(systemName: musicIconName)
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Toggle music")
+                .accessibilityValue(musicState)
+                Button {
+                    showImporter = true
+                } label: {
+                    Image(systemName: "folder")
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Import a house")
+            }
+            .padding(.top, 12)
+            .padding(.horizontal, 16)
+
+            HStack {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Find a house", text: $searchText)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                if !searchText.isEmpty {
+                    Button { searchText = "" } label: {
+                        Image(systemName: "xmark.circle.fill")
+                    }.accessibilityLabel("Clear search")
+                }
+            }
+            .padding(10)
+            .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+            .padding(.horizontal, 16)
+
+            List {
+                if let continueHouse, !filtered([continueHouse]).isEmpty {
+                    Section {
+                        Button {
+                            if !model.openHouse(continueHouse, resuming: true) {
+                                reportError("The saved game couldn’t be opened. Choose the house below to start a new game.")
+                            }
+                        } label: {
+                            HStack {
+                                Image(systemName: "play.circle.fill")
+                                    .font(.title3)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text("Continue")
+                                        .fontWeight(.semibold)
+                                    Text(continueHouse.name)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                            }
+                        }
+                        .listRowBackground(Color.clear)
+                    }
+                }
+                if !imported.isEmpty {
+                    Section("Imported") {
+                        ForEach(imported) { house in houseRow(house) }
+                    }
+                }
+                if !pro.isEmpty {
+                    Section("Glider PRO") { ForEach(pro) { house in houseRow(house) } }
+                }
+                if !classic.isEmpty {
+                    Section("Glider 4.0") { ForEach(classic) { house in houseRow(house) } }
+                }
+                if !searchText.isEmpty, pro.isEmpty, classic.isEmpty, imported.isEmpty {
+                    Text("No matching houses").foregroundStyle(.secondary)
+                }
+            }
+            .listStyle(.plain)
+        }
+        .background(PanelTheme.base)
+    }
+
     private func pickerWidth(for size: CGSize) -> CGFloat {
         if size.width <= size.height { return size.width }
         if UIDevice.current.userInterfaceIdiom == .pad {
@@ -282,6 +305,11 @@ struct MobileHousePickerView: View {
         return "speaker.slash"
     }
 
+    private var musicState: String {
+        if settings.musicEnabled { return "On" }
+        return "Off"
+    }
+
     private func houseRow(_ house: HouseBundle) -> some View {
         HStack(spacing: 8) {
             Button {
@@ -296,6 +324,8 @@ struct MobileHousePickerView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
@@ -315,13 +345,13 @@ struct MobileHousePickerView: View {
         .listRowBackground(Color.clear)
     }
 
-    private var splashImage: UIImage? {
+    private static let splashImage: UIImage? = {
         let url = Bundle.main.resourceURL!
             .appendingPathComponent("GameAssets")
             .appendingPathComponent("Images")
             .appendingPathComponent("\(GC.splash8BitPICT).png")
         return UIImage(contentsOfFile: url.path)
-    }
+    }()
 
     /// Development hook: `simctl launch ... -autostartHouse <name>` jumps
     /// straight into a house. `-autoplay 1`, `-autogameover 1`, and
@@ -378,6 +408,8 @@ struct MobileHousePickerView: View {
             let bundle = try ImportedHouseLibrary.standard.importHouse(at: url)
             importedHouses = ImportedHouseLibrary.standard.houses
             if !model.openHouse(bundle) { reportError() }
+        } catch let issue as HouseImportIssue {
+            reportError(issue.localizedDescription)
         } catch {
             reportError()
         }

@@ -23,7 +23,8 @@ final class AppModel: ObservableObject {
         guard let editorModel else { return }
         var house = editorModel.house
         house.firstRoom = Int16(editorModel.roomIndex)
-        guard let preview = GameSession(bundle: editorModel.bundle, previewHouse: house) else { return }
+        guard let preview = GameSession(bundle: editorModel.bundle, previewHouse: house,
+                                        previewMetadata: editorModel.rt.glider4Rooms) else { return }
         session = preview
         preview.startNewGame()
     }
@@ -81,6 +82,7 @@ struct HousePickerView: View {
     @State private var glider4Houses: [HouseBundle] = []
     @State private var importedHouses: [HouseBundle] = []
     @State private var openError = false
+    @State private var openErrorMessage = "Choose a Glider PRO house file or folder, or an original Glider 4 file."
     @State private var selection: HouseBundle?
     @State private var explorerDocument: HouseExplorerDocument?
 
@@ -199,12 +201,17 @@ struct HousePickerView: View {
         .alert("Couldn’t open house", isPresented: $openError) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Choose a Glider PRO house file or folder, or an original Glider 4 file.")
+            Text(openErrorMessage)
         }
     }
 
     private func play(_ house: HouseBundle) {
-        if model.openHouse(house) { model.session?.startNewGame() } else { openError = true }
+        if model.openHouse(house) { model.session?.startNewGame() } else { reportOpenError() }
+    }
+
+    private func reportOpenError(_ issue: HouseImportIssue? = nil) {
+        openErrorMessage = issue?.localizedDescription ?? "Choose a Glider PRO house file or folder, or an original Glider 4 file."
+        openError = true
     }
 
     private var splashImage: NSImage? {
@@ -227,7 +234,7 @@ struct HousePickerView: View {
                 importedHouses = ImportedHouseLibrary.standard.houses
                 play(house)
             } catch {
-                openError = true
+                reportOpenError(error as? HouseImportIssue)
             }
         }
     }

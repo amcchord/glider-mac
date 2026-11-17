@@ -17,6 +17,7 @@ final class GameSession: ObservableObject {
     let sprites: SpriteStore
     let sounds: SoundPlayer
     let isEditorPreview: Bool
+    private let previewMetadata: [Glider4Importer.RoomMetadata]?
     private let savedGames: SavedGameStore
     private let defaults: UserDefaults
     @Published private(set) var hasSavedGame = false
@@ -38,12 +39,14 @@ final class GameSession: ObservableObject {
     private var runID = UUID()
     private var inputMixer = ControlInputMixer()
 
-    init?(bundle: HouseBundle, previewHouse: House? = nil, savedGames: SavedGameStore = .standard,
+    init?(bundle: HouseBundle, previewHouse: House? = nil, previewMetadata: [Glider4Importer.RoomMetadata]? = nil,
+          savedGames: SavedGameStore = .standard,
           defaults: UserDefaults = .standard) {
         self.bundle = bundle
         self.savedGames = savedGames
         self.defaults = defaults
         isEditorPreview = previewHouse != nil
+        self.previewMetadata = previewMetadata
         let house: House
         if let previewHouse { house = previewHouse }
         else if let data = try? Data(contentsOf: bundle.houseDataURL), let loaded = try? HouseFile.read(data) { house = loaded }
@@ -91,6 +94,7 @@ final class GameSession: ObservableObject {
 
         play = GamePlay(rt: runtime, sprites: sprites)
         if !isEditorPreview {
+            savedGames.adoptLegacySave(for: bundle, house: house, defaults: defaults)
             highScores = HighScoreStore.entries(for: bundle.storageKey, defaults: defaults)
             hasSavedGame = savedGames.hasSave(for: bundle.storageKey)
         }
@@ -135,6 +139,7 @@ final class GameSession: ObservableObject {
         play.showAirflow = AppSettings.shared.showAirflow
         if isGlider4House {
             applyGlider4Overrides(rt, bundle: bundle)
+            if let previewMetadata { rt.glider4Rooms = previewMetadata }
         }
         play.onStereoToggled = { [weak self] isOn in
             if isOn {

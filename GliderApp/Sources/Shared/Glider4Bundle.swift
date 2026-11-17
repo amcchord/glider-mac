@@ -82,7 +82,7 @@ enum Glider4Bundle {
         try makeBundle(fromFiles: sourceFiles(startingAt: sourceURL).map(\.data), name: name)
     }
 
-    static func sourceFiles(startingAt sourceURL: URL) throws -> [(url: URL, data: Data)] {
+    static func sourceFiles(startingAt sourceURL: URL, requireContinuations: Bool = false) throws -> [(url: URL, data: Data)] {
         var files: [(url: URL, data: Data)] = []
         var currentURL = sourceURL
         var visited = Set<String>()
@@ -106,6 +106,7 @@ enum Glider4Bundle {
                 break
             }
             guard let continuation = continuationURL(named: link, beside: currentURL) else {
+                if requireContinuations { throw HouseImportIssue.missingContinuation(link) }
                 break
             }
             currentURL = continuation

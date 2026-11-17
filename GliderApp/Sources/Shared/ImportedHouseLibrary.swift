@@ -1,6 +1,20 @@
 import CryptoKit
 import Foundation
 
+enum HouseImportIssue: LocalizedError {
+    case missingContinuation(String)
+    case multipleHouses
+
+    var errorDescription: String? {
+        switch self {
+        case .missingContinuation(let name):
+            return "This house also needs “\(name)”. Put the linked files in one folder, then choose that folder."
+        case .multipleHouses:
+            return "This folder contains several houses. Choose a folder containing one house and its linked files."
+        }
+    }
+}
+
 /// Stores original house files, not converted output, so a later version of
 /// the importer can still correct an existing house. Publishing the entire
 /// entry in one rename keeps failed imports out of the picker.
@@ -38,6 +52,23 @@ struct ImportedHouseLibrary {
         let name = url.deletingPathExtension().lastPathComponent
         let values = try url.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey])
         guard values.isSymbolicLink != true else { throw CocoaError(.fileReadUnsupportedScheme) }
+        if values.isDirectory == true, !fm.fileExists(atPath: url.appendingPathComponent("house.dat").path) {
+            // A Files grant for a single classic file need not grant access
+            // to its siblings. Selecting the containing folder grants the chain.
+            let keys: Set<URLResourceKey> = [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey]
+            let entries = try fm.contentsOfDirectory(at: url, includingPropertiesForKeys: Array(keys),
+                                                    options: .skipsHiddenFiles)
+            let candidates: [HouseBundle] = entries.compactMap { entry in
+                guard let info = try? entry.resourceValues(forKeys: keys), info.isRegularFile == true,
+                      info.isSymbolicLink != true, info.fileSize == Glider4Importer.fileSize,
+                      let data = try? Data(contentsOf: entry), Glider4Importer.looksLikeGlider4House(data) else { return nil }
+                return HouseBundle(name: entry.deletingPathExtension().lastPathComponent, url: entry)
+            }
+            let roots = AssetStore.startingGlider4Houses(from: candidates)
+            if roots.count > 1 { throw HouseImportIssue.multipleHouses }
+            guard let first = roots.first else { throw CocoaError(.fileReadCorruptFile) }
+            return try importHouse(at: first.url)
+        }
         let stage = directory.appendingPathComponent("." + UUID().uuidString, isDirectory: true)
         let source = stage.appendingPathComponent("source", isDirectory: true)
         try fm.createDirectory(at: source, withIntermediateDirectories: true)
@@ -89,7 +120,7 @@ struct ImportedHouseLibrary {
         } else {
             let data = try readFile(url)
             if Glider4Importer.looksLikeGlider4House(data) {
-                let chain = try Glider4Bundle.sourceFiles(startingAt: url)
+                let chain = try Glider4Bundle.sourceFiles(startingAt: url, requireContinuations: true)
                 // Validate all rooms before installing a catalog entry.
                 let imported = try Glider4Importer.importHouseWithMetadata(chain.map(\.data), name: name)
                 guard !imported.house.rooms.isEmpty else { throw CocoaError(.fileReadCorruptFile) }

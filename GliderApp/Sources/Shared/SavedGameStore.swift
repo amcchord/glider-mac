@@ -38,6 +38,38 @@ struct SavedGameStore {
         load(houseName: houseName) != nil
     }
 
+    /// Earlier versions used just the display title for an external house.
+    /// A title alone cannot establish ownership. Compare the house with
+    /// visit flags and switch/item state reset, and leave the old file alone.
+    func adoptLegacySave(for bundle: HouseBundle, house: House, defaults: UserDefaults) {
+        let key = bundle.storageKey
+        guard bundle.persistenceID != nil, key != bundle.name,
+              !defaults.bool(forKey: "migratedSave-" + key),
+              !FileManager.default.fileExists(atPath: url(for: key).path),
+              let legacy = load(houseName: bundle.name),
+              !(AssetStore.bundledHouses + AssetStore.bundledGlider4Houses).contains(where: {
+                  $0.name.caseInsensitiveCompare(bundle.name) == .orderedSame
+              }) else { return }
+        func normalized(_ input: House) -> House {
+            let runtime = HouseRuntime(house: input)
+            runtime.setObjectsToDefaults(isPlayMusicGame: false)
+            for i in runtime.house.rooms.indices { runtime.house.rooms[i].rawObjectSlots = [] }
+            return runtime.house
+        }
+        guard normalized(legacy.house) == normalized(house) else { return }
+        do {
+            try save(legacy, houseName: key)
+            HighScoreStore.copyLegacyBoard(from: bundle.name, to: key, defaults: defaults)
+            if defaults.string(forKey: "lastPlayedHouse") == bundle.name {
+                defaults.set(key, forKey: "lastPlayedHouse")
+            }
+            defaults.set(true, forKey: "migratedSave-" + key)
+        } catch {
+            // Read-only or full disk: the original is untouched. Try again on next open.
+            return
+        }
+    }
+
     func save(_ state: SavedGameState, houseName: String) throws {
         guard Self.isUsable(state) else { throw CocoaError(.fileWriteUnknown) }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

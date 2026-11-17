@@ -121,8 +121,32 @@ final class EditorModel: ObservableObject {
         guard roomIndex >= 0, roomIndex < rt.numberOfRooms,
               index >= 0, index < GC.maxRoomObs,
               var obj = rt.house.rooms[roomIndex].objects[index] else { return }
+        let old = obj
+        let oldRect = objectRect(index)
         mutate(&obj)
         rt.house.rooms[roomIndex].objects[index] = obj
+        if let oldRect, let newRect = objectRect(index), rt.glider4Rooms.indices.contains(roomIndex),
+           var original = rt.glider4Rooms[roomIndex].objects[index] {
+            // The 1991 collision shape and the far end of an air column
+            // are stored separately from the PRO drawing object.
+            let dx = Int(newRect.left) - Int(oldRect.left)
+            let dy = Int(newRect.top) - Int(oldRect.top)
+            original.bounds.offset(dh: dx, dv: dy)
+            original.bounds.right = Int16(clamping: Int(original.bounds.right) + newRect.width - oldRect.width)
+            original.bounds.bottom = Int16(clamping: Int(original.bounds.bottom) + newRect.height - oldRect.height)
+            if case let .blower(_, before, _, _, _, _) = old.data,
+               case let .blower(_, after, _, _, _, _) = obj.data {
+                let change = Int(after) - Int(before)
+                switch original.objectIs {
+                case 8, 11: original.amount += dy - change
+                case 9, 10: original.amount += dy + change
+                case 12: original.amount += dx - change
+                case 13: original.amount += dx + change
+                default: break
+                }
+            }
+            rt.glider4Rooms[roomIndex].objects[index] = original
+        }
         rt.house.rooms[roomIndex].objectsDidChange()
         isDirty = true
         refreshPreview()
@@ -164,6 +188,7 @@ final class EditorModel: ObservableObject {
         guard roomIndex >= 0, roomIndex < rt.numberOfRooms,
               index >= 0, index < GC.maxRoomObs else { return }
         rt.house.rooms[roomIndex].objects[index] = nil
+        if rt.glider4Rooms.indices.contains(roomIndex) { rt.glider4Rooms[roomIndex].objects[index] = nil }
         rt.house.rooms[roomIndex].objectsDidChange()
         selectedObject = nil
         isDirty = true
@@ -208,6 +233,10 @@ final class EditorModel: ObservableObject {
         if rt.house.rooms.count == 1 {
             rt.house.firstRoom = Int16(roomIndex)
         }
+        if rt.isGlider4Era {
+            while rt.glider4Rooms.count <= roomIndex { rt.glider4Rooms.append(.init()) }
+            rt.glider4Rooms[roomIndex] = .init()
+        }
         selectedObject = nil
         isDirty = true
         refreshPreview()
@@ -241,11 +270,14 @@ final class EditorModel: ObservableObject {
         do {
             if usesPackage {
                 var items = ["house.dat": FileWrapper(regularFileWithContents: data)]
-                for name in ["images", "sounds", "bounds.json", "glider4.json", "g4music.wav", "g4bass.wav"] {
+                for name in ["images", "sounds", "bounds.json", "g4music.wav", "g4bass.wav"] {
                     let source = bundle.url.appendingPathComponent(name)
                     if FileManager.default.fileExists(atPath: source.path) {
                         items[name] = try FileWrapper(url: source, options: .immediate)
                     }
+                }
+                if !rt.glider4Rooms.isEmpty {
+                    items["glider4.json"] = FileWrapper(regularFileWithContents: try JSONEncoder().encode(rt.glider4Rooms))
                 }
                 try FileWrapper(directoryWithFileWrappers: items).write(to: url, options: .atomic,
                                                                          originalContentsURL: nil)

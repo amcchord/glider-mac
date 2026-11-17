@@ -121,6 +121,13 @@ enum HighScoreStore {
         defaults.removeObject(forKey: legacyKey(for: houseName))
     }
 
+    static func copyLegacyBoard(from old: String, to new: String, defaults: UserDefaults) {
+        guard entries(for: new, defaults: defaults).isEmpty else { return }
+        let board = entries(for: old, defaults: defaults)
+        guard !board.isEmpty else { return }
+        save(board, for: new, defaults: defaults)
+    }
+
     private static let playerNameKey = "highScorePlayerName"
 
     private static func boardKey(for houseName: String) -> String {
