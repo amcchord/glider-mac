@@ -137,20 +137,32 @@ final class FlightPanelUITests: XCTestCase {
         tap("score.done", in: app)
         XCTAssertTrue(app.staticTexts["Out of gliders"].exists)
     }
-    func testStatusBarKeepsFullScoreInLandscapeAndPortrait() {
+    func testStatusBarKeepsFullScoreAfterRotationRequest() {
         let app = launch(["-autostartHouse", "The House", "-autoplay", "1", "-autoStatusPreview", "1", "-autoKeyboardAttached", "0"])
         let score = app.descendants(matching: .any)["status.score"].firstMatch
-        XCTAssertTrue(score.waitForExistence(timeout: 10))
-        XCTAssertEqual(score.value as? String, "123,456,789")
-        XCTAssertTrue(app.buttons["Pause game"].isHittable)
-        XCTAssertGreaterThanOrEqual(app.buttons["Pause game"].frame.height, 44)
-        XCTAssertLessThanOrEqual(score.frame.maxX, app.buttons["Pause game"].frame.minX)
-        capture("pixel-room-landscape")
+        let pause = app.buttons["Pause game"]
+        let window = app.windows.firstMatch
+        func checkCounters(_ captureName: String) {
+            XCTAssertTrue(score.waitForExistence(timeout: 10))
+            XCTAssertEqual(score.value as? String, "123,456,789")
+            XCTAssertTrue(pause.isHittable)
+            // Accessibility converts frames between displays; tolerate
+            // floating-point roundoff, not a missing physical pixel.
+            XCTAssertGreaterThanOrEqual(pause.frame.width, 44 - 0.001)
+            XCTAssertGreaterThanOrEqual(pause.frame.height, 44 - 0.001)
+            XCTAssertTrue(window.frame.contains(score.frame))
+            XCTAssertTrue(window.frame.contains(pause.frame))
+            // Stacked scoreboards can legitimately share x coordinates.
+            XCTAssertTrue(score.frame.intersection(pause.frame).isEmpty)
+            let size = window.frame.size
+            capture("\(captureName)-\(Int(size.width))x\(Int(size.height))")
+        }
+        checkCounters("pixel-room-before-rotation")
+        // The Duo simulator doesn't always rotate the scene in response
+        // to this sensor request. Name the attachment for the actual viewport.
+        // Device Hub's Rotate and fold controls exercise live pose changes.
         XCUIDevice.shared.orientation = .portrait
-        XCTAssertTrue(score.waitForExistence(timeout: 5))
-        XCTAssertEqual(score.value as? String, "123,456,789")
-        XCTAssertTrue(app.buttons["Pause game"].isHittable)
-        capture("pixel-room-portrait")
+        checkCounters("pixel-room-after-rotation")
     }
 
     func testKeyboardRemappingPersistsAndRestoresGameplayFocus() {
