@@ -4,7 +4,19 @@ Native Swift Glider PRO / Glider 4 for macOS, iPhone, and iPad. Engine behavior
 is checked against the original C and Pascal under `Reference/`; build and
 release commands are in `AGENTS.md` and `Tools/testflight.sh`.
 
-## Current work — 2026-09-18
+## Version 1.5 — 2026-11-17
+
+The release pass started at `d1005fe`. The implementation, repeated findings,
+and acceptance evidence are tracked in [the checklist](docs/progress/QUALITY.md)
+and [the simulator captures](evidence/2026-11-17/README.md). User-facing
+changes and tester instructions are in [the release notes](docs/releases/1.5.md).
+
+Use Xcode 27.1 or later for iPhone Duo. With local Xcode 27.2, install the
+Duo-specific iOS 27.2 runtime in addition to the standard iOS runtime.
+Device Hub changes the physical pose. The GitHub Duo workflow covers touch
+and display behavior, plus keyboard regression tests on its companion iPad.
+
+## Previous release — 2026-09-18
 
 Version 1.4 improves iPad presentation and hardware keyboard support:
 
