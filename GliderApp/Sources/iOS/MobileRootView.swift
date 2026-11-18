@@ -126,8 +126,8 @@ struct MobileHousePickerView: View {
                SavedGameStore.standard.hasSave(for: lastName) {
                 continueHouse = (houses + glider4Houses + importedHouses).first { $0.storageKey == lastName }
             }
-            autostartIfRequested()
             #if DEBUG
+            autostartIfRequested()
             if UserDefaults.standard.bool(forKey: "autoImportError") { showOpenError = true }
             #endif
         }
@@ -360,6 +360,7 @@ struct MobileHousePickerView: View {
         return UIImage(contentsOfFile: url.path)
     }()
 
+    #if DEBUG
     /// Development hook: `simctl launch ... -autostartHouse <name>` jumps
     /// straight into a house. `-autoplay 1`, `-autogameover 1`, and
     /// `-autohighscores 1` expose states needed for headless visual checks.
@@ -393,14 +394,13 @@ struct MobileHousePickerView: View {
             }
         } else if UserDefaults.standard.bool(forKey: "autoplay") {
             session.beginPlay()
-            #if DEBUG
             if UserDefaults.standard.bool(forKey: "autoStatusPreview") { session.prepareStatusPreview() }
-            #endif
         } else if UserDefaults.standard.bool(forKey: "autopause") {
             session.beginPlay()
             session.togglePause()
         }
     }
+    #endif
 
     /// Copy the picked file (or .glider-house directory) out of its
     /// security scope, then open it like the Mac's "Open Other" flow.

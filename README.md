@@ -1,9 +1,9 @@
-# Glider for Mac & iPhone
+# Glider for Mac, iPhone, and iPad
 
 A native remake of John Calhoun's classic Macintosh games **Glider PRO**
-and **Glider 4.0**, built in Swift from the original GPL sources, with the
-original artwork, sounds, music, and every classic house. It ships as a
-macOS app and a landscape iPhone app that share one engine.
+and **Glider 4.0**, built in Swift using the original sources, artwork,
+sounds, music, and houses. The Mac, iPhone, iPhone Duo, and iPad apps share
+one game engine.
 
 Fly a paper airplane through the rooms of a house — ride the updrafts from
 vents and candles, dodge darts, balloons and paper-shredders, flip switches,
@@ -16,8 +16,9 @@ duct between rooms, and collect the stars.
 - **All 22 classic Glider PRO houses** — Slumberland, Teddy World, Davis
   Station, Art Museum, and the rest of the GPL release, complete with each
   house's embedded custom artwork and sounds.
-- **All 22 original Glider 4.0 houses** — *The House*, *House of the Rising
-  Sun*, *Mad House*, and friends, converted on the fly to the PRO engine
+- **22 original Glider 4.0 house files** — *The House*, *House of the Rising
+  Sun*, *Mad House*, and others, converted when opened. Linked files appear
+  as one house in the picker. The port uses the PRO engine
   while keeping their 1991-era room backgrounds, object artwork, sound
   effects, and the accelerating duh-dum music.
 - **A pixel-faithful engine** — physics, collision rects, object behaviors,
@@ -35,10 +36,13 @@ duct between rooms, and collect the stars.
   playtesting from any room.
 - **Modern conveniences** — saved games, per-house best scores, pause,
   music/airflow toggles, and remappable keys.
-- **An iPhone version** — the same engine and houses on a landscape,
-  full-screen iPhone app with multi-touch tap-zone controls, themed
-  side panels that double as the control legend, and house import from
-  the Files app. Distributed to testers via TestFlight.
+- **Mobile play** — touch, keyboard, and gamepad controls on iPhone and iPad.
+  The native status bar shows score, spare gliders, rubber bands, and energy.
+  On iPhone Duo, partially folded layouts keep the room and controls off the
+  fold. Opening the device or changing the window size preserves the flight.
+- **House library** — import a PRO house file or package, a Glider 4 house,
+  or a folder containing a complete chain of linked Glider 4 files. Imports
+  remain available after restarting the app.
 
 ## Controls
 
@@ -53,8 +57,8 @@ Remap the four gameplay keys via **Options ▸ Controls…** (⌘⇧K). Music
 (⌘⇧M) and the classic Show Airflow overlay (⌘⇧A) also live in the Options
 menu.
 
-On iPhone (held horizontally), each thumb gets a pad on the screen edge
-next to it. Each edge has three separate controls:
+On touchscreens, the pads sit to the sides or below the room, depending on
+the window. Each thumb has three controls:
 
 | Zone | Action |
 | --- | --- |
@@ -62,18 +66,27 @@ next to it. Each edge has three separate controls:
 | Right edge, middle (hold) | Forward / glide right |
 | Left or right edge, upper area (hold) | Fire rubber bands |
 | Left or right edge, lower area (hold) | Battery boost / helium |
-| Center (tap) | Pause / resume |
+| Room (tap) or pause button | Pause |
 
 A movement hold sets the direction for either energize button, so the
 other thumb can boost without interrupting movement. If no movement is
 held, an energize button boosts toward its own side. A thumb stays bound
 to the control where it began even if it drifts inward. The controls are
-drawn over the panels beside the game screen and light up while held.
+drawn outside the game screen and light up while held. In the pause menu,
+choose **Keyboard controls** to change key assignments. With a hardware
+keyboard attached, the touch pads yield their space to the room. On a
+gamepad use the stick or D-pad to move, triggers to energize, shoulder
+buttons to fire, and Menu to pause.
+
+After losing all gliders, **Continue from this room** starts a practice run.
+Your finished score stays on the board if it qualified. Practice scores
+are not eligible.
 
 ## Building
 
-Requires Xcode 15+ and [XcodeGen](https://github.com/yonaskolb/XcodeGen)
-(`brew install xcodegen`).
+Install [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
+For native Duo fold information, use Xcode 27.1 or later and the iPhone Duo
+variant of the iOS simulator runtime. The app also runs on iOS 17+ and macOS 14+.
 
 ```bash
 cd GliderApp
@@ -88,7 +101,7 @@ houses live inside the bundle. Run the test suite with:
 xcodebuild -project Glider.xcodeproj -scheme Glider test
 ```
 
-The iPhone app builds from the same project:
+The iPhone and iPad app builds from the same project:
 
 ```bash
 xcodebuild -project Glider.xcodeproj -scheme Glider-iOS \
@@ -101,7 +114,7 @@ credentials); `Tools/notarize.sh` produces a notarized macOS zip.
 
 ## Regenerating game assets
 
-All game assets are extracted from the GPL source releases and committed to
+The bundled game assets are extracted from the original releases and committed to
 the repo, so this step is only needed when changing the pipeline:
 
 ```bash
@@ -126,12 +139,12 @@ re-cuts the Glider 4 sprites into PRO sheet layouts.
   session, sound/music playback, asset stores, saved games, settings.
 - `GliderApp/Sources/App` — the macOS shell: house picker, game screen,
   menu bar, key bindings.
-- `GliderApp/Sources/iOS` — the iPhone shell: touch controls, control
+- `GliderApp/Sources/iOS` — the iPhone and iPad shell: touch controls, control
   panels, house picker, Files-app import.
 - `GliderApp/Sources/Editor` — the house editor (macOS only).
 - `GliderApp/GameAssets` — extracted art, sounds, and houses (committed).
 - `Tools/` — the Python asset-extraction pipeline.
-- `Reference/` — the original GPL sources (git-ignored; clone as above).
+- `Reference/` — the original sources (git-ignored; clone as above).
 
 See [AGENTS.md](AGENTS.md) for a deep dive into the architecture, the
 porting conventions, and how the Glider 4 conversion works.
@@ -139,6 +152,8 @@ porting conventions, and how the Glider 4 conversion works.
 ## Credits
 
 Glider, Glider PRO, and all original artwork, sounds, and music are by
-**John Calhoun**, originally published by Casady & Greene, and released
-under the GPL at [softdorothy](https://github.com/softdorothy). This remake
-is a tribute to one of the all-time great Mac games.
+**John Calhoun**, originally published by Casady & Greene. The original
+[Glider PRO](https://github.com/softdorothy/GliderPRO) sources include the
+[GPLv2 license](GliderApp/Resources/Licenses/GliderPRO-GPLv2.md).
+[Glider 4](https://github.com/softdorothy/Glider4) includes the
+[MIT license](GliderApp/Resources/Licenses/Glider4-MIT.txt).

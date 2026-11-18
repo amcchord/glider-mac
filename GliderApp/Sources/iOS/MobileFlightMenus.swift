@@ -5,8 +5,8 @@ private enum FlightMenu: String {
     static var launchSelection: FlightMenu? {
         #if DEBUG
         if let value = UserDefaults.standard.string(forKey: "automodal") { return FlightMenu(rawValue: value) }
-        #endif
         if UserDefaults.standard.bool(forKey: "autohighscores") { return .scores }
+        #endif
         return nil
     }
 }

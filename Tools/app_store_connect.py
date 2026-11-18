@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""App Store Connect client using AustinLand's in-memory shared team credential.
+"""App Store Connect client for Glider's release workflow.
 
-Requires cryptography. Never prints or persists credentials or bearer tokens.
+Use the normal AustinLand connection, or set GLIDER_ASC_RELEASE_KEY=1 to use
+the same project-specific release key as testflight.sh. Never logs tokens.
 """
 
 import argparse
 import base64
 import json
+import os
 import time
 import urllib.error
 import urllib.parse
@@ -20,6 +22,19 @@ from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 
 class AppStoreConnect:
     def __init__(self):
+        key_path = os.environ.get("ASC_KEY_PATH")
+        if key_path or os.environ.get("GLIDER_ASC_RELEASE_KEY") == "1":
+            if key_path:
+                path = Path(key_path)
+            else:
+                keys = list((Path(__file__).resolve().parent.parent / "Reference").glob("AuthKey_*.p8"))
+                if len(keys) != 1:
+                    raise RuntimeError("Specify the Glider release key with ASC_KEY_PATH.")
+                path = keys[0]
+            self.key_id = os.environ.get("ASC_KEY_ID") or path.stem.removeprefix("AuthKey_")
+            self.issuer = os.environ.get("ASC_ISSUER_ID") or "69a6de74-3671-47e3-e053-5b8c7c11a4d1"
+            self.private_key = serialization.load_pem_private_key(path.read_bytes(), password=None)
+            return
         request = urllib.request.Request(
             "http://127.0.0.1:8472/api/keys/provision",
             data=json.dumps({"service": "app-store-connect", "project": "glider-mac"}).encode(),
