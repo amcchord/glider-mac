@@ -26,7 +26,7 @@ jobs:
           xcodebuild -quiet -project GliderApp/Glider.xcodeproj -scheme Glider-iOS \
             -destination "platform=iOS Simulator,id=$DUO_DEVICE" \
             -parallel-testing-enabled NO -resultBundlePath Duo.xcresult \
-            -only-testing:GliderMobileUITests/FlightPanelUITests test
+            -skip-testing:GliderMobileUITests/AppStoreScreenshotTests test
       - name: Collect results and screenshots
         if: always()
         run: |

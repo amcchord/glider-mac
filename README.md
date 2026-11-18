@@ -55,7 +55,8 @@ duct between rooms, and collect the stars.
 
 Remap the four gameplay keys via **Options ▸ Controls…** (⌘⇧K). Music
 (⌘⇧M) and the classic Show Airflow overlay (⌘⇧A) also live in the Options
-menu.
+menu. Mac and mobile share the same gamepad controls. On Mac, the active
+window receives controller input.
 
 On touchscreens, the pads sit to the sides or below the room, depending on
 the window. Each thumb has three controls:

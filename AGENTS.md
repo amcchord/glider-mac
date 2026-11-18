@@ -1,7 +1,7 @@
 # Agent Guide — Glider for Mac, iPhone & iPad
 
 A native Swift remake of Glider PRO (and Glider 4.0) built from John
-Calhoun's GPL sources, shipping on macOS, landscape iPhone, and native iPad
+Calhoun's original sources, shipping on macOS, iPhone, iPhone Duo, and native iPad
 with one shared engine. This file explains how the project is organized,
 how to build and test it, and the conventions that keep the port faithful.
 
@@ -61,7 +61,7 @@ Tools/
 GliderApp/
   project.yml            # XcodeGen definition (the real project file)
   Info.plist             # macOS target plist
-  Info-iOS.plist         # iOS target plist (landscape-only, full screen)
+  Info-iOS.plist         # iPhone/iPad orientations, imports and device support
   Resources/Assets-iOS.xcassets  # iOS app icon
   GameAssets/            # extracted assets, committed, bundled into the app
     Images/<id>.png      # PICT resources from Glider PRO.r by resource ID
@@ -213,13 +213,16 @@ Everything both platforms need, Foundation/AVFoundation only:
 
 ## iPhone and iPad shell notes (Sources/iOS)
 
-- iPhone is landscape-only, full-screen; iPad supports portrait, landscape,
-  and resizable windows with native device-family support. Tablet controls
-  stay outside the room: side stacks in landscape, bottom stacks in portrait.
+- iPhone and iPad support portrait, landscape and adaptive window sizes.
+  On Duo build with Xcode 27.1 or later. Read the window's actual division
+  and occlusion regions. Never infer a fold from a device name or aspect
+  ratio. Both closed and fully open displays may have no division.
+  Controls stay outside the room and remain usable while rotating or folding.
   `MobileAppModel` (in `MobileRootView.swift`)
   routes picker / game; there is no editor on iOS. The picker lists
-  bundled houses and imports others via `.fileImporter` (copied out of the
-  security scope into tmp before opening).
+  bundled and imported houses. `ImportedHouseLibrary` copies the selected
+  house and linked resources from the security scope into Application Support
+  and keeps same-named imports, saves and boards separate.
 - Touch controls: the whole screen is one multi-touch layer
   (`TouchControls.swift`), driven by a `TouchLayout` (in
   `Shared/TouchZones.swift`) that `MobileGameView` derives from the real
@@ -261,6 +264,9 @@ Everything both platforms need, Foundation/AVFoundation only:
 - Keyboard and GameController input share the touch direction/energize
   mixer. Gameplay buttons must not dismiss pause or restart after death;
   explicit Return/Menu actions and onscreen buttons handle those choices.
+- The shared controller router targets the active game window on Mac or
+  mobile. Detaching a background window must not clear the foreground
+  window's controller. Editor play-tests never write saves or scores.
 - App-owned mobile dialogs live in `MobileFlightMenus.swift`, using the
   shared paper-and-ink `FlightPanel.swift` components. Keep copy, spacing,
   large-text scrolling, safe areas, and 44-point controls consistent. The
