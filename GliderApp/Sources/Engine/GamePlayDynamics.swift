@@ -132,7 +132,7 @@ extension GamePlay {
 
     func addCandleFlame(where_: Int, who: Int, h: Int, v: Int) {
         guard flames.count < GC.maxCandles, h >= 16, v >= 15 else { return }
-        var src = QDRect(x: h - 8, y: v - 15, width: 16, height: 15)
+        let src = QDRect(x: h - 8, y: v - 15, width: 16, height: 15)
         let bounds = QDRect(x: 0, y: 0, width: 16, height: 15 * GC.numCandleFlames)
         let savedNum = backUpToSavedMap(bounds, where_: where_, who: who)
         if savedNum != -1 {

@@ -16,7 +16,7 @@ final class HighScoreStoreTests: XCTestCase {
         let house = "Sorting House"
 
         for score in 1...25 {
-            HighScoreStore.record(
+            _ = HighScoreStore.record(
                 score: score * 100,
                 roomsReached: score,
                 roomName: "Room \(score)",

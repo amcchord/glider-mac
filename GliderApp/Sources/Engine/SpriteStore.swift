@@ -6,10 +6,12 @@ import ImageIO
 /// sprite sheets (color art + 1-bit mask -> CGImage with alpha).
 final class SpriteStore {
     /// Resolves a resource ID to a PNG file URL (house art overrides main art).
-    var resolve: (Int) -> URL?
+    var resolve: (Int) -> URL? { didSet { invalidate() } }
 
+    private struct MaskedKey: Hashable { let sheet: Int; let mask: Int }
     private var plain: [Int: CGImage] = [:]
-    private var masked: [Int: CGImage] = [:]
+    private var missing = Set<Int>()
+    private var masked: [MaskedKey: CGImage] = [:]
     private var sansWhite: [Int: CGImage] = [:]
     private var g4Frames: [Glider4FlightArt.Frame: CGImage] = [:]
 
@@ -19,6 +21,7 @@ final class SpriteStore {
 
     func invalidate() {
         plain.removeAll()
+        missing.removeAll()
         masked.removeAll()
         sansWhite.removeAll()
         g4Frames.removeAll()
@@ -44,9 +47,11 @@ final class SpriteStore {
         if let img = plain[id] {
             return img
         }
+        guard !missing.contains(id) else { return nil }
         guard let url = resolve(id),
               let src = CGImageSourceCreateWithURL(url as CFURL, nil),
               let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
+            missing.insert(id)
             return nil
         }
         plain[id] = img
@@ -60,11 +65,12 @@ final class SpriteStore {
     /// Sprite sheet composited with its mask at (id + 1000); black mask
     /// pixels are opaque (QuickDraw CopyMask semantics).
     func maskedSheet(_ id: Int, maskID: Int? = nil) -> CGImage? {
-        if let img = masked[id] {
+        let key = MaskedKey(sheet: id, mask: maskID ?? (id + 1000))
+        if let img = masked[key] {
             return img
         }
         guard let sheet = image(id) else { return nil }
-        let mask = image(maskID ?? (id + 1000))
+        let mask = image(key.mask)
         let result: CGImage?
         if let mask {
             result = Self.applyMask(sheet, mask: mask)
@@ -72,7 +78,7 @@ final class SpriteStore {
             result = sheet
         }
         if let result {
-            masked[id] = result
+            masked[key] = result
         }
         return result
     }

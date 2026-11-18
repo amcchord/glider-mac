@@ -221,7 +221,7 @@ extension GamePlay {
                     break
                 }
             case ObjectWhat.liftArea:
-                var bounds = QDRect(x: Int(topLeft.h), y: Int(topLeft.v), width: Int(distance), height: Int(tall) * 2)
+                let bounds = QDRect(x: Int(topLeft.h), y: Int(topLeft.v), width: Int(distance), height: Int(tall) * 2)
                 var action = GC.liftIt
                 switch Int(vector) & 0x0F {
                 case 1: action = GC.liftIt
@@ -297,8 +297,7 @@ extension GamePlay {
             case ObjectWhat.sparkle:
                 break
             case ObjectWhat.slider:
-                var bounds = QDRect(x: Int(topLeft.h), y: Int(topLeft.v), width: Int(length), height: 16)
-                _ = bounds
+                let bounds = QDRect(x: Int(topLeft.h), y: Int(topLeft.v), width: Int(length), height: 16)
                 hotSpotNumber = addActiveRect(bounds, action: GC.slideIt, who: who, isOn: true, doScrutinize: false)
             default:
                 var bounds = zeroCorner(srcRect(what))
@@ -309,8 +308,7 @@ extension GamePlay {
         case let .transport(topLeft, tall, where_, whoByte, wide):
             switch what {
             case ObjectWhat.upStairs:
-                var bounds = QDRect(x: Int(topLeft.h), y: Int(topLeft.v), width: 112, height: 32)
-                _ = bounds
+                let bounds = QDRect(x: Int(topLeft.h), y: Int(topLeft.v), width: 112, height: 32)
                 hotSpotNumber = addActiveRect(bounds, action: GC.moveItUp, who: who, isOn: true, doScrutinize: false)
             case ObjectWhat.downStairs:
                 var bounds = QDRect(top: -56, left: -80, bottom: 0, right: 0)
@@ -388,8 +386,7 @@ extension GamePlay {
                 if whoByte != 255 {
                     let w = (Int(tall) & 0xFF00) >> 8
                     let t = Int(tall) & 0x00FF
-                    var bounds = QDRect(x: Int(topLeft.h), y: Int(topLeft.v), width: w * 4, height: t * 4)
-                    _ = bounds
+                    let bounds = QDRect(x: Int(topLeft.h), y: Int(topLeft.v), width: w * 4, height: t * 4)
                     let isOn = (Int(wide) & 0x0F) != 0
                     hotSpotNumber = addActiveRect(bounds, action: GC.transportIt, who: who, isOn: isOn, doScrutinize: false)
                 }
@@ -401,8 +398,7 @@ extension GamePlay {
         case let .switchObj(topLeft, _, where_, _, _):
             switch what {
             case ObjectWhat.soundTrigger:
-                var bounds = QDRect(x: Int(topLeft.h), y: Int(topLeft.v), width: 48, height: 48)
-                _ = bounds
+                let bounds = QDRect(x: Int(topLeft.h), y: Int(topLeft.v), width: 48, height: 48)
                 hotSpotNumber = addActiveRect(bounds, action: GC.soundIt, who: who, isOn: true, doScrutinize: false)
             case ObjectWhat.trigger, ObjectWhat.lgTrigger:
                 var bounds = zeroCorner(srcRect(what))

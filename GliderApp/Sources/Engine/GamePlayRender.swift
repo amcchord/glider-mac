@@ -170,7 +170,7 @@ extension GamePlay {
             let masterIndex = i  // central room objects fill the head of the list
 
             if rt.isValid(room: roomNum, index: i), let obj = rt.house.rooms[roomNum].objects[i] {
-                var itsRect = rt.objectRect(obj, customPictSize: customPictRect)
+                let itsRect = rt.objectRect(obj, customPictSize: customPictRect)
                 let what = obj.what
 
                 switch what {
@@ -1839,7 +1839,7 @@ extension GamePlay {
 
     func drawCalendar(_ rect: QDRect) {
         guard let img = sprites.image(GC.calendarPictID) else { return }
-        var bounds = QDRect(x: Int(rect.left), y: Int(rect.top), width: img.width, height: img.height)
+        let bounds = QDRect(x: Int(rect.left), y: Int(rect.top), width: img.width, height: img.height)
         backMap.copyBits(from: img, srcRect: QDRect(x: 0, y: 0, width: img.width, height: img.height), destRect: bounds)
         _ = bounds
         let month = Calendar.current.component(.month, from: Date())
