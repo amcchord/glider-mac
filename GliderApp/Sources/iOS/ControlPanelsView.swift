@@ -63,9 +63,17 @@ struct ControlPadsView: View {
         PadFace(active: active, edge: edge)
             .frame(width: rect.width, height: rect.height)
             .overlay {
-                GlyphBlock(active: active, label: label, compact: min(rect.width, rect.height) < 66, icon: icon)
+                GlyphBlock(active: active, label: padCaption(zone, label: label, width: rect.width),
+                           compact: min(rect.width, rect.height) < 66, icon: icon)
             }
             .offset(x: rect.minX, y: rect.minY)
+    }
+
+    private func padCaption(_ zone: TouchZone, label: String, width: CGFloat) -> String {
+        // The Duo's rotated cover screen can leave exactly a 44-point
+        // gutter. "FORWA…" is not a useful direction caption.
+        if zone == .moveRight && width < 54 { return "FWD" }
+        return label
     }
 
     private func divider(centerX: CGFloat, y: CGFloat) -> some View {

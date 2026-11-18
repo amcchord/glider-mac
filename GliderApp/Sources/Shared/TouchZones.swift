@@ -148,6 +148,31 @@ struct TouchLayout: Equatable {
         guard !stage.isEmpty else { return result }
         let width = CGFloat(GC.roomWide)
         let height = CGFloat(GC.tileHigh)
+        func align(_ value: CGFloat) -> CGFloat { (value * density).rounded(.down) / density }
+
+        if let panes = regions.panes, !panes.horizontal {
+            // Book pose has two narrow pages. Put the intact room on one
+            // page and the instruments on the other, above the resting thumbs.
+            // Rounding to an integer scale here loses up to a third of a page.
+            let scale = min(stage.width / width, stage.height / height)
+            let room = CGSize(width: width * scale, height: height * scale)
+            result.roomRect = CGRect(x: max(stage.minX, align(stage.midX - room.width / 2)),
+                                     y: max(stage.minY, align(stage.midY - room.height / 2)),
+                                     width: room.width, height: room.height)
+            var instruments = regions.unobstructed(panes.second)
+            if !keyboardAttached {
+                instruments.size.height = min(instruments.height, max(0, pads.minY - instruments.minY - 12))
+                result.padBounds = pads
+            }
+            let inset = min(12, instruments.width * 0.025)
+            let cardHeight = min(132, instruments.height)
+            result.scoreboardRect = CGRect(x: instruments.minX + inset,
+                                           y: align(instruments.midY - cardHeight / 2),
+                                           width: max(0, instruments.width - 2 * inset), height: cardHeight)
+            result.showsMetricLabels = true
+            return result
+        }
+
         // Let the strip be wider than the raster in short windows. Only the
         // room title may truncate; the pause target and counters must fit.
         var header: CGFloat = 44
@@ -162,7 +187,6 @@ struct TouchLayout: Equatable {
             if pixels >= 1 { scale = pixels / density }
         }
         let roomSize = CGSize(width: width * scale, height: height * scale)
-        func align(_ value: CGFloat) -> CGFloat { (value * density).rounded(.down) / density }
         let x = max(stage.minX, align(stage.midX - roomSize.width / 2))
         let y = max(stage.minY, align(stage.midY - (roomSize.height + header) / 2))
         var stripWidth = max(roomSize.width, min(490, stage.width))

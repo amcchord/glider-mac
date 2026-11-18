@@ -17,7 +17,8 @@ final class TouchZoneTests: XCTestCase {
         XCTAssertEqual(layout.roomRect.width / layout.roomRect.height, 512 / 322.0,
                        accuracy: 0.0001, file: file, line: line)
         for obstacle in obstacles {
-            XCTAssertFalse(layout.gameRect.intersects(obstacle), file: file, line: line)
+            XCTAssertTrue(layout.roomRect.intersection(obstacle).isEmpty, file: file, line: line)
+            XCTAssertTrue(layout.scoreboardRect.intersection(obstacle).isEmpty, file: file, line: line)
         }
         if layout.padWidth == 0 { return }
         for zone in thumbZones {
@@ -66,7 +67,9 @@ final class TouchZoneTests: XCTestCase {
             let flight = TouchLayout.standard(for: size, displayScale: 3, keyboardAttached: keyboard,
                                               divisions: [hinge], occlusions: [camera])
             assertFits(flight, outside: [hinge, camera])
-            XCTAssertLessThanOrEqual(flight.gameRect.maxX, hinge.minX)
+            XCTAssertLessThanOrEqual(flight.roomRect.maxX, hinge.minX)
+            XCTAssertGreaterThanOrEqual(flight.scoreboardRect.minX, hinge.maxX)
+            XCTAssertGreaterThan(flight.roomRect.width, size.width * 0.45)
             if !keyboard {
                 XCTAssertGreaterThan(flight.rect(of: .moveRight).minX, hinge.maxX)
                 XCTAssertLessThan(flight.rect(of: .moveLeft).maxX, hinge.minX)
