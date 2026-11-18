@@ -20,13 +20,28 @@ jobs:
             device=$(xcrun simctl create "Glider Duo" com.apple.CoreSimulator.SimDeviceType.iPhone-Duo com.apple.CoreSimulator.SimRuntime.iOS-27-1)
           fi
           echo "DUO_DEVICE=$device" >> "$GITHUB_ENV"
+          tablet=$(xcrun simctl list devices available -j | jq -er '[.devices|to_entries[]|select(.key|endswith("iOS-27-0"))|.value[]|select(.name=="iPad Pro 11-inch (M5)")][0].udid')
+          echo "KEYBOARD_DEVICE=$tablet" >> "$GITHUB_ENV"
           xcrun simctl boot "$device"
       - name: Run Duo interface tests
         run: |
           xcodebuild -quiet -project GliderApp/Glider.xcodeproj -scheme Glider-iOS \
             -destination "platform=iOS Simulator,id=$DUO_DEVICE" \
             -parallel-testing-enabled NO -resultBundlePath Duo.xcresult \
+            -skip-testing:GliderMobileUITests/FlightPanelUITests/testKeyboardRemappingPersistsAndRestoresGameplayFocus \
+            -skip-testing:GliderMobileUITests/HardwareTypingTests \
             -skip-testing:GliderMobileUITests/AppStoreScreenshotTests test
+      # On the Duo, typeKey drops even a key sent to a native text field.
+      # Check real host keys in Device Hub (evidence/2026-11-17) and run
+      # both synthetic hardware-key tests on a supported companion device.
+      - name: Run hardware keyboard tests on iPad
+        if: ${{ !cancelled() && env.KEYBOARD_DEVICE != '' }}
+        run: |
+          xcodebuild -quiet -project GliderApp/Glider.xcodeproj -scheme Glider-iOS \
+            -destination "platform=iOS Simulator,id=$KEYBOARD_DEVICE" \
+            -parallel-testing-enabled NO -resultBundlePath Keyboard.xcresult \
+            -only-testing:GliderMobileUITests/FlightPanelUITests/testKeyboardRemappingPersistsAndRestoresGameplayFocus \
+            -only-testing:GliderMobileUITests/HardwareTypingTests test
       - name: Collect results and screenshots
         if: always()
         run: |
@@ -34,6 +49,11 @@ jobs:
             mkdir -p DuoResults
             xcrun xcresulttool get test-results summary --path Duo.xcresult | tee DuoResults/summary.json
             xcrun xcresulttool export attachments --path Duo.xcresult --output-path DuoResults/Attachments
+          fi
+          if [[ -f Keyboard.xcresult/Info.plist ]]; then
+            mkdir -p DuoResults/Keyboard
+            xcrun xcresulttool get test-results summary --path Keyboard.xcresult | tee DuoResults/Keyboard/summary.json
+            xcrun xcresulttool export attachments --path Keyboard.xcresult --output-path DuoResults/Keyboard/Attachments
           fi
       - uses: actions/upload-artifact@v4
         if: always()
