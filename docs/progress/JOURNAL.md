@@ -268,3 +268,19 @@ thumb reach near the fold.
 Verified the en-US TestFlight testing notes after posting. The independent
 [GitHub acceptance run](https://github.com/amcchord/glider-mac/actions/runs/44205783531)
 passed both test stages (Duo interface and companion iPad keyboard).
+
+## 2026-11-17 — Duo laptop gameplay layout
+
+Integrated `codex/duo-laptop-fullscreen` at `b89cd06`. A horizontal fold
+now gives the entire unobstructed upper pane to the room, including both
+exits and the floor. The room title, score, inventory and Pause share the
+lower pane with the controls. A short lower pane places the instruments
+between the thumb columns; keyboard mode hides only the pads. Rendering
+and physics at the original game resolution did not change.
+
+The new full-pane and short-window tests failed on 1.5 and passed after
+the change. From the integrated checkout, all 136 Mac-hosted tests and
+three Duo interface tests (nine-digit score, keyboard layout, and pause /
+resume) passed. Verified the [running laptop layout](../../evidence/2026-11-17/duo-laptop-fullscreen.png)
+in Device Hub on iOS 27.2. No TestFlight upload or new release; the next
+device check is physical Duo play with the lower scoreboard.
