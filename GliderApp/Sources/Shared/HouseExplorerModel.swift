@@ -1,6 +1,17 @@
 import CoreGraphics
 import Foundation
 
+enum HouseMapZoom {
+    /// Screen coordinates relative to the viewport center. Preserve the
+    /// same logical point under a pinch (or the center for zoom buttons).
+    static func pan(_ pan: CGSize, from old: CGFloat, to new: CGFloat, around anchor: CGPoint) -> CGSize {
+        guard old > 0 else { return pan }
+        let ratio = new / old
+        return CGSize(width: anchor.x + (pan.width - anchor.x) * ratio,
+                      height: anchor.y + (pan.height - anchor.y) * ratio)
+    }
+}
+
 enum HouseExplorerConnectionKind: String, CaseIterable {
     case stairs
     case duct
@@ -48,6 +59,10 @@ struct HouseExplorerMap {
     let isGlider4: Bool
     let rooms: [HouseExplorerRoom]
     let connections: [HouseExplorerConnection]
+    let roomByID: [Int: HouseExplorerRoom]
+    let floorLeaders: [HouseExplorerRoom]
+    let extents: (minFloor: Int, maxFloor: Int, minSuite: Int, maxSuite: Int)
+    let linkCounts: [Int: [HouseExplorerConnectionKind: Int]]
 
     var firstRoomNumber: Int? {
         rooms.first(where: { $0.isFirstRoom })?.id
@@ -189,6 +204,27 @@ struct HouseExplorerMap {
         }
         rooms = mappedRooms
         connections = collected
+        roomByID = Dictionary(uniqueKeysWithValues: mappedRooms.map { ($0.id, $0) })
+        floorLeaders = Dictionary(grouping: mappedRooms, by: \.floor).values.compactMap {
+            $0.min(by: { $0.suite < $1.suite })
+        }
+        extents = (mappedRooms.map(\.floor).min() ?? 0, mappedRooms.map(\.floor).max() ?? 0,
+                   mappedRooms.map(\.suite).min() ?? 0, mappedRooms.map(\.suite).max() ?? 0)
+        var counts: [Int: [HouseExplorerConnectionKind: Int]] = [:]
+        for connection in collected {
+            counts[connection.sourceRoom, default: [:]][connection.kind, default: 0] += 1
+            if connection.sourceRoom != connection.destinationRoom {
+                counts[connection.destinationRoom, default: [:]][connection.kind, default: 0] += 1
+            }
+        }
+        linkCounts = counts
+    }
+
+    func rooms(matching text: String) -> [HouseExplorerRoom] {
+        let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if query.isEmpty { return rooms }
+        let number = Int(query.trimmingCharacters(in: CharacterSet(charactersIn: "#")))
+        return rooms.filter { $0.id + 1 == number || $0.name.localizedCaseInsensitiveContains(query) }
     }
 
     private struct Glider4LayoutEdge {

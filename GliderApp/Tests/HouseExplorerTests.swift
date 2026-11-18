@@ -3,6 +3,27 @@ import XCTest
 @testable import Glider
 
 final class HouseExplorerTests: XCTestCase {
+    func testZoomPreservesThePointUnderTheFingerOrToolbarAnchor() {
+        let pan = CGSize(width: -211, height: 73)
+        for anchor in [CGPoint.zero, CGPoint(x: 47, y: -21)] {
+            let logical = CGPoint(x: (anchor.x - pan.width) / 0.5, y: (anchor.y - pan.height) / 0.5)
+            let zoomed = HouseMapZoom.pan(pan, from: 0.5, to: 1.25, around: anchor)
+            XCTAssertEqual(logical.x * 1.25 + zoomed.width, anchor.x, accuracy: 0.0001)
+            XCTAssertEqual(logical.y * 1.25 + zoomed.height, anchor.y, accuracy: 0.0001)
+        }
+    }
+
+    func testRoomSearchMatchesDisplayNumberAndName() {
+        var house = House.empty()
+        house.rooms = [room(name: "Front Room", suite: 3), room(name: "Monty Hall", suite: 5)]
+        let map = HouseExplorerMap(name: "Test", runtime: HouseRuntime(house: house), isGlider4: false)
+        XCTAssertEqual(map.rooms(matching: "  monty ").map(\.id), [1])
+        XCTAssertEqual(map.rooms(matching: "#2").map(\.id), [1])
+        XCTAssertTrue(map.rooms(matching: "missing").isEmpty)
+        XCTAssertEqual(map.roomByID[1]?.name, "Monty Hall")
+        XCTAssertEqual(map.floorLeaders.map(\.id), [0])
+        XCTAssertEqual(map.extents.maxSuite, 5)
+    }
     func testEveryBundledHouseBuildsAnExplorerMap() throws {
         let proHouses = AssetStore.bundledHouses
         let glider4Houses = AssetStore.bundledGlider4Houses

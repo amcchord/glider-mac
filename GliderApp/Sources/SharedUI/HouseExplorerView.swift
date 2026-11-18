@@ -6,21 +6,35 @@ struct HouseExplorerSheet: View {
     var onPlay: (() -> Void)? = nil
 
     var body: some View {
+        #if os(iOS)
+        GeometryReader { geo in
+            let area = geo.gliderPreferredPane
+            content.frame(width: area.width, height: area.height)
+                .position(x: area.midX, y: area.midY)
+        }
+        .background(Color.black)
+        #else
+        content
+        #endif
+    }
+
+    private var content: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("HOUSE MAP").font(.system(.caption2, design: .monospaced).bold()).tracking(2)
-                        .foregroundStyle(FlightTheme.muted)
                     Text(document.map.name)
-                        .font(.system(.headline, design: .serif))
+                        .font(.system(.headline, design: .serif)).lineLimit(2)
                     Text(explorerSubtitle)
                         .font(.caption)
                         .foregroundStyle(FlightTheme.muted)
                 }
                 Spacer()
                 if let onPlay {
-                    FlightAction(title: "Fly this house", kind: .primary, action: onPlay)
-                        .frame(maxWidth: 160)
+                    Button(action: onPlay) {
+                        Text("Fly").font(.headline).frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                        .accessibilityLabel("Fly this house")
                 }
                 Button {
                     onDismiss()
@@ -35,7 +49,7 @@ struct HouseExplorerSheet: View {
                 .accessibilityIdentifier("map.close")
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .padding(.vertical, 3)
             .foregroundStyle(FlightTheme.ink)
             .background(FlightTheme.paper)
 
@@ -65,10 +79,12 @@ struct HouseExplorerView: View {
     let thumbnails: [Int: CGImage]
     @State private var selectedRoom: Int?
     @State private var scale: CGFloat = 1
-    @State private var scaleAtMagnifyStart: CGFloat = 1
+    @State private var pinchStart: (scale: CGFloat, pan: CGSize)?
     @State private var pan = CGSize.zero
     @State private var panAtDragStart = CGSize.zero
     @State private var viewportSize = CGSize.zero
+    @State private var findingRoom = false
+    @State private var roomQuery = ""
     @State private var visibleConnectionKinds: Set<HouseExplorerConnectionKind> = [
         .stairs, .duct, .airControl,
     ]
@@ -89,6 +105,7 @@ struct HouseExplorerView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            mapToolbar
             GeometryReader { geo in
                 ZStack {
                     Color(red: 0.035, green: 0.045, blue: 0.06)
@@ -115,17 +132,8 @@ struct HouseExplorerView: View {
                         .allowsHitTesting(false)
                     }
 
-                    VStack {
-                        HStack(alignment: .top) {
-                            legend
-                            Spacer()
-                            zoomControls
-                        }
-                        Spacer()
-                    }
-                    .padding(12)
-                    .allowsHitTesting(true)
                 }
+                .environment(\.layoutDirection, .leftToRight)
                 .clipped()
                 .onAppear {
                     viewportSize = geo.size
@@ -139,11 +147,13 @@ struct HouseExplorerView: View {
             roomInspector
         }
         .foregroundStyle(Color.white)
+        .sheet(isPresented: $findingRoom) { roomFinder }
     }
 
     private var panGesture: some Gesture {
         DragGesture(minimumDistance: 6)
             .onChanged { value in
+                guard pinchStart == nil else { return }
                 pan = CGSize(
                     width: panAtDragStart.width + value.translation.width,
                     height: panAtDragStart.height + value.translation.height)
@@ -154,84 +164,156 @@ struct HouseExplorerView: View {
     }
 
     private var magnifyGesture: some Gesture {
-        MagnificationGesture()
+        MagnifyGesture()
             .onChanged { value in
-                scale = clampedScale(scaleAtMagnifyStart * value)
+                let start = pinchStart ?? (scale, pan)
+                pinchStart = start
+                let anchor = CGPoint(x: (value.startAnchor.x - 0.5) * viewportSize.width,
+                                     y: (value.startAnchor.y - 0.5) * viewportSize.height)
+                setZoom(start.scale * value.magnification, from: start, anchor: anchor)
             }
             .onEnded { _ in
-                scaleAtMagnifyStart = scale
+                pinchStart = nil
+                panAtDragStart = pan
             }
     }
 
-    private var legend: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("LINKS")
-                .font(.caption2.bold())
-                .foregroundStyle(.secondary)
-            ForEach(HouseExplorerConnectionKind.allCases, id: \.rawValue) { kind in
-                Button {
-                    toggleConnectionKind(kind)
-                } label: {
-                    HStack(spacing: 7) {
-                        Capsule()
-                            .fill(color(for: kind))
-                            .frame(width: 22, height: 3)
-                        Text(kind.title)
-                            .font(.caption2)
-                        Image(systemName: connectionVisibilityIcon(for: kind))
-                            .font(.caption2)
-                    }
-                    .opacity(connectionVisibilityOpacity(for: kind))
-                }
-                .buttonStyle(.plain)
-            }
-            HStack(spacing: 7) {
-                Rectangle()
-                    .fill(Color.green.opacity(0.85))
-                    .frame(width: 22, height: 3)
-                Text("Open room edge")
-                    .font(.caption2)
-            }
+    private var mapToolbar: some View {
+        ViewThatFits(in: .horizontal) {
+            toolbarControls(showLabels: true, showZoomLabels: true)
+            toolbarControls(showLabels: true)
+            toolbarControls(showLabels: false)
+            ScrollView(.horizontal) { toolbarControls(showLabels: false) }
         }
-        .padding(9)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
+        .padding(.horizontal, 6)
+        .frame(maxWidth: .infinity)
+        .foregroundStyle(Color.white)
+        .background(Color(red: 0.10, green: 0.12, blue: 0.14))
     }
 
-    private var zoomControls: some View {
-        HStack(spacing: 0) {
-            Button {
-                zoom(by: 0.8)
-            } label: {
-                Image(systemName: "minus.magnifyingglass")
-                    .frame(width: 34, height: 30)
+    private func toolbarControls(showLabels: Bool, showZoomLabels: Bool = false) -> some View {
+        HStack(spacing: 4) {
+            Button { roomQuery = ""; findingRoom = true } label: {
+                toolLabel("Find room", symbol: "magnifyingglass", showTitle: showLabels)
             }
-            Button {
+            .accessibilityLabel("Find room").accessibilityIdentifier("map.find")
+            Menu {
+                ForEach(HouseExplorerConnectionKind.allCases, id: \.rawValue) { kind in
+                    Toggle(isOn: Binding(get: { visibleConnectionKinds.contains(kind) },
+                                         set: { enabled in
+                                             if enabled { visibleConnectionKinds.insert(kind) }
+                                             else { visibleConnectionKinds.remove(kind) }
+                                         })) {
+                        Label {
+                            Text("\(kind.title) · \(colorName(for: kind))")
+                        } icon: {
+                            Image(systemName: "circle.fill").foregroundStyle(color(for: kind))
+                        }
+                    }
+                }
+                Divider()
+                Label("Green edges are open", systemImage: "line.diagonal")
+            } label: {
+                toolLabel("Links", symbol: "line.3.horizontal.decrease", showTitle: showLabels)
+            }
+            .accessibilityLabel("Map links").accessibilityIdentifier("map.links")
+            Spacer(minLength: 0)
+            zoomButton("Zoom out", symbol: "minus.magnifyingglass", id: "map.zoomOut", showTitle: showZoomLabels) { zoom(by: 0.8) }
+            zoomButton("Fit entire house", symbol: "arrow.up.left.and.arrow.down.right", id: "map.fit", showTitle: showZoomLabels) {
                 fitMap(to: viewportSize)
-            } label: {
-                Image(systemName: "arrow.up.left.and.arrow.down.right")
-                    .frame(width: 34, height: 30)
             }
-            Button {
-                zoom(by: 1.25)
-            } label: {
-                Image(systemName: "plus.magnifyingglass")
-                    .frame(width: 34, height: 30)
-            }
+            zoomButton("Zoom in", symbol: "plus.magnifyingglass", id: "map.zoomIn", showTitle: showZoomLabels) { zoom(by: 1.25) }
         }
         .buttonStyle(.plain)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 9))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Map zoom controls")
+    }
+
+    private func toolLabel(_ title: String, symbol: String, showTitle: Bool) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: symbol)
+            if showTitle { Text(title).font(.subheadline).fixedSize() }
+        }
+        .frame(minWidth: 44, minHeight: 44)
+        .contentShape(Rectangle())
+    }
+
+    private func zoomButton(_ title: String, symbol: String, id: String, showTitle: Bool,
+                            action: @escaping () -> Void) -> some View {
+        Button(action: action) { toolLabel(title, symbol: symbol, showTitle: showTitle).padding(.horizontal, 2) }
+            .accessibilityLabel(title)
+            .accessibilityValue(Text(scale, format: .percent.precision(.fractionLength(0))))
+            .accessibilityIdentifier(id)
+            .help(title)
+    }
+
+    private var roomFinder: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Find room").font(.headline)
+                Spacer()
+                Button("Close") { findingRoom = false }
+                    .frame(minHeight: 44).keyboardShortcut(.cancelAction)
+            }
+            HStack {
+                Image(systemName: "magnifyingglass").accessibilityHidden(true)
+                TextField("Room name or number", text: $roomQuery)
+                    .accessibilityIdentifier("map.query")
+                    .onSubmit {
+                        let results = map.rooms(matching: roomQuery)
+                        if let match = results.first, results.count == 1 { focusRoom(match) }
+                    }
+            }
+            .padding(.horizontal, 8).frame(minHeight: 44)
+            .background(.background, in: RoundedRectangle(cornerRadius: 6))
+            let results = map.rooms(matching: roomQuery)
+            if results.isEmpty {
+                Text("No matching rooms").foregroundStyle(.secondary)
+                    .padding(.vertical, 8)
+                Spacer()
+            } else {
+                List(results) { room in
+                    Button {
+                        focusRoom(room)
+                    } label: {
+                        HStack {
+                            Text("#\(room.id + 1)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            Text(room.name)
+                            Spacer()
+                            if selectedRoom == room.id { Image(systemName: "checkmark") }
+                        }
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Room \(room.id + 1), \(room.name)")
+                    .accessibilityIdentifier("map.result.\(room.id)")
+                }
+                .listStyle(.plain)
+            }
+        }
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 14)
+        #if os(macOS)
+        .frame(minWidth: 320, idealWidth: 390, minHeight: 260, idealHeight: 460)
+        #endif
+    }
+
+    private func focusRoom(_ room: HouseExplorerRoom) {
+        findingRoom = false
+        selectedRoom = room.id
+        scale = max(scale, 0.65)
+        let offset = logicalOffset(for: room)
+        pan = CGSize(width: -offset.x * scale, height: -offset.y * scale)
+        panAtDragStart = pan
     }
 
     @ViewBuilder
     private var roomInspector: some View {
-        if let room = map.rooms.first(where: { $0.id == selectedRoom }) {
+        if let selectedRoom, let room = map.roomByID[selectedRoom] {
             HStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 7) {
                         Text(room.name)
                             .font(.headline)
+                            .accessibilityIdentifier("map.selectedRoom")
                         if room.isFirstRoom {
                             Text("START")
                                 .font(.caption2.bold())
@@ -252,7 +334,7 @@ struct HouseExplorerView: View {
                     .lineLimit(2)
             }
             .padding(.horizontal, 16)
-            .frame(minHeight: 66)
+            .frame(minHeight: 48)
             .background(Color(red: 0.08, green: 0.09, blue: 0.12))
         } else {
             Text("Tap a room to inspect it. Drag to pan and pinch or use the buttons to zoom.")
@@ -272,12 +354,10 @@ struct HouseExplorerView: View {
             return
         }
 
-        let roomByID = Dictionary(uniqueKeysWithValues: map.rooms.map { ($0.id, $0) })
         drawFloorLabels(context: &context, size: size)
 
         if !showsTriggerDetails {
             drawConnections(
-                roomByID: roomByID,
                 context: &context,
                 size: size,
                 useTriggerPoints: false)
@@ -289,26 +369,12 @@ struct HouseExplorerView: View {
         size: CGSize,
         useTriggerPoints: Bool
     ) {
-        let roomByID = Dictionary(uniqueKeysWithValues: map.rooms.map { ($0.id, $0) })
-        drawConnections(
-            roomByID: roomByID,
-            context: &context,
-            size: size,
-            useTriggerPoints: useTriggerPoints)
-    }
-
-    private func drawConnections(
-        roomByID: [Int: HouseExplorerRoom],
-        context: inout GraphicsContext,
-        size: CGSize,
-        useTriggerPoints: Bool
-    ) {
         for connection in map.connections {
             if !visibleConnectionKinds.contains(connection.kind) {
                 continue
             }
-            guard let source = roomByID[connection.sourceRoom],
-                  let destination = roomByID[connection.destinationRoom] else {
+            guard let source = map.roomByID[connection.sourceRoom],
+                  let destination = map.roomByID[connection.destinationRoom] else {
                 continue
             }
             drawConnection(
@@ -319,8 +385,10 @@ struct HouseExplorerView: View {
     }
 
     private func roomLayer(size: CGSize) -> some View {
-        ZStack {
-            ForEach(map.rooms) { room in
+        let viewport = CGRect(origin: .zero, size: size)
+        let visible = map.rooms.filter { screenRect(for: $0, size: size).intersects(viewport) }
+        return ZStack {
+            ForEach(visible) { room in
                 roomCard(room)
                     .frame(
                         width: Self.roomSize.width * scale,
@@ -329,6 +397,7 @@ struct HouseExplorerView: View {
             }
         }
         .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     private func roomCard(_ room: HouseExplorerRoom) -> some View {
@@ -441,15 +510,11 @@ struct HouseExplorerView: View {
         if scale < 0.22 {
             return
         }
-        let floors = Set(map.rooms.map(\.floor)).sorted()
-        for floor in floors {
-            let floorRooms = map.rooms.filter { $0.floor == floor }
-            guard let first = floorRooms.min(by: { $0.suite < $1.suite }) else {
-                continue
-            }
+        for first in map.floorLeaders {
             var point = screenPoint(for: first, size: size)
             point.x -= Self.roomSize.width * scale / 2 + 10
-            let label = Text("F\(floor)")
+            guard CGRect(origin: .zero, size: size).insetBy(dx: -48, dy: -20).contains(point) else { continue }
+            let label = Text("F\(first.floor)")
                 .font(.system(size: max(8, 11 * scale), weight: .bold, design: .rounded))
                 .foregroundColor(Color.white.opacity(0.5))
             context.draw(context.resolve(label), at: point, anchor: .trailing)
@@ -466,6 +531,9 @@ struct HouseExplorerView: View {
     ) {
         let sourceCenter = screenPoint(for: source, size: size)
         let destinationCenter = screenPoint(for: destination, size: size)
+        let envelope = screenRect(for: source, size: size).union(screenRect(for: destination, size: size))
+            .insetBy(dx: -100, dy: -100)
+        guard envelope.intersects(CGRect(origin: .zero, size: size)) else { return }
         let lineColor = color(for: connection.kind)
         var style = StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round)
         if connection.kind == .airControl {
@@ -643,7 +711,7 @@ struct HouseExplorerView: View {
         for room in map.rooms.reversed() {
             let hitRect = screenRect(for: room, size: size).insetBy(dx: -5, dy: -5)
             if hitRect.contains(point) {
-                selectedRoom = room.id
+                focusRoom(room)
                 return
             }
         }
@@ -654,7 +722,7 @@ struct HouseExplorerView: View {
             return
         }
         scale = fitScale(for: size)
-        scaleAtMagnifyStart = scale
+        pinchStart = nil
         pan = .zero
         panAtDragStart = .zero
     }
@@ -669,13 +737,11 @@ struct HouseExplorerView: View {
         }
         let fitted = fitScale(for: size)
         scale = fitted
-        if scale < 0.18 {
-            scale = 0.18
-        }
-        scaleAtMagnifyStart = scale
+        scale = max(scale, min(0.55, size.width / (Self.roomStep.width * 3)))
+        pinchStart = nil
         pan = .zero
         if let selectedRoom,
-           let room = map.rooms.first(where: { $0.id == selectedRoom }) {
+           let room = map.roomByID[selectedRoom] {
             let offset = logicalOffset(for: room)
             pan = CGSize(width: -offset.x * scale, height: -offset.y * scale)
         }
@@ -684,18 +750,23 @@ struct HouseExplorerView: View {
 
     private func fitScale(for size: CGSize) -> CGFloat {
         let bounds = mapBounds
-        let horizontalScale = max(0.01, (size.width - 84) / bounds.width)
-        let verticalScale = max(0.01, (size.height - 64) / bounds.height)
-        return clampedScale(min(horizontalScale, verticalScale))
+        let horizontalScale = max(1, size.width - 24) / bounds.width
+        let verticalScale = max(1, size.height - 24) / bounds.height
+        return min(4, horizontalScale, verticalScale)
     }
 
     private func zoom(by factor: CGFloat) {
-        scale = clampedScale(scale * factor)
-        scaleAtMagnifyStart = scale
+        setZoom(scale * factor, from: (scale, pan), anchor: .zero)
+        panAtDragStart = pan
+    }
+
+    private func setZoom(_ proposed: CGFloat, from start: (scale: CGFloat, pan: CGSize), anchor: CGPoint) {
+        scale = clampedScale(proposed)
+        pan = HouseMapZoom.pan(start.pan, from: start.scale, to: scale, around: anchor)
     }
 
     private func clampedScale(_ proposed: CGFloat) -> CGFloat {
-        max(0.045, min(4, proposed))
+        max(min(0.045, fitScale(for: viewportSize)), min(4, proposed))
     }
 
     private var showsTriggerDetails: Bool {
@@ -705,10 +776,7 @@ struct HouseExplorerView: View {
     private var mapBounds: (
         minFloor: Int, maxFloor: Int, minSuite: Int, width: CGFloat, height: CGFloat
     ) {
-        let minFloor = map.rooms.map(\.floor).min() ?? 0
-        let maxFloor = map.rooms.map(\.floor).max() ?? 0
-        let minSuite = map.rooms.map(\.suite).min() ?? 0
-        let maxSuite = map.rooms.map(\.suite).max() ?? 0
+        let (minFloor, maxFloor, minSuite, maxSuite) = map.extents
         let width = CGFloat(maxSuite - minSuite) * Self.roomStep.width + Self.roomSize.width
         let height = CGFloat(maxFloor - minFloor) * Self.roomStep.height + Self.roomSize.height
         return (minFloor, maxFloor, minSuite, max(1, width), max(1, height))
@@ -724,12 +792,7 @@ struct HouseExplorerView: View {
     }
 
     private func connectionSummary(for roomID: Int) -> String {
-        var counts: [HouseExplorerConnectionKind: Int] = [:]
-        for connection in map.connections {
-            if connection.sourceRoom == roomID || connection.destinationRoom == roomID {
-                counts[connection.kind, default: 0] += 1
-            }
-        }
+        let counts = map.linkCounts[roomID] ?? [:]
         if counts.isEmpty {
             return "No mapped links"
         }
@@ -749,26 +812,13 @@ struct HouseExplorerView: View {
         return "Room \(room.id + 1) • Floor \(room.floor), Suite \(room.suite)"
     }
 
-    private func toggleConnectionKind(_ kind: HouseExplorerConnectionKind) {
-        if visibleConnectionKinds.contains(kind) {
-            visibleConnectionKinds.remove(kind)
-        } else {
-            visibleConnectionKinds.insert(kind)
+    private func colorName(for kind: HouseExplorerConnectionKind) -> String {
+        switch kind {
+        case .stairs: return "Orange"
+        case .duct: return "Blue"
+        case .airControl: return "Mint"
+        case .passage: return "Purple"
         }
-    }
-
-    private func connectionVisibilityIcon(for kind: HouseExplorerConnectionKind) -> String {
-        if visibleConnectionKinds.contains(kind) {
-            return "checkmark.circle.fill"
-        }
-        return "circle"
-    }
-
-    private func connectionVisibilityOpacity(for kind: HouseExplorerConnectionKind) -> Double {
-        if visibleConnectionKinds.contains(kind) {
-            return 1
-        }
-        return 0.55
     }
 
     private func color(for kind: HouseExplorerConnectionKind) -> Color {
