@@ -154,6 +154,18 @@ final class Glider4AccuracyTests: XCTestCase {
         XCTAssertNil(play.g4PickupCaption)
     }
 
+    func testLegacyCollectedTrickRearmsFromOriginalRoomRecord() throws {
+        let play = try fixture([.init(objectIs: 19,
+            bounds: QDRect(x: 210, y: 160, width: 36, height: 35), amount: 175)])
+        // Old releases persisted this visit-only bonus as a collected PRO prize.
+        let spot = try XCTUnwrap(play.hotSpots.first { $0.action == GC.rewardIt })
+        let slot = play.masterObjects[spot.who].objectNum
+        XCTAssertTrue(play.setObjectState(room: 0, object: slot, action: 0, local: spot.who))
+        play.readyLevel()
+        play.stepFrame()
+        XCTAssertEqual(play.theScore, 175)
+    }
+
     func testLightSwitchUsesTheHouseRectangleAndStaysOnAfterReturning() throws {
         let play = try fixture([
             .init(objectIs: 24, bounds: QDRect(x: 150, y: 163, width: 90, height: 30)),

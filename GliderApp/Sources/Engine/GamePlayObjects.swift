@@ -52,7 +52,12 @@ extension GamePlay {
             master.theObject = obj
             let index = masterObjects.count
             masterObjects.append(master)
-            if which == GC.centralRoom, rt.isValid(room: roomNum, index: n) {
+            // A saved G4 trick bonus may carry the spent state from an
+            // older conversion. Its authored amount resets on each entry.
+            let isVisitBonus = isGlider4Era && obj?.what == ObjectWhat.invisBonus
+                && rt.glider4Rooms.indices.contains(roomNum)
+                && rt.glider4Rooms[roomNum].objects[n]?.objectIs == 19
+            if which == GC.centralRoom, isVisitBonus || rt.isValid(room: roomNum, index: n) {
                 masterObjects[index].hotNum = createActiveRects(index)
             }
             if which == GC.centralRoom {

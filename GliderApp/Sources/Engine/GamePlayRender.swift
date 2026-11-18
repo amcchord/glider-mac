@@ -146,6 +146,11 @@ extension GamePlay {
         let isLit = numLights > 0
         if wasLit != isLit {
             redrawRoomAppearance()
+            // Trip.c UpdateOutletsLighting: at the end of each zap the
+            // outlet restores either its lit face or the dark wall.
+            for i in dinahs.indices where dinahs[i].type == ObjectWhat.outlet && dinahs[i].room == thisRoomNumber {
+                dinahs[i].hVel = numLights
+            }
             shadowVisible = rt.shadowVisible(thisRoom)
         }
     }
