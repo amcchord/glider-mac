@@ -2,11 +2,11 @@ import SwiftUI
 
 struct MobileGameView: View {
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject var model: MobileAppModel
     @ObservedObject var session: GameSession
     @StateObject private var keyboardPresence = KeyboardPresence()
     @StateObject private var touch = TouchControlsModel()
-    @StateObject private var gameController = GameControllerInput()
 
     var body: some View {
         GeometryReader { geo in
@@ -42,7 +42,11 @@ struct MobileGameView: View {
         .defersSystemGestures(on: .all)
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
-            gameController.attach(session: session, controlsModel: touch)
+            if scenePhase == .active { attachController() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { attachController() }
+            else { GameControllerInput.shared.detach(session: session) }
         }
         .onChange(of: keyboardPresence.isConnected) { _, _ in
             session.clearInput(.touch)
@@ -52,7 +56,13 @@ struct MobileGameView: View {
         }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
-            gameController.detach()
+            GameControllerInput.shared.detach(session: session)
+        }
+    }
+
+    private func attachController() {
+        GameControllerInput.shared.attach(session: session) { [weak touch] zones in
+            touch?.setActiveZones(zones, for: .gamepad)
         }
     }
 

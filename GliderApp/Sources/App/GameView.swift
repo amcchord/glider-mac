@@ -280,8 +280,12 @@ struct GameScreenRepresentable: NSViewRepresentable {
                 self?.handleKey(event, down: false)
             }
             view.onInputLost = { [weak self] in self?.clear() }
+            view.onWindowActive = { [weak self] in
+                if let self { GameControllerInput.shared.attach(session: self.session) }
+            }
             view.onWindowInactive = { [weak self] in
                 guard let self else { return }
+                GameControllerInput.shared.detach(session: self.session)
                 self.clear()
                 if case .playing = self.session.phase { self.session.togglePause() }
             }
@@ -289,8 +293,10 @@ struct GameScreenRepresentable: NSViewRepresentable {
 
         func update(session: GameSession, view: PixelScreenNSView) {
             if self.session !== session {
+                GameControllerInput.shared.detach(session: self.session)
                 clear()
                 self.session = session
+                if view.window?.isKeyWindow == true { GameControllerInput.shared.attach(session: session) }
                 wasPlaying = false
             }
             if case .playing = session.phase {

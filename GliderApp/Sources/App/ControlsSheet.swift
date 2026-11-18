@@ -37,6 +37,10 @@ struct ControlsSheet: View {
             }
 
             if !feedback.isEmpty { Text(feedback).font(.caption) }
+            Divider()
+            Text("Gamepad").font(.headline)
+            Text("Move with the stick or D-pad. Use either trigger to energize, a shoulder button to fire, and Menu to pause.")
+                .font(.caption).foregroundStyle(.secondary)
             HStack {
                 Button("Reset to Defaults") {
                     stopRecording()

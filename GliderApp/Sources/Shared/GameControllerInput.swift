@@ -4,14 +4,18 @@ import GameController
 /// Bridges every connected controller into the same logical zones used by
 /// touch and keyboard input. Scanning all controllers on each event also
 /// makes simultaneous controllers combine naturally.
-final class GameControllerInput: ObservableObject {
+final class GameControllerInput {
+    static let shared = GameControllerInput()
+    private let controllers: () -> [GCController]
     private weak var session: GameSession?
-    private weak var controlsModel: TouchControlsModel?
+    private var showZones: ((Set<TouchZone>) -> Void)?
     private var observers: [NSObjectProtocol] = []
     private var phaseObservation: AnyCancellable?
     private var blockedUntilRelease = Set<TouchZone>()
 
-    init() {
+    init(controllers: @escaping () -> [GCController] = GCController.controllers, observeConnections: Bool = true) {
+        self.controllers = controllers
+        guard observeConnections else { return }
         let center = NotificationCenter.default
         observers.append(center.addObserver(
             forName: .GCControllerDidConnect, object: nil, queue: .main
@@ -26,7 +30,7 @@ final class GameControllerInput: ObservableObject {
             self?.controllerChanged()
         })
 
-        for controller in GCController.controllers() {
+        for controller in controllers() {
             configure(controller)
         }
     }
@@ -37,28 +41,33 @@ final class GameControllerInput: ObservableObject {
         }
     }
 
-    func attach(session: GameSession, controlsModel: TouchControlsModel) {
+    func attach(session: GameSession, showZones: ((Set<TouchZone>) -> Void)? = nil) {
+        if self.session === session { return }
+        if let previous = self.session { detach(session: previous) }
         self.session = session
-        self.controlsModel = controlsModel
+        self.showZones = showZones
+        blockedUntilRelease = heldZones()
         phaseObservation = session.$phase.sink { [weak self] phase in
             guard let self else { return }
             if case .playing = phase { return }
             self.blockedUntilRelease = self.heldZones()
-            self.controlsModel?.clear(.gamepad)
+            self.showZones?([])
         }
-        for controller in GCController.controllers() {
+        for controller in controllers() {
             configure(controller)
         }
         publishCurrentState()
     }
 
-    func detach() {
-        session?.clearInput(.gamepad)
-        controlsModel?.clear(.gamepad)
+    func detach(session: GameSession) {
+        // A window resigning late must not detach the newly focused window.
+        guard self.session === session else { return }
+        session.clearInput(.gamepad)
+        showZones?([])
         phaseObservation = nil
         blockedUntilRelease.removeAll()
-        session = nil
-        controlsModel = nil
+        self.session = nil
+        showZones = nil
     }
 
     private func configure(_ controller: GCController) {
@@ -113,7 +122,7 @@ final class GameControllerInput: ObservableObject {
         }
     }
 
-    private func controllerChanged() {
+    func controllerChanged() {
         guard session != nil else { return }
         publishCurrentState()
     }
@@ -123,19 +132,19 @@ final class GameControllerInput: ObservableObject {
         guard session?.acceptsGameplayInput == true else {
             blockedUntilRelease = held
             session?.clearInput(.gamepad)
-            controlsModel?.clear(.gamepad)
+            showZones?([])
             return
         }
         blockedUntilRelease.formIntersection(held)
         let zones = held.subtracting(blockedUntilRelease)
         let controls = ControlZoneSnapshot(activeZones: zones)
         session?.setInput(controls, source: .gamepad)
-        controlsModel?.setActiveZones(zones, for: .gamepad)
+        showZones?(zones)
     }
 
     private func heldZones() -> Set<TouchZone> {
         var zones = Set<TouchZone>()
-        for controller in GCController.controllers() {
+        for controller in controllers() {
             zones.formUnion(activeZones(for: controller))
         }
         return zones
