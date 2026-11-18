@@ -11,6 +11,12 @@ and acceptance evidence are tracked in [the checklist](docs/progress/QUALITY.md)
 and [the simulator captures](evidence/2026-11-17/README.md). User-facing
 changes and tester instructions are in [the release notes](docs/releases/1.5.md).
 
+[GitHub release v1.5](https://github.com/amcchord/glider-mac/releases/tag/v1.5)
+contains the notarized universal Mac app. Mobile build **1.5 (202611180015)**
+is valid and in internal TestFlight testing. External beta review and public
+App Store submission were not requested. The next check is physical-device
+play on the Duo, particularly thumb reach near the fold.
+
 Use Xcode 27.1 or later for iPhone Duo. With local Xcode 27.2, install the
 Duo-specific iOS 27.2 runtime in addition to the standard iOS runtime.
 Device Hub changes the physical pose. The GitHub Duo workflow covers touch

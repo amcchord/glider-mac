@@ -230,3 +230,41 @@ The concurrent App Store preparation was independently committed as `425d74e`
 and pushed; its privacy manifest is included in this archive. The only remaining
 unrelated tracked edit is `Tools/glidertools/__init__.py`. Next action: user
 play-testing of 1.4, including real keyboard attach/detach and touch comfort.
+
+## 2026-11-17 — Glider 1.5 quality and Duo release
+
+Updated the main checkout from GitHub to `d1005fe`. Parallel review branches
+covered Duo layouts, original gameplay, and house persistence/editor/map
+behavior. The integration checkout handled controls, audio, accessibility,
+verification and releases. Xcode was updated locally to 27.2 (27B52) with
+the iOS 27.1 and both iOS 27.2 simulator variants.
+
+The release revision is `d82016b`, tagged `v1.5`. Verified 135 macOS-hosted
+tests, 11 on iPhone 17 Pro, 11 on iPad Pro 11-inch, and 9 each on Duo 27.1
+and 27.2. Device Hub host-key testing confirmed persistent bindings, pause,
+and input isolation at results. The same flight survived all four Duo poses.
+See [the completed checklist](QUALITY.md), [release notes](../releases/1.5.md)
+and [captured evidence](../../evidence/2026-11-17/README.md).
+
+Mac: Apple accepted notarization submission
+`eb823fd3-b2db-4614-8eee-29a025d9ce20`. Verified both Intel and Apple
+silicon architectures, the stapled ticket and Gatekeeper acceptance.
+Downloaded the published [GitHub release](https://github.com/amcchord/glider-mac/releases/tag/v1.5)
+and matched its SHA-256 to the local signed artifact:
+`d7aadea140764b4fd51a82ccb0c38a7494edb7cab68071c739eb8e3cc4f56207`.
+
+Mobile: archived and uploaded 1.5 (202611180015), iOS 17+, device families
+1 and 2, to the existing TestFlight app. Prior local archives, the previous
+GitHub release, and the pre-existing asset-tool edit were preserved. Rollback:
+reinstall the previous Mac release or select the prior available TestFlight
+build; if necessary, rebuild the previous revision with a new build number.
+
+Apple confirmed mobile build `5ada940b-bb0d-4afe-81f5-2c55c7e3f1c9` as
+`VALID / IN_BETA_TESTING` for the existing internal testers. External state
+remains `READY_FOR_BETA_SUBMISSION`. No public submission or tester-group
+changes were made. Next action: physical-device playtesting, particularly
+thumb reach near the fold.
+
+Verified the en-US TestFlight testing notes after posting. The independent
+[GitHub acceptance run](https://github.com/amcchord/glider-mac/actions/runs/44205783531)
+passed both test stages (Duo interface and companion iPad keyboard).
