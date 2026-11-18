@@ -11,8 +11,8 @@ final class PixelScreenUIView: UIView {
         isUserInteractionEnabled = false
         layer.magnificationFilter = .nearest
         layer.minificationFilter = .nearest
-        // MobileGameView gives this view the exact source aspect ratio, so
-        // fill it without a second aspect-fit or rounding pass.
+        // TouchLayout sizes the viewport. A laptop fold uses its full upper
+        // pane: resize the whole room without clipping either exit or the floor.
         layer.contentsGravity = .resize
         // The native status bar has its own height; only scale the room.
         layer.contentsRect = CGRect(x: 0, y: CGFloat(GC.scoreboardTall) / 342,

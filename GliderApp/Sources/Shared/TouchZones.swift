@@ -87,6 +87,11 @@ struct TouchLayout: Equatable {
         var result = TouchLayout(size: size)
         result.reserved = divisions + occlusions
         let regions = MobileDisplayRegions(size: size, divisions: divisions, occlusions: occlusions)
+        if let panes = regions.panes, panes.horizontal {
+            result.roomRect = regions.unobstructed(panes.first)
+            result.layoutLaptopDeck(in: regions.unobstructed(panes.second), keyboardAttached: keyboardAttached)
+            return result
+        }
         let usable = regions.unobstructed(regions.bounds)
         guard !usable.isEmpty else { return result }
         let density = max(1, displayScale)
@@ -98,18 +103,11 @@ struct TouchLayout: Equatable {
         var below = usable.width < usable.height
         if usable.height >= 440 { below = usable.width < usable.height * 1.3 }
         if let panes = regions.panes {
-            // The room never spans a fold. Keep both thumbs on their physical
-            // sides when held like a book; in laptop pose use the lower half.
+            // In book pose keep both thumbs on their physical sides.
             stage = regions.unobstructed(panes.first)
-            if panes.horizontal {
-                pads = regions.unobstructed(panes.second)
-                below = false
-            } else {
-                below = true
-            }
+            below = true
         }
 
-        let isLaptop = regions.panes?.horizontal == true
         var stackedAtSides = false
         if !keyboardAttached {
             if below {
@@ -124,10 +122,6 @@ struct TouchLayout: Equatable {
                                           pads.maxX - panes.second.minX)
                     result.padWidth = max(0, result.padWidth)
                 }
-            } else if isLaptop {
-                let height = min(300, pads.height)
-                pads = CGRect(x: pads.minX, y: pads.midY - height / 2, width: pads.width, height: height)
-                result.padWidth = min(180, max(44, pads.width * 0.25), pads.width / 2)
             } else {
                 stackedAtSides = true
                 let gutter = min(48, stage.width * 0.25)
@@ -150,7 +144,7 @@ struct TouchLayout: Equatable {
         let height = CGFloat(GC.tileHigh)
         func align(_ value: CGFloat) -> CGFloat { (value * density).rounded(.down) / density }
 
-        if let panes = regions.panes, !panes.horizontal {
+        if let panes = regions.panes {
             // Book pose has two narrow pages. Put the intact room on one
             // page and the instruments on the other, above the resting thumbs.
             // Rounding to an integer scale here loses up to a third of a page.
@@ -203,6 +197,34 @@ struct TouchLayout: Equatable {
             result.padBounds = pads
         }
         return result
+    }
+
+    /// The fold separates a dedicated room display from the lower instruments.
+    /// Removing touch controls must not move the room or bring the HUD upstairs.
+    private mutating func layoutLaptopDeck(in deck: CGRect, keyboardAttached: Bool) {
+        guard !deck.isEmpty else { return }
+        var header: CGFloat = 56
+        if deck.width < 490 { header = 88 }
+        if deck.width < 360 { header = 132 }
+        scoreboardRect = CGRect(x: deck.minX, y: deck.minY, width: deck.width, height: min(header, deck.height))
+        showsMetricLabels = true
+        guard !keyboardAttached else { return }
+
+        padWidth = min(180, max(44, deck.width / 4), deck.width / 2)
+        var bank = deck
+        let minimumBankHeight: CGFloat = 3 * 44
+        if deck.height >= header + minimumBankHeight {
+            bank = deck.divided(atDistance: header, from: .minYEdge).remainder
+        } else {
+            // A short window has no space for a strip above three touch rows.
+            // Keep the three-row scoreboard between the two thumb columns.
+            padWidth = min(padWidth, max(44, (deck.width - 220) / 2))
+            let height = min(132, deck.height)
+            scoreboardRect = CGRect(x: deck.minX + padWidth, y: deck.midY - height / 2,
+                                    width: deck.width - 2 * padWidth, height: height)
+        }
+        let height = min(300, bank.height)
+        padBounds = CGRect(x: bank.minX, y: bank.midY - height / 2, width: bank.width, height: height)
     }
 
     func acceptsTouch(at point: CGPoint) -> Bool {

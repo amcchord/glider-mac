@@ -10,12 +10,16 @@ final class TouchZoneTests: XCTestCase {
     private let thumbZones: [TouchZone] = [.fireLeft, .moveLeft, .energizeLeft,
                                            .fireRight, .moveRight, .energizeRight]
 
-    private func assertFits(_ layout: TouchLayout, outside obstacles: [CGRect] = [],
+    private func assertFits(_ layout: TouchLayout, outside obstacles: [CGRect] = [], fullPaneRoom: CGRect? = nil,
                             file: StaticString = #filePath, line: UInt = #line) {
         let bounds = CGRect(origin: .zero, size: layout.size)
         XCTAssertTrue(bounds.contains(layout.gameRect), file: file, line: line)
-        XCTAssertEqual(layout.roomRect.width / layout.roomRect.height, 512 / 322.0,
-                       accuracy: 0.0001, file: file, line: line)
+        if let fullPaneRoom {
+            XCTAssertEqual(layout.roomRect, fullPaneRoom, file: file, line: line)
+        } else {
+            XCTAssertEqual(layout.roomRect.width / layout.roomRect.height, 512 / 322.0,
+                           accuracy: 0.0001, file: file, line: line)
+        }
         for obstacle in obstacles {
             XCTAssertTrue(layout.roomRect.intersection(obstacle).isEmpty, file: file, line: line)
             XCTAssertTrue(layout.scoreboardRect.intersection(obstacle).isEmpty, file: file, line: line)
@@ -26,7 +30,8 @@ final class TouchZoneTests: XCTestCase {
             XCTAssertTrue(bounds.contains(rect), file: file, line: line)
             XCTAssertGreaterThanOrEqual(rect.width, 43.999, file: file, line: line)
             XCTAssertGreaterThanOrEqual(rect.height, 43.999, file: file, line: line)
-            XCTAssertFalse(rect.intersects(layout.gameRect), file: file, line: line)
+            XCTAssertTrue(rect.intersection(layout.roomRect).isEmpty, file: file, line: line)
+            XCTAssertTrue(rect.intersection(layout.scoreboardRect).isEmpty, file: file, line: line)
             for obstacle in obstacles {
                 XCTAssertTrue(rect.intersection(obstacle).isEmpty, file: file, line: line)
             }
@@ -77,16 +82,35 @@ final class TouchZoneTests: XCTestCase {
         }
     }
 
-    func testLaptopFoldUsesUpperRoomAndLowerThumbControls() {
+    func testLaptopFillsUpperPaneAndMovesEntireScoreboardBelowFold() {
         let size = CGSize(width: 669, height: 951)
         let hinge = CGRect(x: -20, y: 455.5, width: 730, height: 40)
         let camera = CGRect(x: 260, y: 902, width: 46, height: 54)
-        let flight = TouchLayout.standard(for: size, displayScale: 3,
-                                          divisions: [hinge], occlusions: [camera])
-        assertFits(flight, outside: [hinge, camera])
-        XCTAssertLessThanOrEqual(flight.gameRect.maxY, hinge.minY)
-        XCTAssertGreaterThanOrEqual(flight.rect(of: .fireRight).minY, hinge.maxY)
-        XCTAssertGreaterThanOrEqual(flight.rect(of: .fireLeft).minY, hinge.maxY)
+        for keyboard in [false, true] {
+            let flight = TouchLayout.standard(for: size, displayScale: 3, keyboardAttached: keyboard,
+                                              divisions: [hinge], occlusions: [camera])
+            assertFits(flight, outside: [hinge, camera], fullPaneRoom:
+                        CGRect(x: 0, y: 0, width: size.width, height: hinge.minY))
+            XCTAssertGreaterThanOrEqual(flight.scoreboardRect.minY, hinge.maxY)
+            XCTAssertGreaterThanOrEqual(flight.scoreboardHeight, 44)
+            if keyboard {
+                XCTAssertEqual(flight.padWidth, 0)
+            } else {
+                XCTAssertGreaterThanOrEqual(flight.padTop, flight.scoreboardRect.maxY)
+            }
+        }
+    }
+
+    func testShortLaptopDeckFitsCountersBetweenThumbsAndKeepsCameraClear() {
+        let size = CGSize(width: 400, height: 450)
+        let hinge = CGRect(x: 0, y: 270, width: 400, height: 20)
+        let camera = CGRect(x: 180, y: 0, width: 40, height: 24)
+        let flight = TouchLayout.standard(for: size, divisions: [hinge], occlusions: [camera])
+        assertFits(flight, outside: [hinge, camera], fullPaneRoom: CGRect(x: 0, y: 24, width: 400, height: 246))
+        XCTAssertGreaterThanOrEqual(flight.padTop, hinge.maxY)
+        XCTAssertGreaterThanOrEqual(flight.scoreboardRect.minY, hinge.maxY)
+        XCTAssertGreaterThanOrEqual(flight.scoreboardRect.width, 220)
+        XCTAssertEqual(flight.scoreboardHeight, 132)
     }
 
     func testReservedAreasAndReleasedPreResizeTouchesCannotPauseOrMove() {

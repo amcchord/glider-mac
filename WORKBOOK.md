@@ -4,6 +4,13 @@ Native Swift Glider PRO / Glider 4 for macOS, iPhone, and iPad. Engine behavior
 is checked against the original C and Pascal under `Reference/`; build and
 release commands are in `AGENTS.md` and `Tools/testflight.sh`.
 
+## Since 1.5
+
+In iPhone Duo laptop mode, the upper pane is entirely for the room. The
+scoreboard, Pause, and touch controls use the lower pane.
+[Simulator screenshot](evidence/2026-11-17/duo-laptop-fullscreen.png).
+This change is not in TestFlight build 202611180015.
+
 ## Version 1.5 — 2026-11-17
 
 The release pass started at `d1005fe`. The implementation, repeated findings,

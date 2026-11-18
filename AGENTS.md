@@ -217,6 +217,10 @@ Everything both platforms need, Foundation/AVFoundation only:
   On Duo build with Xcode 27.1 or later. Read the window's actual division
   and occlusion regions. Never infer a fold from a device name or aspect
   ratio. Both closed and fully open displays may have no division.
+  With a horizontal fold (laptop mode), the complete room raster fills
+  the unobstructed upper pane without cropping. Put the native scoreboard
+  and Pause on the lower pane with the touch controls; attaching a keyboard
+  hides only the pads. Keep other poses at the original room aspect ratio.
   Controls stay outside the room and remain usable while rotating or folding.
   `MobileAppModel` (in `MobileRootView.swift`)
   routes picker / game; there is no editor on iOS. The picker lists
