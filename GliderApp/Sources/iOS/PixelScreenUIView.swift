@@ -29,16 +29,17 @@ final class PixelScreenUIView: UIView {
     }
 }
 
-/// Bridges the frame buffer into SwiftUI.
+/// Bridges the frame buffer into SwiftUI, observing only the frame store so
+/// 30 Hz frame updates never re-evaluate controls, HUD, or menus.
 struct GameScreenView: UIViewRepresentable {
-    @ObservedObject var session: GameSession
+    @ObservedObject var frameStore: GameSession.FrameStore
 
     func makeUIView(context: Context) -> PixelScreenUIView {
         PixelScreenUIView(frame: .zero)
     }
 
     func updateUIView(_ uiView: PixelScreenUIView, context: Context) {
-        if let frame = session.frame {
+        if let frame = frameStore.image {
             uiView.present(frame)
         }
     }

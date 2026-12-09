@@ -39,10 +39,13 @@ struct MobileDisplayRegions {
                 first = CGRect(x: 0, y: 0, width: cut.minX, height: size.height)
                 second = CGRect(x: cut.maxX, y: 0, width: size.width - cut.maxX, height: size.height)
             }
-            // A resized window can end just a few points beyond the hinge.
-            // Never assign the room or a bank of buttons to an unusable sliver.
-            if min(first.width, second.width) < 120 || min(first.height, second.height) < 144 {
-                if first.width * first.height >= second.width * second.height {
+            // A resized window or corner occlusion can leave one pane too small
+            // to hold a room or usable bank of controls. Evaluate minimums after
+            // subtracting occlusions so a camera never collapses a live pane.
+            let clearFirst = unobstructed(first)
+            let clearSecond = unobstructed(second)
+            if min(clearFirst.width, clearSecond.width) < 120 || min(clearFirst.height, clearSecond.height) < 144 {
+                if clearFirst.width * clearFirst.height >= clearSecond.width * clearSecond.height {
                     bounds = first
                 } else {
                     bounds = second
@@ -61,13 +64,28 @@ struct MobileDisplayRegions {
         for obstacle in occlusions {
             let cut = region.intersection(obstacle)
             guard !cut.isNull, !cut.isEmpty else { continue }
-            let candidates = [
-                CGRect(x: region.minX, y: region.minY, width: region.width, height: cut.minY - region.minY),
-                CGRect(x: region.minX, y: cut.maxY, width: region.width, height: region.maxY - cut.maxY),
-                CGRect(x: region.minX, y: region.minY, width: cut.minX - region.minX, height: region.height),
-                CGRect(x: cut.maxX, y: region.minY, width: region.maxX - cut.maxX, height: region.height)
-            ]
-            region = candidates.max { $0.width * $0.height < $1.width * $1.height } ?? .zero
+            let above = CGRect(x: region.minX, y: region.minY, width: region.width, height: cut.minY - region.minY)
+            let below = CGRect(x: region.minX, y: cut.maxY, width: region.width, height: region.maxY - cut.maxY)
+            let left = CGRect(x: region.minX, y: region.minY, width: cut.minX - region.minX, height: region.height)
+            let right = CGRect(x: cut.maxX, y: region.minY, width: region.maxX - cut.maxX, height: region.height)
+            let candidates = [above, below, left, right]
+
+            // A shallow corner camera or status cutout tucked along the top or
+            // bottom edge should trim a slim horizontal band rather than slicing
+            // a full-height edge column that pushes one thumb bank off its bezel.
+            let topBand = cut.maxY - region.minY
+            let bottomBand = region.maxY - cut.minY
+            let maxShallowBand = min(96, region.height * 0.22)
+            let isCompactWidth = cut.width <= region.width * 0.35
+            if isCompactWidth && (cut.minY - region.minY) <= 16 && topBand <= maxShallowBand
+                && topBand <= max(cut.width, 44) * 1.6 && below.height > 0 {
+                region = below
+            } else if isCompactWidth && (region.maxY - cut.maxY) <= 16 && bottomBand <= maxShallowBand
+                && bottomBand <= max(cut.width, 44) * 1.6 && above.height > 0 {
+                region = above
+            } else {
+                region = candidates.max { $0.width * $0.height < $1.width * $1.height } ?? .zero
+            }
         }
         return region
     }

@@ -19,11 +19,24 @@ enum TouchPad: Hashable {
     case none
 }
 
+/// Pure geometry edge insets (in physical left/right coordinates) so full-bleed
+/// touch pads can extend to physical screen bezels while keeping icons and room
+/// content clear of camera islands and rounded corners.
+struct TouchEdgeInsets: Equatable {
+    var leading: CGFloat = 0
+    var trailing: CGFloat = 0
+    var top: CGFloat = 0
+    var bottom: CGFloat = 0
+
+    static let zero = TouchEdgeInsets()
+}
+
 /// Device-independent interpretation of the six visible control zones.
 /// Keyboard and gamepad mappings use the same direction/energize smarts as
 /// touch: an explicit movement hold wins over an energize button's edge.
 struct ControlZoneSnapshot: Equatable {
     var activeZones: Set<TouchZone> = []
+    var neutralEnergizeHeld: Bool = false
 
     private var explicitMoveLeftHeld: Bool { activeZones.contains(.moveLeft) }
     private var explicitMoveRightHeld: Bool { activeZones.contains(.moveRight) }
@@ -46,7 +59,7 @@ struct ControlZoneSnapshot: Equatable {
     }
 
     var energizeHeld: Bool {
-        activeZones.contains(.energizeLeft) || activeZones.contains(.energizeRight)
+        neutralEnergizeHeld || activeZones.contains(.energizeLeft) || activeZones.contains(.energizeRight)
     }
 
     var fireHeld: Bool {
@@ -61,8 +74,10 @@ struct TouchLayout: Equatable {
     var padWidth: CGFloat = 0
     private var padBounds: CGRect = .zero
     private var reserved: [CGRect] = []
-    private var fireFraction: CGFloat = 1 / 3
-    private var energizeFraction: CGFloat = 2 / 3
+    private var safeEdgeInsets: TouchEdgeInsets = .zero
+    private var isLowerBank = false
+    private var fireFraction: CGFloat = 0.27
+    private var energizeFraction: CGFloat = 0.73
     var roomRect: CGRect = .zero
     var scoreboardRect: CGRect = .zero
     var showsMetricLabels = false
@@ -77,65 +92,123 @@ struct TouchLayout: Equatable {
 
     static let pauseTapMaxDuration: TimeInterval = 0.4
     static let pauseTapMaxDrift: CGFloat = 24
+    static let pauseTapEdgeBuffer: CGFloat = 12
 
-    /// The size is the safe, local window, not the physical device. Reserved
-    /// regions also use local coordinates and already include system margins.
+    /// The size is the local window canvas (which may bleed into horizontal
+    /// safe areas when `safeEdgeInsets` is provided). Reserved regions use the
+    /// same local coordinate space.
     static func standard(
         for size: CGSize, displayScale: CGFloat = 2, keyboardAttached: Bool = false,
-        divisions: [CGRect] = [], occlusions: [CGRect] = []
+        divisions: [CGRect] = [], occlusions: [CGRect] = [],
+        safeEdgeInsets: TouchEdgeInsets = .zero
     ) -> TouchLayout {
         var result = TouchLayout(size: size)
         result.reserved = divisions + occlusions
+        result.safeEdgeInsets = safeEdgeInsets
         let regions = MobileDisplayRegions(size: size, divisions: divisions, occlusions: occlusions)
         if let panes = regions.panes, panes.horizontal {
-            result.roomRect = regions.unobstructed(panes.first)
-            result.layoutLaptopDeck(in: regions.unobstructed(panes.second), keyboardAttached: keyboardAttached)
-            return result
+            let upperPane = regions.unobstructed(panes.first)
+            let deck = regions.unobstructed(panes.second)
+            if Self.canUseLaptopDeck(upperPane: upperPane, deck: deck, keyboardAttached: keyboardAttached) {
+                result.roomRect = Self.laptopRoomRect(in: upperPane)
+                result.layoutLaptopDeck(in: deck, keyboardAttached: keyboardAttached)
+                return result
+            }
         }
         let usable = regions.unobstructed(regions.bounds)
         guard !usable.isEmpty else { return result }
         let density = max(1, displayScale)
         var stage = usable
         var pads = usable
-        let spacious = usable.height >= 520
+        var spacious = min(usable.width, usable.height) >= 520
         // In short, nearly square windows a lower bank would take most of
         // the height. Side controls leave substantially more room to fly.
         var below = usable.width < usable.height
         if usable.height >= 440 { below = usable.width < usable.height * 1.3 }
-        if let panes = regions.panes {
+        if let panes = regions.panes, !panes.horizontal {
             // In book pose keep both thumbs on their physical sides.
             stage = regions.unobstructed(panes.first)
             below = true
+        } else if regions.panes != nil {
+            // Horizontal fold fell back because the lower deck was too narrow
+            // or short; lay out cleanly inside the larger usable pane.
+            let fallback = regions.preferredPane
+            guard !fallback.isEmpty else { return result }
+            stage = fallback
+            pads = fallback
+            spacious = min(fallback.width, fallback.height) >= 520
+            below = fallback.width < fallback.height
+            if fallback.height >= 440 { below = fallback.width < fallback.height * 1.3 }
         }
+        result.isLowerBank = below
 
         var stackedAtSides = false
         if !keyboardAttached {
             if below {
-                let padHeight = min(300, max(132, pads.height * 0.30), pads.height)
-                let bottomGap = min(28, max(0, (pads.height - padHeight) * 0.08))
-                pads.origin.y = pads.maxY - bottomGap - padHeight
-                pads.size.height = padHeight
-                stage.size.height = max(0, pads.minY - stage.minY - 12)
-                result.padWidth = min(180, max(44, pads.width * 0.25), pads.width / 2)
-                if let panes = regions.panes {
+                // Anchor the lower bank to the physical bottom bounds before
+                // avoiding any occlusion that actually overlaps the bank, so a
+                // top-corner camera never pulls the bottom thumbs inward.
+                var bankRegion = regions.bounds
+                if regions.panes?.horizontal == true {
+                    bankRegion = pads
+                }
+                let padHeight = min(300, max(132, bankRegion.height * 0.32), bankRegion.height)
+                let bottomGap = min(28, max(0, (bankRegion.height - padHeight) * 0.08))
+                let rawPads = CGRect(
+                    x: bankRegion.minX,
+                    y: bankRegion.maxY - bottomGap - padHeight,
+                    width: bankRegion.width,
+                    height: padHeight)
+                pads = regions.unobstructed(rawPads)
+                if pads.height < 132 {
+                    pads = usable
+                    let fallbackHeight = min(300, max(132, pads.height * 0.32), pads.height)
+                    let fallbackGap = min(28, max(0, (pads.height - fallbackHeight) * 0.08))
+                    pads = CGRect(
+                        x: pads.minX,
+                        y: pads.maxY - fallbackGap - fallbackHeight,
+                        width: pads.width,
+                        height: fallbackHeight)
+                }
+                stage.size.height = max(0, min(stage.maxY, pads.minY - 12) - stage.minY)
+                let maxHalf: CGFloat
+                if pads.width >= 112 {
+                    maxHalf = (pads.width - 24) / 2
+                } else {
+                    maxHalf = pads.width / 2
+                }
+                result.padWidth = min(190, max(44, pads.width * 0.36), maxHalf)
+                if let panes = regions.panes, !panes.horizontal {
                     result.padWidth = min(result.padWidth, panes.first.maxX - pads.minX,
                                           pads.maxX - panes.second.minX)
                     result.padWidth = max(0, result.padWidth)
                 }
             } else {
                 stackedAtSides = true
-                let gutter = min(48, stage.width * 0.25)
-                stage = stage.insetBy(dx: gutter, dy: 0)
+                let baseGutter = min(48, stage.width * 0.25)
+                let leftGutter = max(baseGutter, min(safeEdgeInsets.leading, stage.width * 0.20))
+                let rightGutter = max(baseGutter, min(safeEdgeInsets.trailing, stage.width * 0.20))
+                stage = CGRect(
+                    x: stage.minX + leftGutter,
+                    y: stage.minY,
+                    width: max(0, stage.width - leftGutter - rightGutter),
+                    height: stage.height)
                 if spacious {
                     stage = stage.insetBy(dx: 0, dy: 16)
-                    let height = min(360, pads.height * 0.52)
-                    let center = min(pads.minY + pads.height * 0.64, pads.maxY - height / 2 - 32)
+                    let height = min(380, pads.height * 0.54)
+                    let center = min(pads.minY + pads.height * 0.64, pads.maxY - height / 2 - 24)
                     pads = CGRect(x: pads.minX, y: center - height / 2, width: pads.width, height: height)
-                } else {
-                    // Leave at least a 44-point target for each end control.
-                    result.fireFraction = max(0.28, min(1 / 3, 44 / pads.height))
-                    result.energizeFraction = min(0.80, 1 - min(1 / 3, 44 / pads.height))
                 }
+            }
+        } else if !below {
+            let leftSafe = min(safeEdgeInsets.leading, stage.width * 0.20)
+            let rightSafe = min(safeEdgeInsets.trailing, stage.width * 0.20)
+            if leftSafe > 0 || rightSafe > 0 {
+                stage = CGRect(
+                    x: stage.minX + leftSafe,
+                    y: stage.minY,
+                    width: max(0, stage.width - leftSafe - rightSafe),
+                    height: stage.height)
             }
         }
 
@@ -144,7 +217,7 @@ struct TouchLayout: Equatable {
         let height = CGFloat(GC.tileHigh)
         func align(_ value: CGFloat) -> CGFloat { (value * density).rounded(.down) / density }
 
-        if let panes = regions.panes {
+        if let panes = regions.panes, !panes.horizontal {
             // Book pose has two narrow pages. Put the intact room on one
             // page and the instruments on the other, above the resting thumbs.
             // Rounding to an integer scale here loses up to a third of a page.
@@ -157,6 +230,7 @@ struct TouchLayout: Equatable {
             if !keyboardAttached {
                 instruments.size.height = min(instruments.height, max(0, pads.minY - instruments.minY - 12))
                 result.padBounds = pads
+                result.applyThumbZoneProportions()
             }
             let inset = min(12, instruments.width * 0.025)
             let cardHeight = min(132, instruments.height)
@@ -176,9 +250,14 @@ struct TouchLayout: Equatable {
         header = min(header, stage.height * 0.7)
         let fit = min(stage.width / width, (stage.height - header) / height)
         var scale = fit
-        if spacious {
+        // Snap to whole physical display pixels only on spacious full-size
+        // viewports when upscaling and flooring keeps at least 80% of width.
+        // Portrait phones, iPad Split View, and iPad mini portrait stay full-fit.
+        if spacious && fit >= 1.0 {
             let pixels = floor(fit * density)
-            if pixels >= 1 { scale = pixels / density }
+            if pixels >= 1 && (pixels / (fit * density)) >= 0.80 {
+                scale = pixels / density
+            }
         }
         let roomSize = CGSize(width: width * scale, height: height * scale)
         let x = max(stage.minX, align(stage.midX - roomSize.width / 2))
@@ -188,33 +267,96 @@ struct TouchLayout: Equatable {
         let stripX = max(stage.minX, align(stage.midX - stripWidth / 2))
         result.scoreboardRect = CGRect(x: stripX, y: y, width: stripWidth, height: header)
         result.roomRect = CGRect(x: x, y: y + header, width: roomSize.width, height: roomSize.height)
-        result.showsMetricLabels = spacious && (stripWidth >= 680 || header > 60)
+        result.showsMetricLabels = (spacious && stripWidth >= 680) || header > 60
         if !keyboardAttached {
             if stackedAtSides {
                 let gutter = min(result.gameRect.minX - pads.minX, pads.maxX - result.gameRect.maxX)
-                result.padWidth = max(0, min(140, gutter - 4))
+                result.padWidth = max(0, min(160, gutter - 4))
             }
             result.padBounds = pads
+            result.applyThumbZoneProportions()
         }
         return result
+    }
+
+    private static func canUseLaptopDeck(upperPane: CGRect, deck: CGRect, keyboardAttached: Bool) -> Bool {
+        guard !upperPane.isEmpty, !deck.isEmpty else { return false }
+        if keyboardAttached {
+            return deck.height >= 44 && deck.width >= 120
+        }
+        guard deck.height >= 132 else { return false }
+        let header = laptopHeaderHeight(forWidth: deck.width)
+        if deck.height >= header + 132 {
+            return deck.width >= 120
+        }
+        return deck.width >= 308
+    }
+
+    private static func laptopHeaderHeight(forWidth width: CGFloat) -> CGFloat {
+        if width < 360 { return 132 }
+        if width < 490 { return 88 }
+        return 56
+    }
+
+    /// Preserve full upper-pane room fill on normal Duo laptop windows, while
+    /// preventing extreme aspect-ratio distortion on narrow split windows that
+    /// happen to straddle a horizontal fold.
+    private static func laptopRoomRect(in upperPane: CGRect) -> CGRect {
+        let nativeWidth = CGFloat(GC.roomWide)
+        let nativeHeight = CGFloat(GC.tileHigh)
+        let nativeAspect = nativeWidth / nativeHeight
+        let paneAspect = upperPane.width / max(1, upperPane.height)
+        if paneAspect >= nativeAspect * 0.72 && paneAspect <= nativeAspect * 1.38 {
+            return upperPane
+        }
+        let fit = min(upperPane.width / nativeWidth, upperPane.height / nativeHeight)
+        let roomSize = CGSize(width: nativeWidth * fit, height: nativeHeight * fit)
+        return CGRect(
+            x: upperPane.midX - roomSize.width / 2,
+            y: upperPane.midY - roomSize.height / 2,
+            width: roomSize.width,
+            height: roomSize.height)
+    }
+
+    /// Give movement (`BACK` / `FORWARD`) a thumb-dominant ~46% middle band,
+    /// while keeping `FIRE` above and `ENERGIZE` below at least 44 points tall.
+    private mutating func applyThumbZoneProportions() {
+        guard padBounds.height > 0 else { return }
+        let minEnd = min(1.0 / 3.0, 44.0 / padBounds.height)
+        let endFraction = max(0.27, minEnd)
+        fireFraction = endFraction
+        energizeFraction = 1.0 - endFraction
     }
 
     /// The fold separates a dedicated room display from the lower instruments.
     /// Removing touch controls must not move the room or bring the HUD upstairs.
     private mutating func layoutLaptopDeck(in deck: CGRect, keyboardAttached: Bool) {
         guard !deck.isEmpty else { return }
-        var header: CGFloat = 56
-        if deck.width < 490 { header = 88 }
-        if deck.width < 360 { header = 132 }
+        isLowerBank = true
+        let header = Self.laptopHeaderHeight(forWidth: deck.width)
         scoreboardRect = CGRect(x: deck.minX, y: deck.minY, width: deck.width, height: min(header, deck.height))
         showsMetricLabels = true
         guard !keyboardAttached else { return }
 
-        padWidth = min(180, max(44, deck.width / 4), deck.width / 2)
-        var bank = deck
+        let maxHalf: CGFloat
+        if deck.width >= 112 {
+            maxHalf = (deck.width - 24) / 2
+        } else {
+            maxHalf = deck.width / 2
+        }
+        padWidth = min(180, max(44, deck.width * 0.34), maxHalf)
         let minimumBankHeight: CGFloat = 3 * 44
         if deck.height >= header + minimumBankHeight {
-            bank = deck.divided(atDistance: header, from: .minYEdge).remainder
+            // Place the scoreboard directly beneath the fold crease as a visual
+            // buffer, then seat the thumb bank in the lower comfortable zone.
+            let bank = deck.divided(atDistance: header, from: .minYEdge).remainder
+            let height = min(300, bank.height)
+            let bottomGap = min(16, max(0, (bank.height - height) * 0.35))
+            padBounds = CGRect(
+                x: bank.minX,
+                y: bank.maxY - bottomGap - height,
+                width: bank.width,
+                height: height)
         } else {
             // A short window has no space for a strip above three touch rows.
             // Keep the three-row scoreboard between the two thumb columns.
@@ -222,9 +364,14 @@ struct TouchLayout: Equatable {
             let height = min(132, deck.height)
             scoreboardRect = CGRect(x: deck.minX + padWidth, y: deck.midY - height / 2,
                                     width: deck.width - 2 * padWidth, height: height)
+            let bankHeight = min(300, deck.height)
+            padBounds = CGRect(
+                x: deck.minX,
+                y: deck.midY - bankHeight / 2,
+                width: deck.width,
+                height: bankHeight)
         }
-        let height = min(300, bank.height)
-        padBounds = CGRect(x: bank.minX, y: bank.midY - height / 2, width: bank.width, height: height)
+        applyThumbZoneProportions()
     }
 
     func acceptsTouch(at point: CGPoint) -> Bool {
@@ -263,7 +410,43 @@ struct TouchLayout: Equatable {
         return .moveRight
     }
 
-    /// Screen rect of one control zone, used to draw the legend.
+    /// Inner portion of the room that accepts a single-finger tap to pause.
+    /// Excludes the scoreboard, the gap between lower-bank pads, and a slim
+    /// buffer beside any adjacent pad edge so missed controls never pause play.
+    var pauseTapRect: CGRect {
+        guard !roomRect.isEmpty else { return .zero }
+        var rect = roomRect
+        if padWidth > 0 {
+            let buffer = Self.pauseTapEdgeBuffer
+            let leftColumn = CGRect(x: padBounds.minX, y: padBounds.minY, width: padWidth, height: padBounds.height)
+            let rightColumn = CGRect(x: padBounds.maxX - padWidth, y: padBounds.minY, width: padWidth, height: padBounds.height)
+            if leftColumn.maxY > rect.minY && leftColumn.minY < rect.maxY {
+                let minX = max(rect.minX, leftColumn.maxX + buffer)
+                if minX < rect.maxX {
+                    rect = CGRect(x: minX, y: rect.minY, width: rect.maxX - minX, height: rect.height)
+                }
+            }
+            if rightColumn.maxY > rect.minY && rightColumn.minY < rect.maxY {
+                let maxX = min(rect.maxX, rightColumn.minX - buffer)
+                if maxX > rect.minX {
+                    rect = CGRect(x: rect.minX, y: rect.minY, width: maxX - rect.minX, height: rect.height)
+                }
+            }
+            if padBounds.minY >= rect.maxY - buffer && padBounds.minY <= rect.maxY + buffer {
+                let maxY = min(rect.maxY, padBounds.minY - buffer)
+                if maxY > rect.minY {
+                    rect = CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: maxY - rect.minY)
+                }
+            }
+        }
+        return rect
+    }
+
+    func isPauseTapLocation(_ point: CGPoint) -> Bool {
+        acceptsTouch(at: point) && zone(at: point) == .center && pauseTapRect.contains(point)
+    }
+
+    /// Screen rect of one control zone, used to draw the legend and hit area.
     func rect(of zone: TouchZone) -> CGRect {
         let leftX = padBounds.minX
         let rightX = padBounds.maxX - padWidth
@@ -289,6 +472,34 @@ struct TouchLayout: Equatable {
                 width: max(0, padBounds.width - padWidth * 2), height: padBounds.height)
         }
     }
+
+    /// Safe visual region inside a control zone for drawing icons and captions,
+    /// offset clear of the Dynamic Island / horizontal bezel safe area while
+    /// keeping the full hit rect live all the way to the physical edge.
+    func glyphRect(of zone: TouchZone) -> CGRect {
+        let hit = rect(of: zone)
+        guard hit.width > 0, hit.height > 0 else { return hit }
+        switch zone {
+        case .fireLeft, .moveLeft, .energizeLeft:
+            let inset = glyphEdgeInset(for: safeEdgeInsets.leading, padWidth: hit.width)
+            return CGRect(x: hit.minX + inset, y: hit.minY, width: hit.width - inset, height: hit.height)
+        case .fireRight, .moveRight, .energizeRight:
+            let inset = glyphEdgeInset(for: safeEdgeInsets.trailing, padWidth: hit.width)
+            return CGRect(x: hit.minX, y: hit.minY, width: hit.width - inset, height: hit.height)
+        case .center:
+            return hit
+        }
+    }
+
+    private func glyphEdgeInset(for safeInset: CGFloat, padWidth: CGFloat) -> CGFloat {
+        guard safeInset > 0 else { return 0 }
+        if isLowerBank {
+            // Lower-bank pads are already wide; nudge subtly clear of rounded
+            // bezel corners without shifting glyphs off-balance.
+            return min(16, safeInset * 0.2, max(0, padWidth - 64))
+        }
+        return min(safeInset, max(0, padWidth - 44))
+    }
 }
 
 /// Tracks active touches. Each touch binds to one control at touch-down.
@@ -300,6 +511,7 @@ struct TouchZoneState {
         var startedAt: TimeInterval
         var startPoint: CGPoint
         var drifted: Bool
+        var canPause: Bool
     }
 
     private var touches: [AnyHashable: Touch] = [:]
@@ -311,8 +523,15 @@ struct TouchZoneState {
         let zone = layout.zone(at: point)
         // A fold and a camera are never an invisible pause button.
         guard layout.acceptsTouch(at: point) else { return zone }
+        let hasActiveControl = !activeZones.isEmpty
+        let canPause = zone == .center && !hasActiveControl && layout.isPauseTapLocation(point)
+        if zone != .center {
+            for key in touches.keys {
+                touches[key]?.canPause = false
+            }
+        }
         touches[id] = Touch(
-            zone: zone, startedAt: time, startPoint: point, drifted: false)
+            zone: zone, startedAt: time, startPoint: point, drifted: false, canPause: canPause)
         return zone
     }
 
@@ -332,14 +551,15 @@ struct TouchZoneState {
     }
 
     /// Ends a touch. Returns its bound zone and whether releasing it was a
-    /// deliberate tap in the middle of the screen.
+    /// deliberate single-finger tap inside the room.
     @discardableResult
     mutating func touchEnded(
         _ id: AnyHashable, at time: TimeInterval = 0
     ) -> (zone: TouchZone?, wasPauseTap: Bool) {
         guard let touch = touches.removeValue(forKey: id) else { return (nil, false) }
         let quick = (time - touch.startedAt) <= TouchLayout.pauseTapMaxDuration
-        let wasPauseTap = touch.zone == .center && !touch.drifted && quick
+        let hasOtherControl = !activeZones.isEmpty
+        let wasPauseTap = touch.canPause && !touch.drifted && quick && !hasOtherControl
         return (touch.zone, wasPauseTap)
     }
 

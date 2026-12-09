@@ -180,12 +180,19 @@ final class TouchZoneTests: XCTestCase {
             let tablet = TouchLayout.standard(for: size)
             XCTAssertEqual(tablet.roomRect.width / tablet.roomRect.height, 512 / 322.0, accuracy: 0.0001)
             XCTAssertGreaterThanOrEqual(tablet.gameRect.minX, tablet.padWidth)
+            let moveRect = tablet.rect(of: .moveLeft)
+            let fireRect = tablet.rect(of: .fireLeft)
+            let energyRect = tablet.rect(of: .energizeLeft)
+            let totalHeight = fireRect.height + moveRect.height + energyRect.height
+            XCTAssertLessThanOrEqual(totalHeight, 380.0001)
+            XCTAssertGreaterThan(moveRect.height, fireRect.height)
+            XCTAssertGreaterThan(moveRect.height, energyRect.height)
+            XCTAssertEqual(moveRect.height / totalHeight, 0.46, accuracy: 0.025)
             for zone in [TouchZone.fireLeft, .moveLeft, .energizeLeft,
                          .fireRight, .moveRight, .energizeRight] {
                 let rect = tablet.rect(of: zone)
                 XCTAssertFalse(rect.intersects(tablet.gameRect))
-                XCTAssertGreaterThanOrEqual(rect.height, 100)
-                XCTAssertLessThanOrEqual(rect.height, 120.0001)
+                XCTAssertGreaterThanOrEqual(rect.height, 90)
                 XCTAssertTrue(CGRect(origin: .zero, size: size).contains(rect))
                 XCTAssertEqual(tablet.zone(at: CGPoint(x: rect.midX, y: rect.midY)), zone)
             }
@@ -209,27 +216,244 @@ final class TouchZoneTests: XCTestCase {
     }
 
     func testIPadArtworkUsesWholeDisplayPixelsAndAlignedOrigins() {
-        for size in [CGSize(width: 1210, height: 834), CGSize(width: 834, height: 1210),
-                     CGSize(width: 1366, height: 1024), CGSize(width: 1133, height: 744),
-                     CGSize(width: 500, height: 700), CGSize(width: 320, height: 600)] {
-            for density: CGFloat in [1, 2, 3] {
-                let layout = TouchLayout.standard(for: size, displayScale: density)
-                let scale = layout.roomRect.width * density / 512
-                if scale >= 1 { XCTAssertEqual(scale, scale.rounded(), accuracy: 0.00001) }
-                XCTAssertEqual(layout.roomRect.height * density / 322, scale, accuracy: 0.00001)
-                for origin in [layout.roomRect.minX, layout.roomRect.minY] {
-                    XCTAssertEqual(origin * density, (origin * density).rounded(), accuracy: 0.00001)
-                }
-                XCTAssertTrue(CGRect(origin: .zero, size: size).contains(layout.gameRect))
-                for zone in [TouchZone.fireLeft, .moveLeft, .energizeLeft, .fireRight, .moveRight, .energizeRight] {
-                    XCTAssertFalse(layout.rect(of: zone).intersects(layout.gameRect))
-                }
+        for (size, density) in [(CGSize(width: 1210, height: 834), CGFloat(2)),
+                                (CGSize(width: 834, height: 1210), CGFloat(2)),
+                                (CGSize(width: 1366, height: 1024), CGFloat(2)),
+                                (CGSize(width: 1133, height: 744), CGFloat(2)),
+                                (CGSize(width: 1210, height: 834), CGFloat(3)),
+                                (CGSize(width: 1366, height: 1024), CGFloat(3))] {
+            let layout = TouchLayout.standard(for: size, displayScale: density)
+            let scale = layout.roomRect.width * density / 512
+            XCTAssertGreaterThanOrEqual(scale, 1)
+            XCTAssertEqual(scale, scale.rounded(), accuracy: 0.00001)
+            XCTAssertEqual(layout.roomRect.height * density / 322, scale, accuracy: 0.00001)
+            for origin in [layout.roomRect.minX, layout.roomRect.minY] {
+                XCTAssertEqual(origin * density, (origin * density).rounded(), accuracy: 0.00001)
+            }
+            XCTAssertTrue(CGRect(origin: .zero, size: size).contains(layout.gameRect))
+            for zone in [TouchZone.fireLeft, .moveLeft, .energizeLeft, .fireRight, .moveRight, .energizeRight] {
+                XCTAssertFalse(layout.rect(of: zone).intersects(layout.gameRect))
             }
         }
         let eleven = TouchLayout.standard(for: CGSize(width: 1210, height: 834), displayScale: 2)
         XCTAssertEqual(eleven.roomRect.size, CGSize(width: 1024, height: 644))
         let thirteen = TouchLayout.standard(for: CGSize(width: 1366, height: 1024), displayScale: 2)
         XCTAssertEqual(thirteen.roomRect.size, CGSize(width: 1024, height: 644))
+    }
+
+    func testPortraitPhonesSplitViewAndIPadMiniFillWidthWithoutCollapse() {
+        let cases: [(CGSize, CGFloat)] = [
+            (CGSize(width: 375, height: 667), 2),   // iPhone SE portrait
+            (CGSize(width: 402, height: 780), 3),   // iPhone 18 Pro portrait
+            (CGSize(width: 440, height: 863), 3),   // iPhone 17 Pro Max portrait
+            (CGSize(width: 466, height: 630), 3),   // iPhone Duo cover portrait
+            (CGSize(width: 500, height: 700), 2),   // iPad 1/2 Split View
+            (CGSize(width: 375, height: 834), 2),   // iPad 1/3 Split View
+            (CGSize(width: 744, height: 1133), 2),  // iPad mini portrait (avoids >20% floor drop)
+        ]
+        for (size, density) in cases {
+            let flight = TouchLayout.standard(for: size, displayScale: density)
+            assertFits(flight)
+            XCTAssertEqual(flight.roomRect.width, size.width, accuracy: 0.5)
+        }
+    }
+
+    func testThumbDominantZoneProportionsAndWidenedLowerBanks() {
+        let portraitPhone = TouchLayout.standard(for: CGSize(width: 402, height: 780), displayScale: 3)
+        assertFits(portraitPhone)
+        let portraitMove = portraitPhone.rect(of: .moveLeft)
+        let portraitFire = portraitPhone.rect(of: .fireLeft)
+        let portraitEnergy = portraitPhone.rect(of: .energizeLeft)
+        let portraitTotal = portraitFire.height + portraitMove.height + portraitEnergy.height
+        XCTAssertEqual(portraitMove.height / portraitTotal, 0.46, accuracy: 0.02)
+        XCTAssertGreaterThan(portraitPhone.padWidth, 402 * 0.34)
+
+        let landscapePhone = TouchLayout.standard(for: CGSize(width: 874, height: 381), displayScale: 3)
+        assertFits(landscapePhone)
+        let landMove = landscapePhone.rect(of: .moveRight)
+        let landFire = landscapePhone.rect(of: .fireRight)
+        let landEnergy = landscapePhone.rect(of: .energizeRight)
+        let landTotal = landFire.height + landMove.height + landEnergy.height
+        XCTAssertEqual(landMove.height / landTotal, 0.46, accuracy: 0.02)
+        XCTAssertGreaterThanOrEqual(landFire.height, 44)
+        XCTAssertGreaterThanOrEqual(landEnergy.height, 44)
+
+        // Compact 132pt-tall lower bank still guarantees at least 44pt per zone.
+        let compact = TouchLayout.standard(for: CGSize(width: 320, height: 440), displayScale: 2)
+        assertFits(compact)
+        for zone in thumbZones {
+            XCTAssertGreaterThanOrEqual(compact.rect(of: zone).height, 43.999)
+        }
+
+        // Duo laptop lower bank widens thumb columns (~34%, up to 180pt) and keeps
+        // the scoreboard right below the hinge as a buffer.
+        let laptopHinge = CGRect(x: -20, y: 455.5, width: 730, height: 40)
+        let laptop = TouchLayout.standard(
+            for: CGSize(width: 669, height: 951), displayScale: 3, divisions: [laptopHinge])
+        assertFits(laptop, outside: [laptopHinge], fullPaneRoom: CGRect(x: 0, y: 0, width: 669, height: 455.5))
+        XCTAssertEqual(laptop.padWidth, 180, accuracy: 0.5)
+        XCTAssertEqual(laptop.scoreboardRect.minY, laptopHinge.maxY, accuracy: 0.5)
+        let laptopMove = laptop.rect(of: .moveRight)
+        let laptopFire = laptop.rect(of: .fireRight)
+        XCTAssertGreaterThan(laptopMove.height, laptopFire.height)
+    }
+
+    func testFullBleedEdgePadsAndSafeGlyphInsets() {
+        // Landscape Face ID iPhone: pads bleed to 0 and 874 while glyphs and room
+        // stay clear of the 59pt horizontal safe areas.
+        let safeEdges = TouchEdgeInsets(leading: 59, trailing: 59)
+        let landscape = TouchLayout.standard(
+            for: CGSize(width: 874, height: 381), displayScale: 3, safeEdgeInsets: safeEdges)
+        assertFits(landscape)
+        XCTAssertEqual(landscape.rect(of: .moveLeft).minX, 0, accuracy: 0.001)
+        XCTAssertEqual(landscape.rect(of: .moveRight).maxX, 874, accuracy: 0.001)
+        XCTAssertGreaterThanOrEqual(landscape.roomRect.minX, 59)
+        XCTAssertLessThanOrEqual(landscape.roomRect.maxX, 874 - 59)
+        XCTAssertGreaterThanOrEqual(landscape.glyphRect(of: .moveLeft).minX, 59)
+        XCTAssertLessThanOrEqual(landscape.glyphRect(of: .moveRight).maxX, 874 - 59)
+        XCTAssertEqual(landscape.zone(at: CGPoint(x: 10, y: landscape.rect(of: .moveLeft).midY)), .moveLeft)
+        XCTAssertEqual(landscape.zone(at: CGPoint(x: 864, y: landscape.rect(of: .moveRight).midY)), .moveRight)
+
+        // Duo cover portrait with 84pt trailing safe inset: right pad still reaches
+        // the physical right edge (466) and room fills centered width without shifting.
+        let duoCover = TouchLayout.standard(
+            for: CGSize(width: 466, height: 630), displayScale: 3,
+            safeEdgeInsets: TouchEdgeInsets(leading: 0, trailing: 84))
+        assertFits(duoCover)
+        XCTAssertEqual(duoCover.rect(of: .moveLeft).minX, 0, accuracy: 0.001)
+        XCTAssertEqual(duoCover.rect(of: .moveRight).maxX, 466, accuracy: 0.001)
+        XCTAssertEqual(duoCover.roomRect.width, 466, accuracy: 0.5)
+        XCTAssertEqual(duoCover.zone(at: CGPoint(x: 456, y: duoCover.rect(of: .moveRight).midY)), .moveRight)
+    }
+
+    func testCornerCameraOcclusionKeepsThumbBanksFlushAndSymmetric() {
+        // Duo cover landscape with a small top-left corner camera cutout should
+        // trim a slim top band rather than slicing a full-height left column.
+        let coverCam = CGRect(x: 0, y: 0, width: 62, height: 48)
+        let coverRegions = MobileDisplayRegions(
+            size: CGSize(width: 678, height: 466), occlusions: [coverCam])
+        let clearCover = coverRegions.unobstructed(coverRegions.bounds)
+        XCTAssertEqual(clearCover.minX, 0, accuracy: 0.001)
+        XCTAssertEqual(clearCover.maxX, 678, accuracy: 0.001)
+        XCTAssertEqual(clearCover.minY, 48, accuracy: 0.001)
+
+        let coverFlight = TouchLayout.standard(
+            for: CGSize(width: 678, height: 466), displayScale: 3, occlusions: [coverCam])
+        assertFits(coverFlight, outside: [coverCam])
+        XCTAssertEqual(coverFlight.rect(of: .moveLeft).minX, 0, accuracy: 0.001)
+        XCTAssertEqual(coverFlight.rect(of: .moveRight).maxX, 678, accuracy: 0.001)
+
+        // Duo Book pose with a top-right corner camera should keep the bottom
+        // right thumb pad flush against the physical right bezel.
+        let hinge = CGRect(x: 455.5, y: 0, width: 40, height: 669)
+        let bookCam = CGRect(x: 905, y: 0, width: 46, height: 48)
+        let bookFlight = TouchLayout.standard(
+            for: CGSize(width: 951, height: 669), displayScale: 3,
+            divisions: [hinge], occlusions: [bookCam])
+        assertFits(bookFlight, outside: [hinge, bookCam])
+        XCTAssertEqual(bookFlight.rect(of: .moveLeft).minX, 0, accuracy: 0.001)
+        XCTAssertEqual(bookFlight.rect(of: .moveRight).maxX, 951, accuracy: 0.001)
+    }
+
+    func testDuoPostOcclusionPaneValidityAndNarrowLaptopDeck() {
+        // An occlusion shrinking the lower laptop pane from 160pt to 110pt must
+        // fail the 144pt pane gate after occlusion subtraction and fall back cleanly.
+        let hinge = CGRect(x: 0, y: 270, width: 400, height: 20)
+        let lowerOcclusion = CGRect(x: 0, y: 400, width: 400, height: 50)
+        let regions = MobileDisplayRegions(
+            size: CGSize(width: 400, height: 450),
+            divisions: [hinge], occlusions: [lowerOcclusion])
+        XCTAssertNil(regions.panes)
+        let collapsedLaptop = TouchLayout.standard(
+            for: CGSize(width: 400, height: 450), divisions: [hinge], occlusions: [lowerOcclusion])
+        assertFits(collapsedLaptop, outside: [hinge, lowerOcclusion])
+
+        // Narrow split window over a horizontal fold whose deck is < 308 wide
+        // and too short to stack header + pads falls back cleanly without overlap.
+        let narrowHinge = CGRect(x: 0, y: 220, width: 240, height: 20)
+        let narrowSplit = TouchLayout.standard(
+            for: CGSize(width: 240, height: 450), divisions: [narrowHinge])
+        assertFits(narrowSplit, outside: [narrowHinge])
+
+        // Narrow tall split over a horizontal fold with valid deck height preserves
+        // native room aspect ratio instead of stretching vertically.
+        let tallNarrowHinge = CGRect(x: 0, y: 340, width: 280, height: 20)
+        let tallNarrowSplit = TouchLayout.standard(
+            for: CGSize(width: 280, height: 720), divisions: [tallNarrowHinge])
+        assertFits(tallNarrowSplit, outside: [tallNarrowHinge])
+        XCTAssertEqual(tallNarrowSplit.roomRect.width / tallNarrowSplit.roomRect.height,
+                       512 / 322.0, accuracy: 0.001)
+    }
+
+    func testAccidentalMidFlightPauseGuards() {
+        // Portrait lower-bank layout: taps in the gap between pads or on the
+        // scoreboard must never pause; tapping inside the room with another
+        // thumb actively flying must never pause either.
+        let portrait = TouchLayout.standard(for: CGSize(width: 402, height: 780), displayScale: 3)
+        var state = TouchZoneState()
+
+        // Tap between left and right lower-bank pads.
+        let betweenPads = CGPoint(x: 201, y: portrait.rect(of: .moveLeft).midY)
+        state.touchBegan("gap", at: betweenPads, in: portrait, at: 1.0)
+        XCTAssertFalse(state.touchEnded("gap", at: 1.1).wasPauseTap)
+
+        // Tap on the scoreboard.
+        let onScoreboard = CGPoint(x: portrait.scoreboardRect.midX, y: portrait.scoreboardRect.midY)
+        state.touchBegan("hud", at: onScoreboard, in: portrait, at: 2.0)
+        XCTAssertFalse(state.touchEnded("hud", at: 2.1).wasPauseTap)
+
+        // Tap inside room while right thumb is holding FORWARD.
+        let forward = CGPoint(x: portrait.rect(of: .moveRight).midX, y: portrait.rect(of: .moveRight).midY)
+        let roomCenter = CGPoint(x: portrait.roomRect.midX, y: portrait.roomRect.midY)
+        state.touchBegan("fly", at: forward, in: portrait, at: 3.0)
+        state.touchBegan("misfire", at: roomCenter, in: portrait, at: 3.05)
+        XCTAssertFalse(state.touchEnded("misfire", at: 3.1).wasPauseTap)
+        state.touchEnded("fly", at: 3.2)
+
+        // Tap in the room first, then a second thumb starts moving before release.
+        state.touchBegan("first", at: roomCenter, in: portrait, at: 4.0)
+        state.touchBegan("second", at: forward, in: portrait, at: 4.05)
+        XCTAssertFalse(state.touchEnded("first", at: 4.1).wasPauseTap)
+        state.touchEnded("second", at: 4.2)
+
+        // Deliberate single-finger tap strictly inside the room pauses cleanly.
+        state.touchBegan("ok", at: roomCenter, in: portrait, at: 5.0)
+        XCTAssertTrue(state.touchEnded("ok", at: 5.1).wasPauseTap)
+
+        // Landscape: tapping right beside a pad edge (within buffer) or in the
+        // empty corner above floating tablet pads must not pause.
+        let tablet = TouchLayout.standard(for: CGSize(width: 1210, height: 834), displayScale: 2)
+        let cornerAboveFire = CGPoint(x: 25, y: 25)
+        state.touchBegan("corner", at: cornerAboveFire, in: tablet, at: 6.0)
+        XCTAssertFalse(state.touchEnded("corner", at: 6.1).wasPauseTap)
+
+        let landscape = TouchLayout.standard(for: CGSize(width: 874, height: 381), displayScale: 3)
+        let nearPadEdge = CGPoint(x: landscape.rect(of: .moveLeft).maxX + 2, y: landscape.roomRect.midY)
+        state.touchBegan("edge", at: nearPadEdge, in: landscape, at: 7.0)
+        XCTAssertFalse(state.touchEnded("edge", at: 7.1).wasPauseTap)
+    }
+
+    func testAlwaysShowTouchControlsOverrideLayout() {
+        let size = CGSize(width: 1210, height: 834)
+        let hidden = TouchLayout.standard(for: size, displayScale: 2, keyboardAttached: true)
+        XCTAssertEqual(hidden.padWidth, 0)
+        // When `alwaysShowTouchControls` is enabled, MobileGameView passes
+        // `keyboardAttached: false`, restoring full 44pt+ pads outside the room.
+        let forcedOn = TouchLayout.standard(for: size, displayScale: 2, keyboardAttached: false)
+        assertFits(forcedOn)
+        XCTAssertGreaterThanOrEqual(forcedOn.padWidth, 44)
+    }
+
+    func testNeutralEnergizeSnapshotDoesNotForceDirection() {
+        let neutralOnly = ControlZoneSnapshot(activeZones: [], neutralEnergizeHeld: true)
+        XCTAssertTrue(neutralOnly.energizeHeld)
+        XCTAssertFalse(neutralOnly.moveLeftHeld)
+        XCTAssertFalse(neutralOnly.moveRightHeld)
+
+        let movingLeft = ControlZoneSnapshot(activeZones: [.moveLeft], neutralEnergizeHeld: true)
+        XCTAssertTrue(movingLeft.energizeHeld)
+        XCTAssertTrue(movingLeft.moveLeftHeld)
+        XCTAssertFalse(movingLeft.moveRightHeld)
     }
 
     func testKeyboardLayoutUsesTheWholeCanvasWithoutHiddenTouchZones() {

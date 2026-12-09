@@ -14,73 +14,99 @@ struct ControlPanelView: View {
 }
 
 /// The six side controls, drawn at their true hit rects. Each edge has fire
-/// above movement and energize below it.
+/// above movement and energize below it. Icons and captions sit inside each
+/// zone's safe glyph rect while the lit keycap bleeds to the physical edge.
 struct ControlPadsView: View {
     let layout: TouchLayout
     let activeZones: Set<TouchZone>
+    var hasBands: Bool = true
+    var hasEnergy: Bool = true
+    var hasHelium: Bool = false
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            controlPad(.moveLeft, label: "BACK", edge: .leading) {
+        let energyArmed = hasEnergy || hasHelium
+        let leftGlyph = layout.glyphRect(of: .moveLeft)
+        let rightGlyph = layout.glyphRect(of: .moveRight)
+        return ZStack(alignment: .topLeading) {
+            controlPad(.moveLeft, label: "BACK", edge: .leading, available: true) {
                 Image(systemName: "arrowtriangle.left.fill")
                     .font(.system(size: 28, weight: .bold))
             }
-            controlPad(.moveRight, label: "FORWARD", edge: .trailing) {
+            controlPad(.moveRight, label: "FORWARD", edge: .trailing, available: true) {
                 Image(systemName: "arrowtriangle.right.fill")
                     .font(.system(size: 28, weight: .bold))
             }
-            controlPad(.fireLeft, label: "FIRE", edge: .leading) {
+            controlPad(.fireLeft, label: "FIRE", edge: .leading, available: hasBands) {
                 RubberBandGlyph()
             }
-            controlPad(.fireRight, label: "FIRE", edge: .trailing) {
+            controlPad(.fireRight, label: "FIRE", edge: .trailing, available: hasBands) {
                 RubberBandGlyph()
             }
-            controlPad(.energizeLeft, label: "ENERGIZE", edge: .leading) {
-                Image(systemName: "bolt.fill")
+            controlPad(.energizeLeft, label: "ENERGIZE", edge: .leading, available: energyArmed) {
+                Image(systemName: energizeSymbolName)
                     .font(.system(size: 20, weight: .bold))
             }
-            controlPad(.energizeRight, label: "ENERGIZE", edge: .trailing) {
-                Image(systemName: "bolt.fill")
+            controlPad(.energizeRight, label: "ENERGIZE", edge: .trailing, available: energyArmed) {
+                Image(systemName: energizeSymbolName)
                     .font(.system(size: 20, weight: .bold))
             }
 
-            divider(centerX: layout.rect(of: .moveLeft).midX, y: layout.fireEndY)
-            divider(centerX: layout.rect(of: .moveLeft).midX, y: layout.energizeStartY)
-            divider(centerX: layout.rect(of: .moveRight).midX, y: layout.fireEndY)
-            divider(centerX: layout.rect(of: .moveRight).midX, y: layout.energizeStartY)
+            divider(in: leftGlyph, y: layout.fireEndY)
+            divider(in: leftGlyph, y: layout.energizeStartY)
+            divider(in: rightGlyph, y: layout.fireEndY)
+            divider(in: rightGlyph, y: layout.energizeStartY)
         }
         .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
         .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private var energizeSymbolName: String {
+        if hasHelium { return "balloon.fill" }
+        return "bolt.fill"
     }
 
     @ViewBuilder
     private func controlPad<Icon: View>(
-        _ zone: TouchZone, label: String, edge: HorizontalEdge,
+        _ zone: TouchZone, label: String, edge: HorizontalEdge, available: Bool,
         @ViewBuilder icon: @escaping () -> Icon
     ) -> some View {
         let rect = layout.rect(of: zone)
+        let glyphRect = layout.glyphRect(of: zone)
         let active = activeZones.contains(zone)
-        PadFace(active: active, edge: edge)
+        PadFace(active: active, available: available, edge: edge)
             .frame(width: rect.width, height: rect.height)
-            .overlay {
-                GlyphBlock(active: active, label: padCaption(zone, label: label, width: rect.width),
-                           compact: min(rect.width, rect.height) < 66, icon: icon)
+            .overlay(alignment: .topLeading) {
+                GlyphBlock(
+                    active: active,
+                    available: available,
+                    label: padCaption(zone, label: label, width: glyphRect.width),
+                    compact: min(glyphRect.width, glyphRect.height) < 66,
+                    icon: icon)
+                    .frame(width: glyphRect.width, height: glyphRect.height)
+                    .offset(x: glyphRect.minX - rect.minX, y: glyphRect.minY - rect.minY)
             }
             .offset(x: rect.minX, y: rect.minY)
     }
 
     private func padCaption(_ zone: TouchZone, label: String, width: CGFloat) -> String {
-        // The Duo's rotated cover screen can leave exactly a 44-point
-        // gutter. "FORWA…" is not a useful direction caption.
-        if zone == .moveRight && width < 54 { return "FWD" }
+        if zone == .moveRight && width < 64 { return "FWD" }
+        if zone == .energizeLeft || zone == .energizeRight {
+            if hasHelium {
+                if width < 56 { return "FLOAT" }
+                return "HELIUM"
+            }
+            if width < 56 { return "BOOST" }
+            return "ENERGIZE"
+        }
         return label
     }
 
-    private func divider(centerX: CGFloat, y: CGFloat) -> some View {
-        let width = layout.padWidth * 0.58
+    private func divider(in glyphRect: CGRect, y: CGFloat) -> some View {
+        let width = min(glyphRect.width * 0.68, layout.padWidth * 0.58)
         return PadDivider()
-            .frame(width: width, height: 7)
-            .offset(x: centerX - width / 2, y: y - 3.5)
+            .frame(width: max(0, width), height: 7)
+            .offset(x: glyphRect.midX - width / 2, y: y - 3.5)
     }
 }
 
@@ -92,7 +118,8 @@ struct MobileScoreboardView: View {
     var narrow = false
 
     var body: some View {
-        Group {
+        let _ = session.hudRevision
+        return Group {
             if stacked {
                 VStack(spacing: 0) {
                     HStack(spacing: 12) { roomTitle; pauseButton }
@@ -128,7 +155,6 @@ struct MobileScoreboardView: View {
         .foregroundStyle(FlightTheme.paper)
         .background(Color(red: 0.14, green: 0.17, blue: 0.18))
         .overlay(alignment: .bottom) { FlightTheme.accent.opacity(0.65).frame(height: 1) }
-        .dynamicTypeSize(.medium ... .xxxLarge)
     }
 
     private var roomTitle: some View {
@@ -158,16 +184,16 @@ struct MobileScoreboardView: View {
     }
 
     private var bandMetric: some View {
-        metric("Bands", value: max(0, session.play.bandsTotal), symbol: "oval", id: "bands")
+        metric("Bands", accessibilityLabel: "Bands", value: max(0, session.play.bandsTotal), symbol: "oval", id: "bands")
     }
     private var energyMetric: some View {
-        metric("Energy", value: abs(session.play.batteryTotal), symbol: energySymbol, id: "energy")
+        metric(energyLabel, accessibilityLabel: energyLabel, value: abs(session.play.batteryTotal), symbol: energySymbol, id: "energy")
     }
     private var gliderMetric: some View {
-        metric("Gliders", value: max(0, session.play.mortals), symbol: gliderSymbol, id: "gliders")
+        metric(gliderLabel, accessibilityLabel: gliderAccessibilityLabel, value: max(0, session.play.mortals), symbol: gliderSymbol, id: "gliders")
     }
     private var scoreMetric: some View {
-        metric("Score", value: session.play.displayedScore, symbol: "star.fill", id: "score")
+        metric("Score", accessibilityLabel: "Score", value: session.play.displayedScore, symbol: "star.fill", id: "score")
     }
 
     private var counterSpacing: CGFloat {
@@ -175,9 +201,24 @@ struct MobileScoreboardView: View {
         return 10
     }
 
+    private var energyLabel: String {
+        if session.play.batteryTotal < 0 { return "Helium" }
+        return "Energy"
+    }
+
     private var energySymbol: String {
         if session.play.batteryTotal < 0 { return "balloon.fill" }
         return "bolt.fill"
+    }
+
+    private var gliderLabel: String {
+        if session.play.foilTotal > 0 { return "Foil" }
+        return "Gliders"
+    }
+
+    private var gliderAccessibilityLabel: String {
+        if session.play.foilTotal > 0 { return "Gliders with foil shield" }
+        return "Gliders"
     }
 
     private var gliderSymbol: String {
@@ -185,7 +226,9 @@ struct MobileScoreboardView: View {
         return "paperplane.fill"
     }
 
-    private func metric(_ label: String, value: Int, symbol: String, id: String) -> some View {
+    private func metric(
+        _ label: String, accessibilityLabel: String, value: Int, symbol: String, id: String
+    ) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             if showsLabels {
                 Text(label.uppercased())
@@ -205,7 +248,7 @@ struct MobileScoreboardView: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(label)
+        .accessibilityLabel(accessibilityLabel)
         .accessibilityValue(value.formatted())
         .accessibilityIdentifier("status." + id)
     }
@@ -222,24 +265,60 @@ struct MobileScoreboardView: View {
     }
 }
 
-/// A pad's lit face fades from the screen edge toward the room.
+/// A pad's lit face responds instantaneously on press-down and fades smoothly
+/// on release, keeping an illuminated keycap rim visible around the thumb.
 private struct PadFace: View {
     let active: Bool
+    let available: Bool
     let edge: HorizontalEdge
 
     var body: some View {
         LinearGradient(
-            colors: [tint, tint.opacity(0.0)],
+            colors: [tint, farTint],
             startPoint: startPoint,
             endPoint: endPoint)
-            .animation(.easeOut(duration: 0.1), value: active)
+            .overlay {
+                RoundedRectangle(cornerRadius: 8)
+                    .inset(by: 2)
+                    .strokeBorder(rimColor, lineWidth: rimWidth)
+            }
+            .animation(releaseAnimation, value: active)
+    }
+
+    private var releaseAnimation: Animation? {
+        if active { return nil }
+        return .easeOut(duration: 0.1)
     }
 
     private var tint: Color {
         if active {
-            return PanelTheme.keyDown
+            if available { return PanelTheme.keyDown }
+            return PanelTheme.keyDownDepleted
         }
-        return PanelTheme.keyUp
+        if available { return PanelTheme.keyUp }
+        return PanelTheme.keyUpDepleted
+    }
+
+    private var farTint: Color {
+        if active {
+            if available { return PanelTheme.keyDown.opacity(0.5) }
+            return PanelTheme.keyDownDepleted.opacity(0.35)
+        }
+        return tint.opacity(0.2)
+    }
+
+    private var rimColor: Color {
+        if active {
+            if available { return PanelTheme.glow.opacity(0.85) }
+            return Color.white.opacity(0.25)
+        }
+        if available { return Color.white.opacity(0.08) }
+        return Color.white.opacity(0.03)
+    }
+
+    private var rimWidth: CGFloat {
+        if active { return 1.5 }
+        return 0.75
     }
 
     private var startPoint: UnitPoint {
@@ -257,9 +336,10 @@ private struct PadFace: View {
     }
 }
 
-/// An icon plus its caption, dim when idle and glowing while held.
+/// An icon plus its caption, dim when idle or empty and glowing while held.
 private struct GlyphBlock<Icon: View>: View {
     let active: Bool
+    let available: Bool
     let label: String
     let compact: Bool
     @ViewBuilder let icon: () -> Icon
@@ -272,11 +352,17 @@ private struct GlyphBlock<Icon: View>: View {
                 .font(.system(size: 10, weight: .semibold, design: .rounded))
                 .tracking(letterSpacing)
                 .lineLimit(1)
-                .minimumScaleFactor(0.85)
+                .minimumScaleFactor(0.8)
         }
+        .padding(.horizontal, 3)
         .foregroundStyle(foreground)
         .shadow(color: shadow, radius: 8)
-        .animation(.easeOut(duration: 0.12), value: active)
+        .animation(releaseAnimation, value: active)
+    }
+
+    private var releaseAnimation: Animation? {
+        if active { return nil }
+        return .easeOut(duration: 0.1)
     }
 
     private var iconSpacing: CGFloat {
@@ -289,18 +375,20 @@ private struct GlyphBlock<Icon: View>: View {
     }
     private var letterSpacing: CGFloat {
         if compact { return 0 }
-        return 1.2
+        return 1.0
     }
 
     private var foreground: Color {
         if active {
-            return PanelTheme.activeGlyph
+            if available { return PanelTheme.activeGlyph }
+            return PanelTheme.idleGlyph.opacity(0.75)
         }
-        return PanelTheme.idleGlyph
+        if available { return PanelTheme.idleGlyph }
+        return PanelTheme.idleGlyph.opacity(0.38)
     }
 
     private var shadow: Color {
-        if active {
+        if active && available {
             return PanelTheme.glow
         }
         return .clear
@@ -354,37 +442,13 @@ private struct PanelBackground: View {
 
 enum PanelTheme {
     static let base = Color(red: 0.11, green: 0.11, blue: 0.13)
-    static let idleGlyph = Color(red: 0.68, green: 0.70, blue: 0.74)
+    static let idleGlyph = Color(red: 0.72, green: 0.74, blue: 0.78)
     static let activeGlyph = Color.white
-    static let glow = Color(red: 0.6, green: 0.75, blue: 1.0).opacity(0.9)
-    static let keyUp = Color.white.opacity(0.06)
-    static let keyDown = Color(red: 0.32, green: 0.44, blue: 0.64)
+    static let glow = Color(red: 0.62, green: 0.78, blue: 1.0).opacity(0.92)
+    static let keyUp = Color.white.opacity(0.07)
+    static let keyUpDepleted = Color.white.opacity(0.03)
+    static let keyDown = Color(red: 0.34, green: 0.50, blue: 0.74)
+    static let keyDownDepleted = Color(red: 0.24, green: 0.27, blue: 0.34)
     static let divider = Color.white.opacity(0.28)
     static let dividerAccent = Color(red: 0.62, green: 0.66, blue: 0.73).opacity(0.8)
-}
-
-/// Classic inset bevel drawn around the game screen so it reads as a CRT
-/// set into the cabinet: dark on top/left, light on bottom/right.
-struct ScreenBevel: View {
-    var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width
-            let h = geo.size.height
-            ZStack {
-                Path { p in
-                    p.move(to: CGPoint(x: 0, y: h))
-                    p.addLine(to: CGPoint(x: 0, y: 0))
-                    p.addLine(to: CGPoint(x: w, y: 0))
-                }
-                .stroke(Color.black.opacity(0.9), lineWidth: 3)
-                Path { p in
-                    p.move(to: CGPoint(x: w, y: 0))
-                    p.addLine(to: CGPoint(x: w, y: h))
-                    p.addLine(to: CGPoint(x: 0, y: h))
-                }
-                .stroke(Color.white.opacity(0.14), lineWidth: 3)
-            }
-        }
-        .allowsHitTesting(false)
-    }
 }

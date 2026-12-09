@@ -33,6 +33,10 @@ final class TouchControlsModel: ObservableObject {
 final class TouchControlsUIView: UIView {
     private var state = TouchZoneState()
     private var keyboardKeysDown = Set<UIKeyboardHIDUsage>()
+    private lazy var lightImpact = UIImpactFeedbackGenerator(style: .light)
+    private lazy var mediumImpact = UIImpactFeedbackGenerator(style: .medium)
+    private lazy var selectionFeedback = UISelectionFeedbackGenerator()
+    private var foregroundObserver: NSObjectProtocol?
     var bindings = MobileKeyboardBindings() {
         didSet { if oldValue != bindings { clearKeyboard() } }
     }
@@ -53,6 +57,15 @@ final class TouchControlsUIView: UIView {
                 state.reset()
                 clearKeyboard()
                 onStateChanged?(state)
+            } else if !oldValue && gameplayEnabled {
+                prepareHaptics()
+            }
+        }
+    }
+    var hardwareControlsSuspended = false {
+        didSet {
+            if hardwareControlsSuspended {
+                clearKeyboard()
             }
         }
     }
@@ -64,21 +77,41 @@ final class TouchControlsUIView: UIView {
     var onGameplayControl: (() -> Void)?
     var onPauseControl: (() -> Void)?
 
-    override var canBecomeFirstResponder: Bool { true }
+    override var canBecomeFirstResponder: Bool { !hardwareControlsSuspended }
 
     override var keyCommands: [UIKeyCommand]? {
+        guard !hardwareControlsSuspended else { return nil }
         // SwiftUI's focus system otherwise consumes Return before pressesBegan.
         let start = UIKeyCommand(input: "\r", modifierFlags: [], action: #selector(startOrResume))
         start.wantsPriorityOverSystemBehavior = true
         return [start]
     }
 
-    @objc private func startOrResume() { onPrimaryControl?() }
+    @objc private func startOrResume() {
+        guard !hardwareControlsSuspended else { return }
+        onPrimaryControl?()
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         isMultipleTouchEnabled = true
         backgroundColor = .clear
+        foregroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self, self.window != nil, !self.hardwareControlsSuspended else { return }
+            if !self.isFirstResponder {
+                self.becomeFirstResponder()
+            }
+        }
+    }
+
+    deinit {
+        if let foregroundObserver {
+            NotificationCenter.default.removeObserver(foregroundObserver)
+        }
     }
 
     required init?(coder: NSCoder) {
@@ -88,20 +121,54 @@ final class TouchControlsUIView: UIView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if window != nil {
-            becomeFirstResponder()
+            if !hardwareControlsSuspended {
+                becomeFirstResponder()
+            }
         } else {
             clearKeyboard()
         }
     }
 
+    private func prepareHaptics() {
+        guard AppSettings.shared.hapticsEnabled else { return }
+        lightImpact.prepare()
+        mediumImpact.prepare()
+        selectionFeedback.prepare()
+    }
+
+    private func emitZoneHaptic(_ zone: TouchZone) {
+        guard AppSettings.shared.hapticsEnabled else { return }
+        switch zone {
+        case .moveLeft, .moveRight, .fireLeft, .fireRight:
+            lightImpact.impactOccurred()
+            lightImpact.prepare()
+        case .energizeLeft, .energizeRight:
+            mediumImpact.impactOccurred()
+            mediumImpact.prepare()
+        case .center:
+            break
+        }
+    }
+
+    private func emitPauseHaptic() {
+        guard AppSettings.shared.hapticsEnabled else { return }
+        selectionFeedback.selectionChanged()
+        selectionFeedback.prepare()
+    }
+
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard gameplayEnabled else { return }
         for touch in touches {
+            let point = touch.location(in: self)
+            let accepted = layout.acceptsTouch(at: point)
             let zone = state.touchBegan(
                 ObjectIdentifier(touch),
-                at: touch.location(in: self),
+                at: point,
                 in: layout,
                 at: touch.timestamp)
+            if accepted {
+                emitZoneHaptic(zone)
+            }
             onZoneDown?(zone)
         }
         onStateChanged?(state)
@@ -124,6 +191,7 @@ final class TouchControlsUIView: UIView {
         for touch in touches {
             let result = state.touchEnded(ObjectIdentifier(touch), at: touch.timestamp)
             if result.wasPauseTap {
+                emitPauseHaptic()
                 onPauseTap?()
             }
         }
@@ -138,10 +206,20 @@ final class TouchControlsUIView: UIView {
     }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if hardwareControlsSuspended {
+            super.pressesBegan(presses, with: event)
+            return
+        }
         var unhandled = Set<UIPress>()
         var keyboardChanged = false
+        let systemModifiers: UIKeyModifierFlags = [.command, .control, .alternate]
         for press in presses {
             guard let key = press.key else {
+                unhandled.insert(press)
+                continue
+            }
+            // Never swallow iPadOS Command/Control/Option shortcuts.
+            if !key.modifierFlags.intersection(systemModifiers).isEmpty {
                 unhandled.insert(press)
                 continue
             }
@@ -155,7 +233,7 @@ final class TouchControlsUIView: UIView {
                 if inserted {
                     onPrimaryControl?()
                 }
-            } else if keyboardZone(for: code) != nil {
+            } else if isGameplayKey(code) {
                 if inserted {
                     onGameplayControl?()
                     keyboardChanged = true
@@ -193,7 +271,7 @@ final class TouchControlsUIView: UIView {
             }
             let code = key.keyCode
             if keyboardKeysDown.remove(code) != nil {
-                if keyboardZone(for: code) != nil {
+                if isGameplayKey(code) {
                     keyboardChanged = true
                 }
             } else {
@@ -214,12 +292,16 @@ final class TouchControlsUIView: UIView {
 
     private func publishKeyboard() {
         var zones = Set<TouchZone>()
+        var neutralEnergize = false
         for code in keyboardKeysDown {
-            if let zone = keyboardZone(for: code) {
+            guard let action = bindings.action(for: code.rawValue) else { continue }
+            if let zone = action.zone {
                 zones.insert(zone)
+            } else if action == .energize {
+                neutralEnergize = true
             }
         }
-        onKeyboardChanged?(ControlZoneSnapshot(activeZones: zones))
+        onKeyboardChanged?(ControlZoneSnapshot(activeZones: zones, neutralEnergizeHeld: neutralEnergize))
     }
 
     private func clearKeyboard() {
@@ -232,8 +314,8 @@ final class TouchControlsUIView: UIView {
         bindings.action(for: code.rawValue) == .pause
     }
 
-    private func keyboardZone(for code: UIKeyboardHIDUsage) -> TouchZone? {
-        bindings.action(for: code.rawValue)?.zone
+    private func isGameplayKey(_ code: UIKeyboardHIDUsage) -> Bool {
+        bindings.action(for: code.rawValue)?.isGameplayAction == true
     }
 }
 
@@ -241,14 +323,21 @@ final class TouchControlsUIView: UIView {
 /// engine's input snapshot, taps drive phase changes (begin/pause/restart).
 struct TouchControlsView: UIViewRepresentable {
     @ObservedObject var session: GameSession
+    @ObservedObject var menuBridge: MobileMenuBridge
     @ObservedObject private var keyboard = MobileKeyboardSettings.shared
     let model: TouchControlsModel
     let layout: TouchLayout
+    var onPrimaryControl: (() -> Void)? = nil
+
+    private var controlsSuspended: Bool {
+        session.hardwareControlsSuspended || menuBridge.controlsSuspended
+    }
 
     func makeUIView(context: Context) -> TouchControlsUIView {
         let view = TouchControlsUIView(frame: .zero)
         view.layout = layout
         view.bindings = keyboard.bindings
+        view.hardwareControlsSuspended = controlsSuspended
         view.onZoneDown = { zone in
             context.coordinator.zoneDown(zone)
         }
@@ -262,7 +351,11 @@ struct TouchControlsView: UIViewRepresentable {
             context.coordinator.keyboardChanged(controls)
         }
         view.onPrimaryControl = {
-            context.coordinator.session.handlePrimaryControl()
+            if let handler = context.coordinator.onPrimaryControl {
+                handler()
+            } else {
+                context.coordinator.session.handlePrimaryControl()
+            }
         }
         view.onGameplayControl = {
             context.coordinator.session.handleGameplayControl()
@@ -275,20 +368,28 @@ struct TouchControlsView: UIViewRepresentable {
 
     func updateUIView(_ uiView: TouchControlsUIView, context: Context) {
         context.coordinator.session = session
+        context.coordinator.onPrimaryControl = onPrimaryControl
         uiView.layout = layout
         uiView.bindings = keyboard.bindings
+        let suspended = controlsSuspended
+        uiView.hardwareControlsSuspended = suspended
         if case .playing = session.phase {
             uiView.gameplayEnabled = true
-            // SwiftUI may move focus while removing a menu. Reclaim the
-            // hardware responder after that removal, once play resumes.
-            if !session.hardwareControlsSuspended && !uiView.isFirstResponder {
-                DispatchQueue.main.async { [weak uiView] in
-                    guard let uiView, uiView.gameplayEnabled, uiView.window != nil else { return }
+        } else {
+            uiView.gameplayEnabled = false
+        }
+        // Reclaim the hardware responder whenever menus/sheets/text fields
+        // release focus, across playing, banner, paused, and gameOver phases.
+        if !suspended && !uiView.isFirstResponder {
+            if uiView.window != nil {
+                uiView.becomeFirstResponder()
+            }
+            DispatchQueue.main.async { [weak uiView] in
+                guard let uiView, !uiView.hardwareControlsSuspended, uiView.window != nil else { return }
+                if !uiView.isFirstResponder {
                     uiView.becomeFirstResponder()
                 }
             }
-        } else {
-            uiView.gameplayEnabled = false
         }
     }
 
@@ -297,16 +398,18 @@ struct TouchControlsView: UIViewRepresentable {
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(session: session, model: model)
+        Coordinator(session: session, model: model, onPrimaryControl: onPrimaryControl)
     }
 
     final class Coordinator {
         var session: GameSession
         let model: TouchControlsModel
+        var onPrimaryControl: (() -> Void)?
 
-        init(session: GameSession, model: TouchControlsModel) {
+        init(session: GameSession, model: TouchControlsModel, onPrimaryControl: (() -> Void)?) {
             self.session = session
             self.model = model
+            self.onPrimaryControl = onPrimaryControl
         }
 
         /// Menus require an explicit button, not a resting thumb.

@@ -197,7 +197,8 @@ final class FlightPanelUITests: XCTestCase {
 
     func testAttachedKeyboardHidesControlsAndKeepsPauseAccessible() {
         let app = launch(["-autostartHouse", "The House", "-autoplay", "1",
-                          "-autoStatusPreview", "1", "-autoKeyboardAttached", "1"])
+                          "-autoStatusPreview", "1", "-autoKeyboardAttached", "1",
+                          "-alwaysShowTouchControls", "NO"])
         XCTAssertTrue(app.buttons["Pause game"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["FORWARD"].exists)
         XCTAssertFalse(app.staticTexts["ENERGIZE"].exists)
@@ -208,6 +209,88 @@ final class FlightPanelUITests: XCTestCase {
         capture("keyboard-fullscreen-portrait")
         tap("Pause game", in: app)
         XCTAssertTrue(app.buttons["flight.resume"].exists)
+    }
+
+    func testHousePickerSearchHelpLicensesAndHidesEmptyHouse() {
+        let app = launch([])
+        let search = app.textFields["picker.search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Import a house"].exists)
+        XCTAssertTrue(app.buttons["picker.help"].exists)
+        capture("picker-home")
+
+        search.tap()
+        search.typeText("Empty House\n")
+        XCTAssertTrue(app.staticTexts["No matching houses"].waitForExistence(timeout: 5))
+        let clear = app.buttons["picker.clearSearch"]
+        XCTAssertTrue(clear.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(clear.frame.width, 44 - 0.001)
+        XCTAssertGreaterThanOrEqual(clear.frame.height, 44 - 0.001)
+        clear.tap()
+
+        tap("picker.help", in: app)
+        XCTAssertTrue(app.staticTexts["How to fly"].waitForExistence(timeout: 5))
+        tap("dialog.close", in: app)
+
+        let licenses = app.buttons["picker.licenses"]
+        let list = app.collectionViews.firstMatch
+        for _ in 0..<14 where !licenses.isHittable {
+            if list.exists {
+                list.swipeUp()
+            } else {
+                app.swipeUp()
+            }
+        }
+        XCTAssertTrue(licenses.waitForExistence(timeout: 5))
+        licenses.tap()
+        capture("picker-licenses")
+        if app.buttons["dialog.close"].waitForExistence(timeout: 3) {
+            app.buttons["dialog.close"].tap()
+        } else if app.buttons["Done"].exists {
+            app.buttons["Done"].tap()
+        } else if app.buttons["Close"].exists {
+            app.buttons["Close"].tap()
+        }
+    }
+
+    func testLandscapePauseFitsAllSettingsWithoutClipping() {
+        let app = launch(["-autostartHouse", "Slumberland", "-autopause", "1"])
+        XCTAssertTrue(app.buttons["flight.resume"].waitForExistence(timeout: 10))
+        let window = app.windows.firstMatch
+        for id in ["setting.music", "setting.airflow", "setting.haptics", "setting.touchPads"] {
+            let control = app.descendants(matching: .any)[id].firstMatch
+            XCTAssertTrue(control.waitForExistence(timeout: 5), id)
+            XCTAssertTrue(control.isHittable, id)
+            XCTAssertTrue(window.frame.contains(control.frame), id)
+        }
+        capture("pause-landscape-all-settings")
+    }
+
+    func testAccessibilityXXXLDialogsRemainNavigable() {
+        XCUIDevice.shared.orientation = .portrait
+        let app = launch(["-autostartHouse", "The House", "-autopause", "1",
+                          "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        XCTAssertTrue(app.buttons["flight.resume"].waitForExistence(timeout: 10))
+        capture("pause-ax5")
+        tap("menu.scores", in: app)
+        XCTAssertTrue(app.staticTexts["High scores"].waitForExistence(timeout: 5))
+        capture("scores-ax5")
+        tap("dialog.close", in: app)
+        tap("menu.keyboard", in: app)
+        XCTAssertTrue(app.staticTexts["Keyboard controls"].waitForExistence(timeout: 5))
+        capture("keyboard-ax5")
+        tap("dialog.close", in: app)
+        XCTAssertTrue(app.buttons["flight.resume"].waitForExistence(timeout: 5))
+    }
+
+    func testGlider4ClassicResultsReachesFlightResults() {
+        let app = launch(["-autostartHouse", "The House", "-autogameover", "1"])
+        XCTAssertTrue(app.buttons["menu.results"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["flight.practice"].exists)
+        capture("g4-classic-results")
+        tap("menu.results", in: app)
+        XCTAssertTrue(app.staticTexts["Out of gliders"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textFields["score.name"].exists)
     }
 
 }
