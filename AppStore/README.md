@@ -1,26 +1,29 @@
 # App Store release preparation
 
 App: **Glider PRO Retro** (`com.mcchord.glider`, Apple ID `6787770089`).
-Prepared September 18, 2026 using the App Store Connect team key supplied by
-AustinLand for `glider-mac`. Credentials are used in memory and are not saved here.
+Updated for **version 1.5** (portrait + landscape iPhone, iPad, and iPhone Duo
+support, `"How to fly"` guide, imported house rename/delete, dark launch screen,
+game controller capability declaration, and in-app `Licenses & Credits` viewer).
+Credentials are used in memory and are not saved in this repository.
 
 [Open the listing in App Store Connect](https://appstoreconnect.apple.com/apps/6787770089/distribution).
 
-## Saved in App Store Connect
+## Prepared metadata & app capabilities (1.5)
 
-- English subtitle, description, promotional text, keywords, and copyright.
-- Games category, with Action and Adventure subcategories.
-- Free pricing, with the United States as the price base territory.
-- Age questionnaire: Apple calculates 9+ (Brazil 10). Mild fantasy violence,
-  weapons, and fear themes are declared conservatively for rubber bands,
-  darts, and themed houses. Recheck against the final bundled house catalogue.
-- App Review instructions and the contact already used for this app's TestFlight review.
-- A substantive TestFlight description replacing the placeholder.
-- Manual release. The app remains a draft; no review submission or public release occurred.
-- Four iPhone screenshots (2868×1320) and four iPad screenshots (2752×2064).
-  Each image was visually inspected and Apple's processing status was verified.
-- Version 1.4 build `202609181938`, processed by Apple and selected for the draft.
-  The selected build has an icon asset and includes the privacy manifest.
+- English subtitle, description, promotional text, keywords, copyright, and
+  App Review notes updated in `AppStore/metadata/en-US.json` to match 1.5
+  (portrait + landscape on iPhone and iPad, iPhone Duo poses, `"How to fly"`,
+  imported house management, and in-app Licenses & Credits).
+- `GliderApp/Info-iOS.plist` declares `GCSupportedGameControllers`
+  (`ExtendedGamepad`, `MicroGamepad`) and uses `LaunchBackground` (`#1C1C21`)
+  in `UILaunchScreen` to avoid a white cold-launch flash.
+- Both `GliderApp/Info.plist` and `GliderApp/Info-iOS.plist` reference both
+  Glider PRO (GPLv2) and Glider 4 (MIT) in `NSHumanReadableCopyright`, and
+  `GliderApp/Sources/SharedUI/LicensesView.swift` exposes the bundled
+  `GliderPRO-GPLv2.md` and `Glider4-MIT.txt` notices in-app.
+- Games category (Action and Adventure), Free pricing, 9+ age rating draft, and
+  manual release remain configured in App Store Connect (draft only; no review
+  submission or public release has occurred).
 
 ## Icon and privacy manifest
 
@@ -33,28 +36,28 @@ it is not a separate screenshot upload.
 data, and app-local UserDefaults access (`CA92.1`). It is included in both app
 targets. This manifest does not replace the separate App Privacy form.
 
-## Remaining release decisions
+## Remaining release gates (TODO before public App Store submission)
 
-1. Publish `support.md` and `privacy-policy.md` at a public web address and add a
-   public support contact. Add the resulting URLs to the store and TestFlight
-   localizations. The documents are drafts until those details are filled in.
-2. Complete and publish Apple's App Privacy declaration in an authenticated
-   App Store Connect browser session. The audited code supports **Data Not
-   Collected**: names, high scores, preferences, and saves remain on-device;
-   no analytics, advertising, account, or networking SDK was found. Apple's
-   public API does not expose this form. Browser access was not available in
-   this task.
-3. Choose launch territories and finish any account-level agreements or trader
-   declarations that Apple requires. Availability is currently unconfigured.
-4. Resolve the existing distribution-rights question before declaring content
-   rights or submitting. The local original Glider PRO release is GPLv2;
-   the local Glider 4 `LICENSE` is MIT. The remake repository is private and
-   a source-delivery plan is not recorded. Confirm the distribution plan,
-   third-party house/art rights, license notices, and any required permission.
-   No content-rights assertion or custom EULA was submitted by this task.
-
-The screenshots represent the selected 1.4 interface, including keyboard
-customization. Refresh them if the final interface changes before release.
+1. **Public support contact & live URLs (TODO):** Publish `AppStore/support.md`
+   and `AppStore/privacy-policy.md` at live public web URLs, replace the
+   placeholder support notice in both files with a real public support email/URL,
+   and enter those URLs in App Store Connect and TestFlight localizations.
+2. **GPLv2 & content-rights legal sign-off (TODO — P0 public release gate):**
+   Resolve the distribution-rights question before submitting publicly to the
+   App Store or asserting content rights. The original Glider PRO release is
+   GPLv2 (Section 6 conflicts with App Store DRM/terms without upstream
+   permission or dual-licensing from John Calhoun, and Section 3 requires
+   corresponding source delivery alongside binary releases); the Glider 4
+   repository is MIT; third-party classic house authors' redistribution rights
+   must also be confirmed. No content-rights assertion or custom EULA has been
+   submitted.
+3. **Refresh 1.5 screenshots & build selection:** Re-run
+   `AppStoreScreenshotTests` on the current 1.5 UI (replacing the prior 1.4
+   `202609181938` screenshots/build selection) and upload via
+   `Tools/upload_app_store_screenshots.py` + `Tools/testflight.sh`.
+4. **App Privacy form & territories:** Complete and publish Apple's App Privacy
+   declaration (**Data Not Collected**) and configure launch territories and
+   agreements in an authenticated App Store Connect browser session.
 
 ## Reproduce screenshots
 
@@ -83,9 +86,11 @@ swift Tools/normalize_app_store_screenshots.swift \
   /tmp/glider-store-iphone-new AppStore/screenshots/iphone-6.9
 ```
 
-The upload tool requires Python's `cryptography` package and a running AustinLand.
-It skips identical completed images, preserves unrelated images, and refuses
-to replace differing uploads automatically. Only draft versions are supported.
+The upload tool requires Python's `cryptography` package and either a running
+AustinLand daemon or `ASC_KEY_PATH` / `ASC_KEY_ID` / `ASC_ISSUER_ID` (or
+`GLIDER_ASC_RELEASE_KEY=1`). It skips identical completed images, preserves
+unrelated images, and refuses to replace differing uploads automatically. Only
+draft versions are supported.
 
 ```bash
 python3 Tools/upload_app_store_screenshots.py \

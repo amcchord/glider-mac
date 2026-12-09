@@ -1,3 +1,4 @@
+import Combine
 import CoreGraphics
 import Foundation
 
@@ -49,6 +50,15 @@ struct HouseExplorerConnection: Identifiable {
     let sourceTrigger: CGPoint
     let destinationTrigger: CGPoint?
     var bidirectional: Bool
+}
+
+struct HouseExplorerDestination: Identifiable, Hashable {
+    let id: String
+    let roomID: Int
+    let roomName: String
+    let kind: HouseExplorerConnectionKind
+    let isOutgoing: Bool
+    let isBidirectional: Bool
 }
 
 /// A platform-neutral, read-only projection of a house for the overview map.
@@ -227,6 +237,37 @@ struct HouseExplorerMap {
         return rooms.filter { $0.id + 1 == number || $0.name.localizedCaseInsensitiveContains(query) }
     }
 
+    /// Returns deduplicated connected rooms for inspector navigation and VoiceOver.
+    func connectedDestinations(for roomID: Int) -> [HouseExplorerDestination] {
+        var result: [HouseExplorerDestination] = []
+        var seen = Set<String>()
+        for connection in connections {
+            let targetID: Int
+            let isOutgoing: Bool
+            if connection.sourceRoom == roomID && connection.destinationRoom != roomID {
+                targetID = connection.destinationRoom
+                isOutgoing = true
+            } else if connection.destinationRoom == roomID && connection.sourceRoom != roomID {
+                targetID = connection.sourceRoom
+                isOutgoing = false
+            } else {
+                continue
+            }
+            guard let target = roomByID[targetID] else { continue }
+            let dedupKey = "\(connection.kind.rawValue)-\(targetID)-\(isOutgoing)-\(connection.bidirectional)"
+            if seen.insert(dedupKey).inserted {
+                result.append(HouseExplorerDestination(
+                    id: dedupKey,
+                    roomID: targetID,
+                    roomName: target.name,
+                    kind: connection.kind,
+                    isOutgoing: isOutgoing,
+                    isBidirectional: connection.bidirectional))
+            }
+        }
+        return result
+    }
+
     private struct Glider4LayoutEdge {
         let sourceRoom: Int
         let destinationRoom: Int
@@ -243,7 +284,8 @@ struct HouseExplorerMap {
     /// needs previous/next room lookup. The explorer reconstructs a useful
     /// floor plan from the relationships that carried spatial meaning in
     /// the original: open side walls stay adjacent and stairs move exactly
-    /// one floor up or down.
+    /// one floor up or down. Tracks occupied cells and shifts each component
+    /// by its own leftmost suite so rooms never stack on top of each other.
     private static func layOutGlider4Rooms(
         _ input: [HouseExplorerRoom],
         edges: [Glider4LayoutEdge],
@@ -267,6 +309,7 @@ struct HouseExplorerMap {
 
         let roomIDs = Set(input.map(\.id))
         var positions: [Int: Glider4Position] = [:]
+        var globalOccupied = Set<Glider4Position>()
         var rightmostSuite = -2
         var seeds = input.map(\.id)
         if let firstIndex = seeds.firstIndex(of: firstRoom) {
@@ -275,28 +318,48 @@ struct HouseExplorerMap {
         }
 
         for seed in seeds where positions[seed] == nil {
-            let seedSuite = rightmostSuite + 2
-            positions[seed] = Glider4Position(floor: 0, suite: seedSuite)
+            var localPositions: [Int: Glider4Position] = [seed: Glider4Position(floor: 0, suite: 0)]
+            var localOccupied: Set<Glider4Position> = [Glider4Position(floor: 0, suite: 0)]
             var queue = [seed]
             var cursor = 0
-            var componentRight = seedSuite
 
             while cursor < queue.count {
                 let roomID = queue[cursor]
                 cursor += 1
-                guard let position = positions[roomID] else {
+                guard let position = localPositions[roomID] else {
                     continue
                 }
-                componentRight = max(componentRight, position.suite)
                 for neighbor in neighbors[roomID] ?? [] where roomIDs.contains(neighbor.room) {
-                    if positions[neighbor.room] != nil {
+                    if localPositions[neighbor.room] != nil || positions[neighbor.room] != nil {
                         continue
                     }
-                    positions[neighbor.room] = Glider4Position(
+                    let desired = Glider4Position(
                         floor: position.floor + neighbor.floor,
                         suite: position.suite + neighbor.suite)
+                    let chosen = nearestUnoccupied(around: desired, occupied: localOccupied)
+                    localPositions[neighbor.room] = chosen
+                    localOccupied.insert(chosen)
                     queue.append(neighbor.room)
                 }
+            }
+
+            let componentMinSuite = localPositions.values.map(\.suite).min() ?? 0
+            let targetLeft: Int
+            if globalOccupied.isEmpty {
+                targetLeft = 0
+            } else {
+                targetLeft = rightmostSuite + 2
+            }
+            let shift = targetLeft - componentMinSuite
+            var componentRight = targetLeft
+
+            for roomID in queue {
+                guard let local = localPositions[roomID] else { continue }
+                let desired = Glider4Position(floor: local.floor, suite: local.suite + shift)
+                let placed = nearestUnoccupied(around: desired, occupied: globalOccupied)
+                positions[roomID] = placed
+                globalOccupied.insert(placed)
+                componentRight = max(componentRight, placed.suite)
             }
             rightmostSuite = max(rightmostSuite, componentRight)
         }
@@ -310,6 +373,49 @@ struct HouseExplorerMap {
             rooms[index].suite = position.suite
         }
         return rooms
+    }
+
+    private static func nearestUnoccupied(
+        around target: Glider4Position,
+        occupied: Set<Glider4Position>
+    ) -> Glider4Position {
+        if !occupied.contains(target) {
+            return target
+        }
+        var radius = 1
+        while true {
+            for dFloor in [0, 1, -1] {
+                for dSuite in [radius, -radius] {
+                    let candidate = Glider4Position(
+                        floor: target.floor + dFloor,
+                        suite: target.suite + dSuite)
+                    if !occupied.contains(candidate) {
+                        return candidate
+                    }
+                }
+            }
+            for dFloor in [radius, -radius] {
+                for dSuite in (-radius)...radius {
+                    let candidate = Glider4Position(
+                        floor: target.floor + dFloor,
+                        suite: target.suite + dSuite)
+                    if !occupied.contains(candidate) {
+                        return candidate
+                    }
+                }
+            }
+            for dSuite in [radius, -radius] {
+                for dFloor in (-radius)...radius {
+                    let candidate = Glider4Position(
+                        floor: target.floor + dFloor,
+                        suite: target.suite + dSuite)
+                    if !occupied.contains(candidate) {
+                        return candidate
+                    }
+                }
+            }
+            radius += 1
+        }
     }
 
     private static func glider4StairFloorDelta(index: Int, room: Room) -> Int? {
@@ -423,12 +529,36 @@ struct HouseExplorerMap {
     }
 }
 
-struct HouseExplorerDocument: Identifiable {
+/// Computes the house topology immediately and renders room thumbnails
+/// progressively on a background serial queue so opening huge houses
+/// (like Teddy World's 531 rooms) never stalls the main thread.
+final class HouseExplorerDocument: ObservableObject, Identifiable {
+    private struct RenderSnapshot {
+        let house: House
+        let boundsResource: [Int: [Int]]
+        let glider4Rooms: [Glider4Importer.RoomMetadata]
+        let objectRectOverrides: [Int16: QDRect]
+        let outletFrames: [QDRect]?
+        let resolveSprite: (Int) -> URL?
+        let isGlider4: Bool
+    }
+
     let id = UUID()
     let bundle: HouseBundle
     let map: HouseExplorerMap
-    let thumbnails: [Int: CGImage]
     let initiallySelectedRoom: Int?
+    @Published private(set) var thumbnails: [Int: CGImage] = [:]
+    @Published private(set) var isRenderingThumbnails = false
+
+    private let renderSnapshot: RenderSnapshot
+    private let renderQueue = DispatchQueue(
+        label: "com.mcchord.glider.house-explorer.thumbnails",
+        qos: .userInitiated)
+    private let stateLock = NSLock()
+    private var pendingRoomIDs: [Int] = []
+    private var renderedRoomIDs = Set<Int>()
+    private var hasStartedRendering = false
+    private var isCancelled = false
 
     init(
         bundle: HouseBundle,
@@ -438,7 +568,8 @@ struct HouseExplorerDocument: Identifiable {
         currentRoom: Int? = nil
     ) {
         self.bundle = bundle
-        map = HouseExplorerMap(
+        self.initiallySelectedRoom = currentRoom
+        self.map = HouseExplorerMap(
             name: bundle.name,
             runtime: runtime,
             isGlider4: isGlider4,
@@ -448,9 +579,18 @@ struct HouseExplorerDocument: Identifiable {
                 }
                 return QDRect(x: 0, y: 0, width: image.width, height: image.height)
             })
-        thumbnails = HouseExplorerThumbnailRenderer.render(
-            rooms: map.rooms, runtime: runtime, sprites: sprites, isGlider4: isGlider4)
-        initiallySelectedRoom = currentRoom
+        self.renderSnapshot = RenderSnapshot(
+            house: runtime.house,
+            boundsResource: runtime.boundsResource,
+            glider4Rooms: runtime.glider4Rooms,
+            objectRectOverrides: runtime.objectRectOverrides,
+            outletFrames: runtime.outletFrames,
+            resolveSprite: sprites.resolve,
+            isGlider4: isGlider4)
+    }
+
+    deinit {
+        cancelThumbnailRendering()
     }
 
     static func load(bundle originalBundle: HouseBundle) -> HouseExplorerDocument? {
@@ -459,7 +599,9 @@ struct HouseExplorerDocument: Identifiable {
               let house = try? HouseFile.read(data) else {
             return nil
         }
-        let sprites = makeSpriteStore(bundle: bundle)
+        guard let sprites = makeSpriteStore(bundle: bundle) else {
+            return nil
+        }
         let runtime = HouseRuntime(
             house: house,
             boundsResource: bundle.loadBoundsResource(),
@@ -473,8 +615,175 @@ struct HouseExplorerDocument: Identifiable {
             bundle: bundle, runtime: runtime, sprites: sprites, isGlider4: isGlider4)
     }
 
-    private static func makeSpriteStore(bundle: HouseBundle) -> SpriteStore {
-        let mainImages = Bundle.main.resourceURL!
+    /// Starts progressive off-main-thread rendering, prioritizing the visible
+    /// neighborhood first so cards fill in immediately without blocking UI.
+    func startThumbnailRendering(prioritizing prioritizedIDs: [Int] = [], onComplete: (() -> Void)? = nil) {
+        stateLock.lock()
+        if hasStartedRendering {
+            stateLock.unlock()
+            if !prioritizedIDs.isEmpty {
+                prioritizeRooms(prioritizedIDs)
+            }
+            return
+        }
+        hasStartedRendering = true
+        isCancelled = false
+        let ordered = initialRenderOrder(prioritizing: prioritizedIDs)
+        pendingRoomIDs = ordered.filter { !renderedRoomIDs.contains($0) }
+        let empty = pendingRoomIDs.isEmpty
+        stateLock.unlock()
+
+        if empty {
+            DispatchQueue.main.async { [weak self] in
+                self?.isRenderingThumbnails = false
+                onComplete?()
+            }
+            return
+        }
+
+        DispatchQueue.main.async { [weak self] in
+            self?.isRenderingThumbnails = true
+        }
+
+        let snapshot = renderSnapshot
+        renderQueue.async { [weak self] in
+            guard let self else { return }
+            let renderer = HouseExplorerThumbnailRenderer(snapshot: snapshot)
+            var isFirstBatch = true
+
+            while true {
+                self.stateLock.lock()
+                if self.isCancelled || self.pendingRoomIDs.isEmpty {
+                    let finished = !self.isCancelled && self.pendingRoomIDs.isEmpty
+                    self.stateLock.unlock()
+                    DispatchQueue.main.async { [weak self] in
+                        self?.isRenderingThumbnails = false
+                        if finished {
+                            onComplete?()
+                        }
+                    }
+                    return
+                }
+                let batchSize: Int
+                if isFirstBatch {
+                    batchSize = 6
+                } else {
+                    batchSize = 14
+                }
+                isFirstBatch = false
+                let count = min(batchSize, self.pendingRoomIDs.count)
+                let batchIDs = Array(self.pendingRoomIDs.prefix(count))
+                self.pendingRoomIDs.removeFirst(count)
+                self.stateLock.unlock()
+
+                var renderedBatch: [Int: CGImage] = [:]
+                for roomID in batchIDs {
+                    self.stateLock.lock()
+                    let cancelled = self.isCancelled
+                    let alreadyRendered = self.renderedRoomIDs.contains(roomID)
+                    self.stateLock.unlock()
+                    if cancelled {
+                        return
+                    }
+                    if alreadyRendered {
+                        continue
+                    }
+                    if let image = renderer.render(roomID: roomID) {
+                        renderedBatch[roomID] = image
+                        self.stateLock.lock()
+                        self.renderedRoomIDs.insert(roomID)
+                        self.stateLock.unlock()
+                    }
+                }
+
+                if !renderedBatch.isEmpty {
+                    let batch = renderedBatch
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self else { return }
+                        for (roomID, image) in batch {
+                            self.thumbnails[roomID] = image
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Moves rooms currently intersecting the viewport to the front of the
+    /// background thumbnail queue.
+    func prioritizeRooms(_ roomIDs: [Int]) {
+        guard !roomIDs.isEmpty else { return }
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        guard !pendingRoomIDs.isEmpty else { return }
+        var front: [Int] = []
+        var frontSet = Set<Int>()
+        for id in roomIDs {
+            if !renderedRoomIDs.contains(id) && frontSet.insert(id).inserted {
+                front.append(id)
+            }
+        }
+        guard !front.isEmpty else { return }
+        let remaining = pendingRoomIDs.filter { !frontSet.contains($0) }
+        let validFront = front.filter { map.roomByID[$0] != nil }
+        pendingRoomIDs = validFront + remaining
+    }
+
+    func cancelThumbnailRendering() {
+        stateLock.lock()
+        isCancelled = true
+        pendingRoomIDs.removeAll()
+        stateLock.unlock()
+    }
+
+    /// Renders all thumbnails synchronously (primarily for deterministic unit tests).
+    func renderAllThumbnailsSynchronously() {
+        cancelThumbnailRendering()
+        let renderer = HouseExplorerThumbnailRenderer(snapshot: renderSnapshot)
+        var result: [Int: CGImage] = [:]
+        for room in map.rooms {
+            if let image = renderer.render(roomID: room.id) {
+                result[room.id] = image
+            }
+        }
+        stateLock.lock()
+        renderedRoomIDs = Set(result.keys)
+        hasStartedRendering = true
+        stateLock.unlock()
+        thumbnails = result
+        isRenderingThumbnails = false
+    }
+
+    private func initialRenderOrder(prioritizing prioritizedIDs: [Int]) -> [Int] {
+        var result: [Int] = []
+        var seen = Set<Int>()
+        for id in prioritizedIDs {
+            if map.roomByID[id] != nil && seen.insert(id).inserted {
+                result.append(id)
+            }
+        }
+        let anchorID = initiallySelectedRoom ?? map.firstRoomNumber ?? map.rooms.first?.id
+        if let anchorID, let anchorRoom = map.roomByID[anchorID] {
+            let sortedByDistance = map.rooms.sorted { lhs, rhs in
+                let dl = abs(lhs.suite - anchorRoom.suite) + abs(lhs.floor - anchorRoom.floor)
+                let dr = abs(rhs.suite - anchorRoom.suite) + abs(rhs.floor - anchorRoom.floor)
+                if dl != dr { return dl < dr }
+                return lhs.id < rhs.id
+            }
+            for room in sortedByDistance where seen.insert(room.id).inserted {
+                result.append(room.id)
+            }
+        } else {
+            for room in map.rooms where seen.insert(room.id).inserted {
+                result.append(room.id)
+            }
+        }
+        return result
+    }
+
+    private static func makeSpriteStore(bundle: HouseBundle) -> SpriteStore? {
+        guard let resources = Bundle.main.resourceURL else { return nil }
+        let mainImages = resources
             .appendingPathComponent("GameAssets")
             .appendingPathComponent("Images")
         let houseImages = bundle.imagesURL
@@ -492,90 +801,90 @@ struct HouseExplorerDocument: Identifiable {
             return nil
         })
     }
-}
 
-private enum HouseExplorerThumbnailRenderer {
-    static let width = 210
-    static let height = 132
+    /// Private per-worker renderer with its own `SpriteStore`, `HouseRuntime`,
+    /// and `GamePlay` so background rendering never shares mutable state with
+    /// an active gameplay session.
+    private final class HouseExplorerThumbnailRenderer {
+        static let width = 210
+        static let height = 132
 
-    static func render(
-        rooms: [HouseExplorerRoom],
-        runtime sourceRuntime: HouseRuntime,
-        sprites: SpriteStore,
-        isGlider4: Bool
-    ) -> [Int: CGImage] {
-        let runtime = HouseRuntime(
-            house: sourceRuntime.house,
-            boundsResource: sourceRuntime.boundsResource,
-            pictExists: { id in sprites.pictExists(id) })
-        if isGlider4 {
-            applyGlider4Overrides(runtime)
-            runtime.glider4Rooms = sourceRuntime.glider4Rooms
-        } else {
-            runtime.objectRectOverrides = sourceRuntime.objectRectOverrides
-            runtime.outletFrames = sourceRuntime.outletFrames
-        }
-        illuminateRooms(runtime)
-
-        let play = GamePlay(rt: runtime, sprites: sprites)
-        play.isGlider4Era = isGlider4
-        play.newGame()
-        play.theGlider.dontDraw = true
-        let thumbnailMap = PixelMap(width: width, height: height)
-        let roomSource = QDRect(
+        private let play: GamePlay
+        private let thumbnailMap: PixelMap
+        private let roomSource = QDRect(
             x: 0, y: GC.scoreboardTall,
             width: GC.roomWide, height: GC.tileHigh)
-        let thumbnailDestination = QDRect(x: 0, y: 0, width: width, height: height)
-        var result: [Int: CGImage] = [:]
+        private let thumbnailDestination = QDRect(x: 0, y: 0, width: width, height: height)
 
-        for room in rooms {
-            play.forceThisRoom(room.id)
+        init(snapshot: RenderSnapshot) {
+            let privateSprites = SpriteStore(resolve: snapshot.resolveSprite)
+            let runtime = HouseRuntime(
+                house: snapshot.house,
+                boundsResource: snapshot.boundsResource,
+                pictExists: { id in privateSprites.pictExists(id) })
+            if snapshot.isGlider4 {
+                applyGlider4Overrides(runtime)
+                runtime.glider4Rooms = snapshot.glider4Rooms
+            } else {
+                runtime.objectRectOverrides = snapshot.objectRectOverrides
+                runtime.outletFrames = snapshot.outletFrames
+            }
+            Self.illuminateRooms(runtime)
+
+            let game = GamePlay(rt: runtime, sprites: privateSprites)
+            game.isGlider4Era = snapshot.isGlider4
+            game.skipScoreboardRender = true
+            game.newGame(isMusicEnabled: false)
+            game.theGlider.dontDraw = true
+            self.play = game
+            self.thumbnailMap = PixelMap(width: Self.width, height: Self.height)
+        }
+
+        func render(roomID: Int) -> CGImage? {
+            play.forceThisRoom(roomID)
             play.readyLevel()
             play.renderFrame()
             guard let frame = play.currentFrameImage() else {
-                continue
+                return nil
             }
             thumbnailMap.copyBits(
                 from: frame,
                 srcRect: roomSource,
                 destRect: thumbnailDestination)
-            if let thumbnail = thumbnailMap.makeImage() {
-                result[room.id] = thumbnail
-            }
+            return thumbnailMap.makeImage()
         }
-        return result
-    }
 
-    /// A floor plan should reveal room contents even when gameplay starts
-    /// that room dark. This operates on a private runtime clone, so saved and
-    /// in-progress light states remain untouched.
-    private static func illuminateRooms(_ runtime: HouseRuntime) {
-        for roomIndex in runtime.house.rooms.indices {
-            var sawLitObject = false
-            for objectIndex in runtime.house.rooms[roomIndex].objects.indices {
-                guard var object = runtime.house.rooms[roomIndex].objects[objectIndex] else {
+        /// A floor plan should reveal room contents even when gameplay starts
+        /// that room dark. This operates on a private runtime clone, so saved and
+        /// in-progress light states remain untouched.
+        private static func illuminateRooms(_ runtime: HouseRuntime) {
+            for roomIndex in runtime.house.rooms.indices {
+                var sawLitObject = false
+                for objectIndex in runtime.house.rooms[roomIndex].objects.indices {
+                    guard var object = runtime.house.rooms[roomIndex].objects[objectIndex] else {
+                        continue
+                    }
+                    if case let .light(topLeft, length, byte0, byte1, _, _) = object.data {
+                        object.data = .light(
+                            topLeft: topLeft, length: length, byte0: byte0, byte1: byte1,
+                            initial: 1, state: 1)
+                        runtime.house.rooms[roomIndex].objects[objectIndex] = object
+                        sawLitObject = true
+                    }
+                }
+                if sawLitObject || runtime.numberOfLights(roomIndex) > 0 {
                     continue
                 }
-                if case let .light(topLeft, length, byte0, byte1, _, _) = object.data {
-                    object.data = .light(
-                        topLeft: topLeft, length: length, byte0: byte0, byte1: byte1,
-                        initial: 1, state: 1)
-                    runtime.house.rooms[roomIndex].objects[objectIndex] = object
-                    sawLitObject = true
+                guard let emptySlot = runtime.house.rooms[roomIndex].objects.firstIndex(where: { $0 == nil }) else {
+                    continue
                 }
+                runtime.house.rooms[roomIndex].objects[emptySlot] = HouseObject(
+                    what: ObjectWhat.invisLight,
+                    data: .light(
+                        topLeft: QDPoint(v: 0, h: 0), length: 0,
+                        byte0: 0, byte1: 0, initial: 1, state: 1))
+                runtime.house.rooms[roomIndex].objectsDidChange()
             }
-            if sawLitObject || runtime.numberOfLights(roomIndex) > 0 {
-                continue
-            }
-            guard let emptySlot = runtime.house.rooms[roomIndex].objects.firstIndex(where: { $0 == nil }) else {
-                continue
-            }
-            runtime.house.rooms[roomIndex].objects[emptySlot] = HouseObject(
-                what: ObjectWhat.invisLight,
-                data: .light(
-                    topLeft: QDPoint(v: 0, h: 0), length: 0,
-                    byte0: 0, byte1: 0, initial: 1, state: 1))
-            runtime.house.rooms[roomIndex].objectsDidChange()
         }
     }
 }

@@ -22,7 +22,7 @@ struct FlightButtonStyle: ButtonStyle {
             .font(.system(.subheadline, design: .rounded).weight(.semibold))
             .multilineTextAlignment(.center)
             .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: 44)
             .foregroundStyle(foreground)
             .background(background, in: RoundedRectangle(cornerRadius: 5))
@@ -105,7 +105,8 @@ struct FlightPaper<Content: View>: View {
     }
 }
 
-/// Header stays visible when long copy or larger text requires scrolling.
+/// Header stays visible on spacious displays and folds inside the scroll view
+/// in compact/accessibility heights so text fields and actions aren't crushed.
 /// No tap-outside dismissal: a thumb must never throw away a run by accident.
 struct FlightDialog<Content: View>: View {
     let title: String
@@ -125,39 +126,67 @@ struct FlightDialog<Content: View>: View {
             #endif
             let width = min(maxWidth, pane.width - 32)
             let wide = width >= 620 && !typeSize.isAccessibilitySize
+            let compactLandscape = pane.height < 430
             let keyboardHeight = pane.height < 260
-            let compactHeader = keyboardHeight || (pane.height < 500 && typeSize.isAccessibilitySize)
+            let compactHeader = keyboardHeight || (pane.height < 520 && typeSize.isAccessibilitySize)
+            let dialogPadding = dialogInset(compactLandscape: compactLandscape)
+            let stackSpacing = verticalSpacing(compactLandscape: compactLandscape)
+            let outerVerticalMargin = outerMargin(compactLandscape: compactLandscape)
+            let maxDialogHeight = max(1, pane.height - outerVerticalMargin * 2)
+            let estimatedScrollMax = max(1, maxDialogHeight - dialogPadding * 2)
+            let overflows = isOverflowing(contentHeight: contentHeight, availableHeight: estimatedScrollMax)
+
             ZStack {
                 Color.black.opacity(0.64).ignoresSafeArea()
                     .contentShape(Rectangle())
                     .onTapGesture { }
                     .accessibilityHidden(true)
                 FlightPaper {
-                    VStack(alignment: .leading, spacing: 14) {
-                        header(compact: compactHeader)
-                        FlightRule()
-                        // Keep one content tree: swapping fitted/scrolling
-                        // copies drops text-field focus as the keyboard appears.
+                    VStack(alignment: .leading, spacing: stackSpacing) {
+                        if !compactHeader {
+                            header(compact: compactLandscape)
+                            FlightRule()
+                        }
+                        // Keep one ScrollView and content tree across height changes:
+                        // swapping branches drops text-field focus as the keyboard appears.
                         ScrollView {
-                            content(wide).frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.bottom, 4)
-                                .background {
-                                    GeometryReader { contentGeometry in
-                                        Color.clear.preference(key: FlightContentHeight.self,
-                                                               value: contentGeometry.size.height)
-                                    }
+                            VStack(alignment: .leading, spacing: stackSpacing) {
+                                if compactHeader {
+                                    header(compact: true)
+                                    FlightRule()
                                 }
+                                content(wide)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .padding(.bottom, 4)
+                            .background {
+                                GeometryReader { contentGeometry in
+                                    Color.clear.preference(key: FlightContentHeight.self,
+                                                           value: contentGeometry.size.height)
+                                }
+                            }
                         }
                         .frame(maxHeight: contentHeight)
+                        .scrollIndicators(indicatorVisibility(overflows: overflows))
                         .scrollBounceBehavior(.basedOnSize)
                         .scrollDismissesKeyboard(.interactively)
-                        .onPreferenceChange(FlightContentHeight.self) { contentHeight = $0 }
+                        .onPreferenceChange(FlightContentHeight.self) { measured in
+                            let clamped = max(1, measured)
+                            if contentHeight != clamped {
+                                var transaction = Transaction()
+                                transaction.disablesAnimations = true
+                                withTransaction(transaction) {
+                                    contentHeight = clamped
+                                }
+                            }
+                        }
                     }
-                    .padding(20)
+                    .padding(dialogPadding)
                 }
                 .frame(width: max(1, width))
-                .frame(maxHeight: max(1, pane.height - 24))
-                .padding(.vertical, 12)
+                .frame(maxHeight: maxDialogHeight)
+                .padding(.vertical, outerVerticalMargin)
+                .opacity(measuredOpacity)
                 .accessibilityAddTraits(.isModal)
                 .position(x: pane.midX, y: pane.midY)
             }
@@ -165,11 +194,43 @@ struct FlightDialog<Content: View>: View {
         }
     }
 
+    private var measuredOpacity: Double {
+        if contentHeight == nil {
+            return 0
+        }
+        return 1
+    }
+
+    private func dialogInset(compactLandscape: Bool) -> CGFloat {
+        if compactLandscape { return 14 }
+        return 20
+    }
+
+    private func verticalSpacing(compactLandscape: Bool) -> CGFloat {
+        if compactLandscape { return 10 }
+        return 14
+    }
+
+    private func outerMargin(compactLandscape: Bool) -> CGFloat {
+        if compactLandscape { return 6 }
+        return 12
+    }
+
+    private func isOverflowing(contentHeight: CGFloat?, availableHeight: CGFloat) -> Bool {
+        guard let contentHeight else { return false }
+        return contentHeight > availableHeight - 24
+    }
+
+    private func indicatorVisibility(overflows: Bool) -> ScrollIndicatorVisibility {
+        if overflows { return .visible }
+        return .automatic
+    }
+
     private func header(compact: Bool) -> some View {
-        HStack(alignment: .top, spacing: 16) {
-            VStack(alignment: .leading, spacing: 6) {
+        HStack(alignment: .top, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(title)
-                    .font(.system(.title2, design: .serif).weight(.bold))
+                    .font(headerTitleFont(compact: compact))
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 if !subtitle.isEmpty && !compact {
@@ -195,6 +256,13 @@ struct FlightDialog<Content: View>: View {
             }
         }
     }
+
+    private func headerTitleFont(compact: Bool) -> Font {
+        if compact {
+            return .system(.title3, design: .serif).weight(.bold)
+        }
+        return .system(.title2, design: .serif).weight(.bold)
+    }
 }
 
 struct FlightColumns<Leading: View, Trailing: View>: View {
@@ -210,8 +278,8 @@ struct FlightColumns<Leading: View, Trailing: View>: View {
         }
     }
     private var columnLayout: AnyLayout {
-        if wide { return AnyLayout(HStackLayout(alignment: .top, spacing: 24)) }
-        return AnyLayout(VStackLayout(alignment: .leading, spacing: 18))
+        if wide { return AnyLayout(HStackLayout(alignment: .top, spacing: 20)) }
+        return AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
     }
 }
 

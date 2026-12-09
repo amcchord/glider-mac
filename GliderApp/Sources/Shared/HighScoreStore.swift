@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// One row of the original Glider 4-style per-house score book.
@@ -31,11 +32,13 @@ enum HighScoreStore {
             return ranked(decoded)
         }
 
-        // Preserve the single best score stored by earlier builds.
+        // Preserve the single best score stored by earlier builds using a
+        // stable deterministic ID so SwiftUI lists keep row identity.
         let legacy = defaults.integer(forKey: legacyKey(for: houseName))
         if legacy > 0 {
             return [HighScoreEntry(
-                id: UUID(), playerName: lastPlayerName(defaults: defaults),
+                id: deterministicUUID(for: "legacy-score-\(houseName)"),
+                playerName: lastPlayerName(defaults: defaults),
                 score: legacy, roomsReached: 0, roomName: "Earlier Run",
                 completedHouse: false, recordedAt: .distantPast)]
         }
@@ -93,7 +96,11 @@ enum HighScoreStore {
         if let index = current.firstIndex(where: { $0.id == id }) {
             current[index].playerName = name
             save(current, for: houseName, defaults: defaults)
-            defaults.set(name, forKey: playerNameKey)
+            // Never clobber a remembered player name with "Player" while
+            // backspacing an input field to empty before typing a new name.
+            if !trimmed.isEmpty {
+                defaults.set(name, forKey: playerNameKey)
+            }
         }
         return current
     }
@@ -121,6 +128,7 @@ enum HighScoreStore {
     ) {
         defaults.removeObject(forKey: boardKey(for: houseName))
         defaults.removeObject(forKey: legacyKey(for: houseName))
+        defaults.removeObject(forKey: seededKey(for: houseName))
     }
 
     static func copyLegacyBoard(from old: String, to new: String, defaults: UserDefaults) {
@@ -128,6 +136,104 @@ enum HighScoreStore {
         let board = entries(for: old, defaults: defaults)
         guard !board.isEmpty else { return }
         save(board, for: new, defaults: defaults)
+    }
+
+    /// Seeds the classic built-in `hiScores` rows stored inside a Glider 4
+    /// house file when the user has no board yet for that house.
+    static func seedGlider4ScoresIfNeeded(
+        from sourceURL: URL,
+        for houseName: String,
+        defaults: UserDefaults = .standard
+    ) {
+        guard defaults.data(forKey: boardKey(for: houseName)) == nil,
+              defaults.integer(forKey: legacyKey(for: houseName)) == 0,
+              !defaults.bool(forKey: seededKey(for: houseName)) else {
+            return
+        }
+        defaults.set(true, forKey: seededKey(for: houseName))
+        guard let data = try? Data(contentsOf: sourceURL, options: .mappedIfSafe) else { return }
+        let seeded = parseGlider4Scores(from: data, houseKey: houseName)
+        guard !seeded.isEmpty else { return }
+        save(seeded, for: houseName, defaults: defaults)
+    }
+
+    /// Parses the 20 classic Glider 4 high-score rows from a 13,830-byte file.
+    static func parseGlider4Scores(from data: Data, houseKey: String) -> [HighScoreEntry] {
+        guard Glider4Importer.looksLikeGlider4House(data) else { return [] }
+        var reader = BinaryReader(data)
+        do {
+            _ = try reader.s16()  // version
+            _ = try reader.s16()  // numberOfRooms
+            _ = try reader.s32()  // timeStamp
+            var scores: [Int] = []
+            for _ in 0..<20 {
+                scores.append(Int(try reader.s32()))
+            }
+            var levels: [Int] = []
+            for _ in 0..<20 {
+                levels.append(Int(try reader.s16()))
+            }
+            var names: [String] = []
+            for _ in 0..<20 {
+                names.append(decodePascal24(try reader.bytes(26)))
+            }
+            var rooms: [String] = []
+            for _ in 0..<20 {
+                rooms.append(decodePascal24(try reader.bytes(26)))
+            }
+
+            var entries: [HighScoreEntry] = []
+            for slot in 0..<20 {
+                let score = scores[slot]
+                guard score > 0 else { continue }
+                let level = levels[slot]
+                let completed = level == 0
+                var name = names[slot].trimmingCharacters(in: .whitespacesAndNewlines)
+                if name.isEmpty {
+                    name = "Player"
+                }
+                name = String(name.prefix(24))
+                var room = rooms[slot].trimmingCharacters(in: .whitespacesAndNewlines)
+                if room.isEmpty {
+                    if completed {
+                        room = "Completed the House"
+                    } else {
+                        room = "Room \(max(1, level))"
+                    }
+                }
+                entries.append(HighScoreEntry(
+                    id: deterministicUUID(for: "glider4-seed-\(houseKey)-\(slot)-\(score)"),
+                    playerName: name,
+                    score: score,
+                    roomsReached: max(0, level),
+                    roomName: room,
+                    completedHouse: completed,
+                    recordedAt: Date(timeIntervalSince1970: Double(slot))))
+            }
+            return Array(ranked(entries).prefix(maximumEntries))
+        } catch {
+            return []
+        }
+    }
+
+    private static func decodePascal24(_ bytes: [UInt8]) -> String {
+        guard !bytes.isEmpty else { return "" }
+        let length = min(Int(bytes[0]), min(24, bytes.count - 1))
+        guard length > 0 else { return "" }
+        return String(bytes: bytes[1...length], encoding: .macOSRoman) ?? ""
+    }
+
+    private static func deterministicUUID(for seed: String) -> UUID {
+        let digest = Array(SHA256.hash(data: Data(seed.utf8)))
+        var bytes: uuid_t = (
+            digest[0], digest[1], digest[2], digest[3],
+            digest[4], digest[5], digest[6], digest[7],
+            digest[8], digest[9], digest[10], digest[11],
+            digest[12], digest[13], digest[14], digest[15]
+        )
+        bytes.6 = (bytes.6 & 0x0F) | 0x50
+        bytes.8 = (bytes.8 & 0x3F) | 0x80
+        return UUID(uuid: bytes)
     }
 
     private static let playerNameKey = "highScorePlayerName"
@@ -138,6 +244,10 @@ enum HighScoreStore {
 
     private static func legacyKey(for houseName: String) -> String {
         "highScores-\(houseName)"
+    }
+
+    private static func seededKey(for houseName: String) -> String {
+        "highScoreSeeded-\(houseName)"
     }
 
     private static func save(

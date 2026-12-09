@@ -2,8 +2,9 @@ import CoreGraphics
 import Foundation
 import ImageIO
 
-/// Crops the seven Game Over glyphs from the original Glider 4 object
-/// sheet using the exact rectangles in G-PlaySetUp.p.
+/// Loads classic Glider 4 results artwork and sounds from the bundled assets:
+/// the seven Game Over glyphs cropped from sheet 128 (`G-PlaySetUp.p`),
+/// the 512×342 victory illustration (`130.png`), and the typewriter click (`1027.wav`).
 enum Glider4GameOverArtwork {
     static let wordSequence = [0, 1, 2, 3, 4, 5, 3, 6]
 
@@ -19,6 +20,33 @@ enum Glider4GameOverArtwork {
             return []
         }
         return letters(from: sheet)
+    }()
+
+    static let winImage: CGImage? = {
+        guard let resources = Bundle.main.resourceURL else { return nil }
+        let url = resources
+            .appendingPathComponent("GameAssets")
+            .appendingPathComponent("Glider4")
+            .appendingPathComponent("images")
+            .appendingPathComponent("130.png")
+        guard FileManager.default.fileExists(atPath: url.path),
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
+            return nil
+        }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
+    }()
+
+    static let typewriterSoundURL: URL? = {
+        guard let resources = Bundle.main.resourceURL else { return nil }
+        let url = resources
+            .appendingPathComponent("GameAssets")
+            .appendingPathComponent("Glider4")
+            .appendingPathComponent("sounds")
+            .appendingPathComponent("1027.wav")
+        if FileManager.default.fileExists(atPath: url.path) {
+            return url
+        }
+        return nil
     }()
 
     static func letters(from sheet: CGImage) -> [CGImage] {

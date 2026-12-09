@@ -1,28 +1,124 @@
-name: iPhone Duo acceptance
-on: workflow_dispatch
+name: Glider CI & iPhone Duo acceptance
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
+  macos-tests:
+    name: macOS unit tests
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate project and run GliderTests
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          command -v xcodegen || brew install xcodegen
+          (cd GliderApp && xcodegen generate)
+          xcodebuild -quiet -project GliderApp/Glider.xcodeproj -scheme Glider \
+            -resultBundlePath MacTests.xcresult test
+      - name: Collect macOS test summary
+        if: always()
+        run: |
+          if [[ -f MacTests.xcresult/Info.plist ]]; then
+            mkdir -p MacResults
+            xcrun xcresulttool get test-results summary --path MacTests.xcresult | tee MacResults/summary.json
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-test-results
+          path: MacResults/
+          retention-days: 7
+
   duo:
+    name: iPhone Duo & iPad UI tests
     runs-on: xcode-27
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
-      - name: Prepare project and simulator
+      - name: Prepare project and simulators
         run: |
           set -euo pipefail
           xcodebuild -version
           command -v xcodegen || brew install xcodegen
           (cd GliderApp && xcodegen generate)
           xcrun simctl list devices available
-          device=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | endswith("iOS-27-1")) | .value[] | select(.name == "iPhone Duo")][0].udid // empty')
-          if [[ -z "$device" ]]; then
-            device=$(xcrun simctl create "Glider Duo" com.apple.CoreSimulator.SimDeviceType.iPhone-Duo com.apple.CoreSimulator.SimRuntime.iOS-27-1)
-          fi
-          echo "DUO_DEVICE=$device" >> "$GITHUB_ENV"
-          tablet=$(xcrun simctl list devices available -j | jq -er '[.devices|to_entries[]|select(.key|endswith("iOS-27-0"))|.value[]|select(.name=="iPad Pro 11-inch (M5)")][0].udid')
-          echo "KEYBOARD_DEVICE=$tablet" >> "$GITHUB_ENV"
-          xcrun simctl boot "$device"
+          eval "$(python3 - <<'PY'
+          import json, re, subprocess, sys
+
+          def runtime_version(identifier):
+              match = re.search(r"iOS-(\d+)-(\d+)(?:-(\d+))?$", identifier)
+              if not match:
+                  return (-1, -1, -1)
+              return tuple(int(part or 0) for part in match.groups())
+
+          devices_json = json.loads(subprocess.check_output(
+              ["xcrun", "simctl", "list", "devices", "available", "-j"], text=True
+          ))
+          runtimes_json = json.loads(subprocess.check_output(
+              ["xcrun", "simctl", "list", "runtimes", "-j"], text=True
+          ))
+
+          ios_runtimes = [
+              r for r in runtimes_json.get("runtimes", [])
+              if r.get("isAvailable") and "iOS" in r.get("identifier", "")
+          ]
+          ios_runtimes.sort(key=lambda r: runtime_version(r["identifier"]), reverse=True)
+
+          duo_udid = ""
+          duo_runtime = ""
+          for runtime_key in sorted(devices_json.get("devices", {}).keys(), key=runtime_version, reverse=True):
+              if "iOS-" not in runtime_key:
+                  continue
+              for dev in devices_json["devices"][runtime_key]:
+                  if dev.get("isAvailable") and dev.get("name") == "iPhone Duo":
+                      duo_udid = dev["udid"]
+                      duo_runtime = runtime_key
+                      break
+              if duo_udid:
+                  break
+
+          if not duo_udid:
+              for rt in ios_runtimes:
+                  supported = {dt.get("identifier", "") for dt in rt.get("supportedDeviceTypes", [])}
+                  if "com.apple.CoreSimulator.SimDeviceType.iPhone-Duo" in supported:
+                      duo_runtime = rt["identifier"]
+                      break
+              if not duo_runtime and ios_runtimes:
+                  duo_runtime = ios_runtimes[0]["identifier"]
+              if duo_runtime:
+                  duo_udid = subprocess.check_output(
+                      ["xcrun", "simctl", "create", "Glider Duo",
+                       "com.apple.CoreSimulator.SimDeviceType.iPhone-Duo", duo_runtime],
+                      text=True
+                  ).strip()
+
+          tablet_udid = ""
+          for runtime_key in sorted(devices_json.get("devices", {}).keys(), key=runtime_version, reverse=True):
+              if "iOS-" not in runtime_key:
+                  continue
+              for dev in devices_json["devices"][runtime_key]:
+                  if dev.get("isAvailable") and dev.get("name", "").startswith("iPad Pro"):
+                      tablet_udid = dev["udid"]
+                      break
+              if tablet_udid:
+                  break
+
+          if not duo_udid:
+              sys.exit("No available iPhone Duo simulator or runtime found.")
+          print(f'DUO_DEVICE="{duo_udid}"')
+          print(f'KEYBOARD_DEVICE="{tablet_udid}"')
+          PY
+          )"
+          echo "DUO_DEVICE=$DUO_DEVICE" >> "$GITHUB_ENV"
+          echo "KEYBOARD_DEVICE=$KEYBOARD_DEVICE" >> "$GITHUB_ENV"
+          xcrun simctl boot "$DUO_DEVICE" || true
+          xcrun simctl bootstatus "$DUO_DEVICE" -b
       - name: Run Duo interface tests
         run: |
           xcodebuild -quiet -project GliderApp/Glider.xcodeproj -scheme Glider-iOS \
@@ -37,6 +133,8 @@ jobs:
       - name: Run hardware keyboard tests on iPad
         if: ${{ !cancelled() && env.KEYBOARD_DEVICE != '' }}
         run: |
+          xcrun simctl boot "$KEYBOARD_DEVICE" || true
+          xcrun simctl bootstatus "$KEYBOARD_DEVICE" -b
           xcodebuild -quiet -project GliderApp/Glider.xcodeproj -scheme Glider-iOS \
             -destination "platform=iOS Simulator,id=$KEYBOARD_DEVICE" \
             -parallel-testing-enabled NO -resultBundlePath Keyboard.xcresult \

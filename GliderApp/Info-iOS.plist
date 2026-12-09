@@ -19,13 +19,24 @@
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSHumanReadableCopyright</key>
-	<string>Based on Glider PRO by John Calhoun. GPLv2.</string>
+	<string>Based on Glider PRO (GPLv2) and Glider 4 (MIT) by John Calhoun.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>GCSupportedGameControllers</key>
+	<array>
+		<dict>
+			<key>ProfileName</key>
+			<string>ExtendedGamepad</string>
+		</dict>
+		<dict>
+			<key>ProfileName</key>
+			<string>MicroGamepad</string>
+		</dict>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>
-		<string></string>
+		<string>LaunchBackground</string>
 	</dict>
 	<key>UIStatusBarHidden</key>
 	<true/>

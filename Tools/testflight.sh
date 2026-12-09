@@ -13,8 +13,9 @@
 #          ASC_KEY_ID and ASC_ISSUER_ID (from App Store Connect > Users and
 #          Access > Integrations).
 #
-# Each upload gets a unique build number (UTC timestamp) so re-running never
-# collides with a previous build. Idempotent: safe to re-run end to end.
+# Each upload gets a unique build number (UTC second-precision timestamp) so
+# re-running never collides with a previous build. Idempotent: safe to re-run
+# end to end.
 
 set -euo pipefail
 
@@ -26,7 +27,8 @@ export PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROJECT_DIR="$ROOT_DIR/GliderApp"
 TEAM_ID="${TEAM_ID:-7PTN7E8EDS}"
-BUILD_NUMBER="${BUILD_NUMBER:-$(date -u +%Y%m%d%H%M)}"
+EXPLICIT_BUILD_NUMBER="${BUILD_NUMBER:-}"
+BUILD_NUMBER="${EXPLICIT_BUILD_NUMBER:-$(date -u +%Y%m%d%H%M%S)}"
 
 log() { printf '\n==> %s\n' "$*"; }
 die() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
@@ -35,10 +37,15 @@ die() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
 # 0. Preflight: project and authentication
 # ---------------------------------------------------------------------------
 [[ "$BUILD_NUMBER" =~ ^[0-9]+$ ]] || die "Use a numeric build number."
+if [ -z "$EXPLICIT_BUILD_NUMBER" ]; then
+  while [ -e "$ROOT_DIR/dist/testflight-$BUILD_NUMBER/Glider-iOS.xcarchive" ]; do
+    BUILD_NUMBER="$((BUILD_NUMBER + 1))"
+  done
+fi
 DIST_DIR="$ROOT_DIR/dist/testflight-$BUILD_NUMBER"
 ARCHIVE="$DIST_DIR/Glider-iOS.xcarchive"
 EXPORT_PLIST="$DIST_DIR/ExportOptions-TestFlight.plist"
-[ ! -e "$ARCHIVE" ] || die "This build number already has an archive. Choose another build number."
+[ ! -e "$ARCHIVE" ] || die "Build number $BUILD_NUMBER already has an archive. Choose another BUILD_NUMBER."
 log "Generating Xcode project"
 (cd "$PROJECT_DIR" && xcodegen generate)
 

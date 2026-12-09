@@ -21,6 +21,8 @@ struct SavedGameState: Codable {
     var g4LoopsThruRoom: Int?
     var runID: UUID?
     var automatic: Bool?
+
+    var facingLeft: Bool { !facingRight }
 }
 
 struct SavedGameStore {
@@ -29,45 +31,126 @@ struct SavedGameStore {
             .appendingPathComponent("SavedGames", isDirectory: true))
     let directory: URL
 
+    /// Lightweight metadata projection used by `hasSave` so existence and
+    /// validity checks avoid decoding thousands of room objects on the main thread.
+    private struct SavedGameHeader: Decodable {
+        let roomNumber: Int
+        let mortals: Int
+        let house: HouseHeader
+
+        struct HouseHeader: Decodable {
+            let rooms: [RoomHeader]
+        }
+
+        struct RoomHeader: Decodable {
+            let suite: Int16
+        }
+    }
+
     private func url(for houseName: String) -> URL {
-        let safe = houseName.replacingOccurrences(of: "/", with: "-")
+        var safe = houseName
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: "\\", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+            .replacingOccurrences(of: "\0", with: "-")
+        if safe.isEmpty || safe.hasPrefix(".") {
+            safe = "_" + safe
+        }
         return directory.appendingPathComponent("\(safe).glidergame.json")
     }
 
     func hasSave(for houseName: String) -> Bool {
-        load(houseName: houseName) != nil
+        let path = url(for: houseName)
+        guard FileManager.default.fileExists(atPath: path.path),
+              let data = try? Data(contentsOf: path, options: .mappedIfSafe),
+              let header = try? JSONDecoder().decode(SavedGameHeader.self, from: data) else {
+            return false
+        }
+        guard header.mortals >= 0,
+              header.house.rooms.indices.contains(header.roomNumber),
+              Int(header.house.rooms[header.roomNumber].suite) != GC.roomIsEmpty else {
+            return false
+        }
+        return true
+    }
+
+    func removeSave(for houseName: String) {
+        try? FileManager.default.removeItem(at: url(for: houseName))
     }
 
     /// Earlier versions used just the display title for an external house.
     /// A title alone cannot establish ownership. Compare the house with
-    /// visit flags and switch/item state reset, and leave the old file alone.
+    /// visit flags and switch/item state reset (or Glider 4 room signatures
+    /// after an importer upgrade), and leave the old file alone.
     func adoptLegacySave(for bundle: HouseBundle, house: House, defaults: UserDefaults) {
         let key = bundle.storageKey
         guard bundle.persistenceID != nil, key != bundle.name,
               !defaults.bool(forKey: "migratedSave-" + key),
               !FileManager.default.fileExists(atPath: url(for: key).path),
-              let legacy = load(houseName: bundle.name),
               !(AssetStore.bundledHouses + AssetStore.bundledGlider4Houses).contains(where: {
                   $0.name.caseInsensitiveCompare(bundle.name) == .orderedSame
               }) else { return }
+
+        if let legacy = load(houseName: bundle.name) {
+            guard Self.housesMatchForLegacyAdoption(legacy.house, current: house) else { return }
+            do {
+                try save(legacy, houseName: key)
+                HighScoreStore.copyLegacyBoard(from: bundle.name, to: key, defaults: defaults)
+                if defaults.string(forKey: "lastPlayedHouse") == bundle.name {
+                    defaults.set(key, forKey: "lastPlayedHouse")
+                }
+                defaults.set(true, forKey: "migratedSave-" + key)
+            } catch {
+                // Read-only or full disk: the original is untouched. Try again on next open.
+                return
+            }
+            return
+        }
+
+        // Score-only legacy imports (no active save file): adopt their board
+        // when at least one entry plausibly belongs to this house.
+        let legacyBoard = HighScoreStore.entries(for: bundle.name, defaults: defaults)
+        guard !legacyBoard.isEmpty else { return }
+        let roomNames = Set(house.rooms.map { $0.name.string.lowercased() })
+        let plausible = legacyBoard.contains { entry in
+            entry.completedHouse
+                || entry.roomName == "Earlier Run"
+                || entry.roomName.isEmpty
+                || roomNames.contains(entry.roomName.lowercased())
+        }
+        guard plausible else { return }
+        HighScoreStore.copyLegacyBoard(from: bundle.name, to: key, defaults: defaults)
+        if defaults.string(forKey: "lastPlayedHouse") == bundle.name {
+            defaults.set(key, forKey: "lastPlayedHouse")
+        }
+        defaults.set(true, forKey: "migratedSave-" + key)
+    }
+
+    private static func housesMatchForLegacyAdoption(_ legacy: House, current: House) -> Bool {
         func normalized(_ input: House) -> House {
             let runtime = HouseRuntime(house: input)
             runtime.setObjectsToDefaults(isPlayMusicGame: false)
             for i in runtime.house.rooms.indices { runtime.house.rooms[i].rawObjectSlots = [] }
             return runtime.house
         }
-        guard normalized(legacy.house) == normalized(house) else { return }
-        do {
-            try save(legacy, houseName: key)
-            HighScoreStore.copyLegacyBoard(from: bundle.name, to: key, defaults: defaults)
-            if defaults.string(forKey: "lastPlayedHouse") == bundle.name {
-                defaults.set(key, forKey: "lastPlayedHouse")
-            }
-            defaults.set(true, forKey: "migratedSave-" + key)
-        } catch {
-            // Read-only or full disk: the original is untouched. Try again on next open.
-            return
+        if normalized(legacy) == normalized(current) {
+            return true
         }
+        // An upgraded Glider4Importer may refine converted object slots or
+        // include continuation rooms while preserving the original rooms/names.
+        guard !legacy.rooms.isEmpty,
+              current.rooms.count >= legacy.rooms.count else {
+            return false
+        }
+        let legacyIsG4 = legacy.rooms.allSatisfy { (3000...3009).contains($0.background) }
+        let currentIsG4 = current.rooms.allSatisfy { (3000...3009).contains($0.background) }
+        guard legacyIsG4 && currentIsG4 else { return false }
+        for index in legacy.rooms.indices {
+            if legacy.rooms[index].name != current.rooms[index].name {
+                return false
+            }
+        }
+        return true
     }
 
     func save(_ state: SavedGameState, houseName: String) throws {
@@ -96,16 +179,17 @@ struct SavedGameStore {
         }
     }
 
-    private static func isUsable(_ state: SavedGameState) -> Bool {
+    static func isUsable(_ state: SavedGameState) -> Bool {
+        guard state.mortals >= 0 else { return false }
         let rooms = state.house.rooms
         return rooms.indices.contains(state.roomNumber)
             && Int(rooms[state.roomNumber].suite) != GC.roomIsEmpty
             && rooms.allSatisfy { $0.objects.count == Room.maxObjects && $0.tiles.count == Room.numTiles }
     }
 
-    /// Carries mutable room/object state from an older converted house into
-    /// a newer topology. Structural transports come from the new house so
-    /// corrected links are not overwritten by a saved conversion bug.
+    /// Carries mutable room/object state from a saved house onto the current
+    /// on-disk house topology. Structural transports come from the current
+    /// house so corrected links are not overwritten by older saved copies.
     static func upgradeHouseState(_ saved: House, using current: House) -> House {
         guard current.rooms.count >= saved.rooms.count,
               current.rooms.first?.name == saved.rooms.first?.name else {
@@ -138,6 +222,14 @@ struct SavedGameStore {
                 case let (.bonus(p, length, points, _, initial), .bonus(oldP, _, _, state, oldInitial)) where p == oldP:
                     currentObject.data = .bonus(topLeft: p, length: length, points: points,
                         state: restoredState(state, oldInitial, initial), initial: initial)
+                case let (.transport(p, tall, where_, who, wide), .transport(oldP, _, _, _, oldWide))
+                    where currentObject.what == ObjectWhat.deluxeTrans && p == oldP:
+                    let oldInitial = UInt8((Int(oldWide) & 0xF0) >> 4)
+                    let oldState = UInt8(Int(oldWide) & 0x0F)
+                    let newInitial = UInt8((Int(wide) & 0xF0) >> 4)
+                    let restored = restoredState(oldState, oldInitial, newInitial)
+                    let mergedWide = UInt8((Int(wide) & 0xF0) | (Int(restored) & 0x0F))
+                    currentObject.data = .transport(topLeft: p, tall: tall, where_: where_, who: who, wide: mergedWide)
                 case let (.light(p, length, b0, b1, initial, _), .light(oldP, _, _, _, oldInitial, state)) where p == oldP:
                     currentObject.data = .light(topLeft: p, length: length, byte0: b0, byte1: b1,
                         initial: initial, state: restoredState(state, oldInitial, initial))

@@ -57,16 +57,64 @@ final class HighScoreStoreTests: XCTestCase {
         XCTAssertEqual(HighScoreStore.lastPlayerName(defaults: defaults), "Austin")
     }
 
-    func testLegacyBestScoreAppearsOnNewBoard() {
+    func testClearingTextFieldDoesNotOverwriteRememberedPlayerName() throws {
+        let (suite, defaults) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let house = "Backspace House"
+        let result = try XCTUnwrap(HighScoreStore.record(
+            score: 4200,
+            roomsReached: 4,
+            roomName: "Entry",
+            completedHouse: false,
+            for: house,
+            defaults: defaults))
+
+        _ = HighScoreStore.rename(result.insertedID, to: "Austin", for: house, defaults: defaults)
+        XCTAssertEqual(HighScoreStore.lastPlayerName(defaults: defaults), "Austin")
+
+        let cleared = HighScoreStore.rename(result.insertedID, to: "", for: house, defaults: defaults)
+        XCTAssertEqual(cleared.first?.playerName, "Player")
+        XCTAssertEqual(
+            HighScoreStore.lastPlayerName(defaults: defaults),
+            "Austin",
+            "Clearing a field mid-edit must not erase the saved pilot name")
+    }
+
+    func testLegacyBestScoreAppearsOnNewBoardWithStableUUID() {
         let (suite, defaults) = makeDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
         let house = "Legacy House"
         defaults.set(7654, forKey: "highScores-\(house)")
 
-        let entries = HighScoreStore.entries(for: house, defaults: defaults)
+        let first = HighScoreStore.entries(for: house, defaults: defaults)
+        let second = HighScoreStore.entries(for: house, defaults: defaults)
 
-        XCTAssertEqual(entries.count, 1)
-        XCTAssertEqual(entries[0].score, 7654)
-        XCTAssertEqual(entries[0].roomName, "Earlier Run")
+        XCTAssertEqual(first.count, 1)
+        XCTAssertEqual(first[0].score, 7654)
+        XCTAssertEqual(first[0].roomName, "Earlier Run")
+        XCTAssertEqual(first[0].id, second.first?.id)
+    }
+
+    func testGlider4BuiltInHighScoresSeedWhenBoardIsEmpty() throws {
+        let (suite, defaults) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let theHouse = try XCTUnwrap(AssetStore.bundledGlider4Houses.first(where: {
+            $0.name == "The House"
+        }))
+        let key = "TestSeeded-\(theHouse.name)"
+
+        HighScoreStore.seedGlider4ScoresIfNeeded(from: theHouse.url, for: key, defaults: defaults)
+        let entries = HighScoreStore.entries(for: key, defaults: defaults)
+        XCTAssertFalse(entries.isEmpty)
+        XCTAssertEqual(entries.first?.score, 370_152)
+        XCTAssertEqual(entries.first?.completedHouse, true)
+
+        // Existing boards must never be overwritten by seeding.
+        let customKey = "TestCustom-\(theHouse.name)"
+        _ = HighScoreStore.record(
+            score: 100, roomsReached: 1, roomName: "Start",
+            completedHouse: false, for: customKey, defaults: defaults)
+        HighScoreStore.seedGlider4ScoresIfNeeded(from: theHouse.url, for: customKey, defaults: defaults)
+        XCTAssertEqual(HighScoreStore.entries(for: customKey, defaults: defaults).count, 1)
     }
 }

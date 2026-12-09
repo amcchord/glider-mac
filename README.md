@@ -16,17 +16,20 @@ duct between rooms, and collect the stars.
 - **All 22 classic Glider PRO houses** — Slumberland, Teddy World, Davis
   Station, Art Museum, and the rest of the GPL release, complete with each
   house's embedded custom artwork and sounds.
-- **22 original Glider 4.0 house files** — *The House*, *House of the Rising
+- **Classic Glider 4.0 house collection** — *The House*, *House of the Rising
   Sun*, *Mad House*, and others, converted when opened. Linked files appear
   as one house in the picker. The port uses the PRO engine
   while keeping their 1991-era room backgrounds, object artwork, sound
-  effects, and the accelerating duh-dum music.
+  effects, built-in classic score books, and accelerating duh-dum music.
 - **A pixel-faithful engine** — physics, collision rects, object behaviors,
-  and drawing code ported line-by-line from the original C source, running
-  at the original 30 fps timing on a crisp nearest-neighbor 512×342 screen.
-- **The original music** — the Glider PRO theme is sequenced from the same
-  seven sound segments the original chained together, and room-to-room
-  movement steers the score exactly like `SetMusicalMode` did.
+  and drawing code ported line-by-line from the original C/Pascal sources,
+  running at the original 30 fps timing on a crisp nearest-neighbor 512×342
+  screen.
+- **The original music & audio** — the Glider PRO theme is sequenced from the
+  same seven sound segments the original chained together, and room-to-room
+  movement steers the score exactly like `SetMusicalMode` did. On iOS, audio
+  respects the hardware Silent switch and mixes cleanly with background audio
+  when music is off.
 - **Byte-exact house files** — houses are read and written in the original
   binary format, verified by round-trip tests against every bundled house.
   Houses built here open in real Glider PRO and vice versa.
@@ -34,17 +37,25 @@ duct between rooms, and collect the stars.
   palette of ~100 object kinds, an inspector for object properties and
   switch/transport links, a clickable house map, and one-click "Try Out"
   playtesting from any room.
+- **Interactive House Explorer** — progressive off-main-thread room thumbnail
+  rendering, Canvas-backed panning/zooming, room search, and navigable stair,
+  duct, and switch connections.
 - **Modern conveniences** — saved games, per-house best scores, pause,
-  music/airflow toggles, and remappable keys.
-- **Mobile play** — touch, keyboard, and gamepad controls on iPhone and iPad.
+  music/airflow toggles, remappable keys, and an in-app **Licenses & Credits**
+  viewer.
+- **Mobile play** — portrait and landscape support on iPhone and iPad, touch,
+  keyboard, and gamepad controls, plus an in-app **How to fly** guide.
   The native status bar shows score, spare gliders, rubber bands, and energy.
   On iPhone Duo, partially folded layouts keep the room and controls off the
   fold. Opening the device or changing the window size preserves the flight.
 - **House library** — import a PRO house file or package, a Glider 4 house,
-  or a folder containing a complete chain of linked Glider 4 files. Imports
-  remain available after restarting the app.
+  or a folder containing a complete chain of linked Glider 4 files. Imported
+  houses can be renamed or deleted locally and remain available after
+  restarting the app.
 
 ## Controls
+
+### macOS keyboard
 
 | Key | Action |
 | --- | --- |
@@ -52,11 +63,30 @@ duct between rooms, and collect the stars.
 | Down arrow | Battery boost / helium |
 | Space | Fire rubber band |
 | Tab or Escape | Pause |
+| Return | Start or resume |
 
 Remap the four gameplay keys via **Options ▸ Controls…** (⌘⇧K). Music
 (⌘⇧M) and the classic Show Airflow overlay (⌘⇧A) also live in the Options
 menu. Mac and mobile share the same gamepad controls. On Mac, the active
 window receives controller input.
+
+### iPhone & iPad hardware keyboard
+
+| Default keys | Action |
+| --- | --- |
+| ← / A | Move left |
+| → / D | Move right |
+| ↓ / S | Energize (current direction) |
+| Q / E | Energize left / Energize right |
+| Space / ↑ / W | Fire rubber bands |
+| P / Escape / Tab | Pause |
+| Return | Start or resume |
+
+In the pause menu, choose **Keyboard controls** to customize key assignments.
+With a hardware keyboard attached, the touch pads yield their space to the room
+(unless **Always show touch controls** is enabled).
+
+### Touch & Gamepad
 
 On touchscreens, the pads sit to the sides or below the room, depending on
 the window. Each thumb has three controls:
@@ -72,12 +102,11 @@ the window. Each thumb has three controls:
 A movement hold sets the direction for either energize button, so the
 other thumb can boost without interrupting movement. If no movement is
 held, an energize button boosts toward its own side. A thumb stays bound
-to the control where it began even if it drifts inward. The controls are
-drawn outside the game screen and light up while held. In the pause menu,
-choose **Keyboard controls** to change key assignments. With a hardware
-keyboard attached, the touch pads yield their space to the room. On a
-gamepad use the stick or D-pad to move, triggers to energize, shoulder
-buttons to fire, and Menu to pause.
+to the control where it began even if it drifts inward.
+
+On a gamepad, use the stick or D-pad to move, X/A or triggers to energize,
+Y/B or shoulder buttons to fire, and Menu to pause. Disconnecting a controller
+mid-flight pauses the game automatically.
 
 After losing all gliders, **Continue from this room** starts a practice run.
 Your finished score stays on the board if it qualified. Practice scores
@@ -137,20 +166,29 @@ re-cuts the Glider 4 sprites into PRO sheet layouts.
   I/O, physics, object behaviors, and a software renderer (CoreGraphics +
   Foundation only — compiled unchanged into both apps).
 - `GliderApp/Sources/Shared` — the cross-platform shell layer: game
-  session, sound/music playback, asset stores, saved games, settings.
+  session, sound/music playback, asset catalog, imported house library, saved
+  games, high scores, controller/keyboard bindings, house explorer model, and
+  settings.
+- `GliderApp/Sources/SharedUI` — cross-platform SwiftUI components shared by
+  macOS and iOS: paper-and-ink flight dialogs (`FlightPanel`), House Explorer
+  map (`HouseExplorerView`), Glider 4 death/win/score-book screens
+  (`Glider4ResultsViews`), open-file notice (`HouseOpenNotice`), and the
+  in-app license viewer (`LicensesView`).
 - `GliderApp/Sources/App` — the macOS shell: house picker, game screen,
   menu bar, key bindings.
 - `GliderApp/Sources/iOS` — the iPhone and iPad shell: touch controls, control
   panels, house picker, Files-app import.
 - `GliderApp/Sources/Editor` — the house editor (macOS only).
 - `GliderApp/GameAssets` — extracted art, sounds, and houses (committed).
-- `Tools/` — the Python asset-extraction pipeline.
+- `GliderApp/Resources/Licenses` — bundled `GliderPRO-GPLv2.md` and
+  `Glider4-MIT.txt` texts displayed in-app.
+- `Tools/` — the Python asset-extraction pipeline and release scripts.
 - `Reference/` — the original sources (git-ignored; clone as above).
 
 See [AGENTS.md](AGENTS.md) for a deep dive into the architecture, the
 porting conventions, and how the Glider 4 conversion works.
 
-## Credits
+## Credits & licensing
 
 Glider, Glider PRO, and all original artwork, sounds, and music are by
 **John Calhoun**, originally published by Casady & Greene. The original
@@ -158,3 +196,5 @@ Glider, Glider PRO, and all original artwork, sounds, and music are by
 [GPLv2 license](GliderApp/Resources/Licenses/GliderPRO-GPLv2.md).
 [Glider 4](https://github.com/softdorothy/Glider4) includes the
 [MIT license](GliderApp/Resources/Licenses/Glider4-MIT.txt).
+
+<!-- TODO(release): Confirm GPLv2 / App Store distribution permissions and third-party house rights before any public App Store submission. -->

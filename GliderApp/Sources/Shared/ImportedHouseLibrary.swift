@@ -4,6 +4,8 @@ import Foundation
 enum HouseImportIssue: LocalizedError {
     case missingContinuation(String)
     case multipleHouses
+    case emptyName
+    case notImported
 
     var errorDescription: String? {
         switch self {
@@ -11,6 +13,10 @@ enum HouseImportIssue: LocalizedError {
             return "This house also needs “\(name)”. Put the linked files in one folder, then choose that folder."
         case .multipleHouses:
             return "This folder contains several houses. Choose a folder containing one house and its linked files."
+        case .emptyName:
+            return "Enter a name for the house."
+        case .notImported:
+            return "Only imported houses can be renamed or deleted."
         }
     }
 }
@@ -19,9 +25,14 @@ enum HouseImportIssue: LocalizedError {
 /// the importer can still correct an existing house. Publishing the entire
 /// entry in one rename keeps failed imports out of the picker.
 struct ImportedHouseLibrary {
-    static let standard = Self(directory: FileManager.default.urls(
-        for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("Glider/ImportedHouses", isDirectory: true))
+    static let standard: ImportedHouseLibrary = {
+        let dir = FileManager.default.urls(
+            for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Glider/ImportedHouses", isDirectory: true)
+        let library = ImportedHouseLibrary(directory: dir)
+        library.sweepOrphanedStagingDirectories()
+        return library
+    }()
     let directory: URL
     private let fm = FileManager.default
 
@@ -36,6 +47,101 @@ struct ImportedHouseLibrary {
         return entries.compactMap(bundle(at:)).sorted {
             $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }
+    }
+
+    /// Removes stale hidden `.UUID` staging directories left behind by crashed
+    /// or interrupted imports.
+    func sweepOrphanedStagingDirectories() {
+        guard let entries = try? fm.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: []
+        ) else {
+            return
+        }
+        for entry in entries {
+            let name = entry.lastPathComponent
+            guard name.hasPrefix(".") else { continue }
+            let candidate = String(name.dropFirst())
+            guard UUID(uuidString: candidate) != nil else { continue }
+            try? fm.removeItem(at: entry)
+        }
+    }
+
+    /// Deletes an imported house along with its saved flight, score board, and
+    /// migration/checkpoint flags.
+    func deleteHouse(
+        _ house: HouseBundle,
+        savedGames: SavedGameStore = .standard,
+        defaults: UserDefaults = .standard
+    ) throws {
+        guard let entry = entryDirectory(for: house) else {
+            throw HouseImportIssue.notImported
+        }
+        if fm.fileExists(atPath: entry.path) {
+            try fm.removeItem(at: entry)
+        }
+        let key = house.storageKey
+        savedGames.removeSave(for: key)
+        HighScoreStore.removeBoard(for: key, defaults: defaults)
+        defaults.removeObject(forKey: "finishedCheckpoint-" + key)
+        defaults.removeObject(forKey: "migratedSave-" + key)
+        if defaults.string(forKey: "lastPlayedHouse") == key {
+            defaults.removeObject(forKey: "lastPlayedHouse")
+        }
+    }
+
+    /// Renames an imported house while preserving its `persistenceID`, saved
+    /// flight, and high-score board.
+    func renameHouse(_ house: HouseBundle, to newTitle: String) throws -> HouseBundle {
+        let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw HouseImportIssue.emptyName }
+        guard let entry = entryDirectory(for: house) else {
+            throw HouseImportIssue.notImported
+        }
+        let recordURL = entry.appendingPathComponent("record.json")
+        let data = try Data(contentsOf: recordURL)
+        let existing = try JSONDecoder().decode(Record.self, from: data)
+        let title = deduplicatedTitle(trimmed, excludingStorageKey: house.storageKey)
+        let updated = Record(title: title, file: existing.file)
+        try JSONEncoder().encode(updated).write(to: recordURL, options: .atomic)
+        let source = entry.appendingPathComponent("source").appendingPathComponent(existing.file)
+        return HouseBundle(
+            name: title,
+            url: source,
+            persistenceID: house.persistenceID)
+    }
+
+    private func entryDirectory(for house: HouseBundle) -> URL? {
+        guard let persistenceID = house.persistenceID,
+              persistenceID.hasPrefix("import-") else {
+            return nil
+        }
+        let key = String(persistenceID.dropFirst("import-".count))
+        guard !key.isEmpty, key == (key as NSString).lastPathComponent, key != ".", key != ".." else {
+            return nil
+        }
+        return directory.appendingPathComponent(key, isDirectory: true)
+    }
+
+    private func deduplicatedTitle(_ base: String, excludingStorageKey excludedKey: String? = nil) -> String {
+        var existingTitles = Set<String>()
+        for bundled in AssetStore.bundledHouses + AssetStore.bundledGlider4Houses {
+            existingTitles.insert(bundled.name.lowercased())
+        }
+        for imported in houses {
+            if let excludedKey, imported.storageKey == excludedKey {
+                continue
+            }
+            existingTitles.insert(imported.name.lowercased())
+        }
+        var title = base
+        var ordinal = 2
+        while existingTitles.contains(title.lowercased()) {
+            title = "\(base) (\(ordinal))"
+            ordinal += 1
+        }
+        return title
     }
 
     /// Finder, Files and document providers may grant access only for this
@@ -61,9 +167,36 @@ struct ImportedHouseLibrary {
             let house = try importDocument(at: url)
             if busy { return "Imported “\(house.name)”. Open it from Houses when you’re ready." }
             if open(house) { return nil }
+            return "Couldn’t open “\(house.name)”."
         } catch let issue as HouseImportIssue {
             return issue.localizedDescription
-        } catch {}
+        } catch {
+            return Self.userMessage(for: error)
+        }
+    }
+
+    static func userMessage(for error: Error) -> String {
+        if let issue = error as? HouseImportIssue {
+            return issue.localizedDescription
+        }
+        let nsError = error as NSError
+        if nsError.domain == NSCocoaErrorDomain {
+            switch nsError.code {
+            case CocoaError.fileReadNoPermission.rawValue,
+                 CocoaError.fileWriteNoPermission.rawValue:
+                return "Couldn’t open house because access to the file was denied."
+            case CocoaError.fileWriteOutOfSpace.rawValue:
+                return "Couldn’t import house because there isn’t enough storage space available."
+            case CocoaError.fileReadNoSuchFile.rawValue,
+                 CocoaError.fileNoSuchFile.rawValue:
+                return "The selected house file couldn’t be found. If it’s in iCloud Drive, download it to this device first."
+            case CocoaError.ubiquitousFileUnavailable.rawValue,
+                 CocoaError.ubiquitousFileNotUploadedDueToQuota.rawValue:
+                return "This house is in iCloud Drive and isn’t downloaded yet. Download it to this device, then try again."
+            default:
+                break
+            }
+        }
         return "Couldn’t open house. Choose a Glider PRO house or an original Glider 4 file."
     }
 
@@ -132,17 +265,25 @@ struct ImportedHouseLibrary {
             for sidecar in ["bounds.json", "glider4.json", "g4music.wav", "g4bass.wav"] {
                 let item = url.appendingPathComponent(sidecar)
                 if fm.fileExists(atPath: item.path) {
-                    try store(readFile(item), as: file + "/" + sidecar)
+                    let flags = try? item.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+                    if flags?.isRegularFile == true, flags?.isSymbolicLink != true {
+                        try store(readFile(item), as: file + "/" + sidecar)
+                    }
                 }
             }
             for (folder, ext) in [("images", "png"), ("sounds", "wav")] {
                 let folderURL = url.appendingPathComponent(folder)
                 guard fm.fileExists(atPath: folderURL.path) else { continue }
                 let type = try folderURL.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
-                guard type.isDirectory == true, type.isSymbolicLink != true else { throw CocoaError(.fileReadUnknown) }
-                for item in try fm.contentsOfDirectory(at: folderURL, includingPropertiesForKeys: nil,
-                                                       options: .skipsHiddenFiles)
-                    where item.pathExtension.lowercased() == ext {
+                guard type.isDirectory == true, type.isSymbolicLink != true else { continue }
+                for item in try fm.contentsOfDirectory(
+                    at: folderURL,
+                    includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
+                    options: .skipsHiddenFiles
+                ) where item.pathExtension.lowercased() == ext {
+                    // Skip stray symlinks or subdirectories instead of failing the import.
+                    let itemFlags = try? item.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+                    guard itemFlags?.isRegularFile == true, itemFlags?.isSymbolicLink != true else { continue }
                     try store(readFile(item), as: file + "/" + folder + "/" + item.lastPathComponent)
                 }
             }
@@ -171,16 +312,18 @@ struct ImportedHouseLibrary {
         let key = hash.finalize().map { String(format: "%02x", $0) }.joined()
         let destination = directory.appendingPathComponent(key, isDirectory: true)
         if let installed = bundle(at: destination) { return installed }
-        let titles = Set(houses.map { $0.name.lowercased() })
-        var title = name
-        var ordinal = 2
-        while titles.contains(title.lowercased()) {
-            title = "\(name) (\(ordinal))"
-            ordinal += 1
-        }
+        let title = deduplicatedTitle(name)
         try JSONEncoder().encode(Record(title: title, file: file))
             .write(to: stage.appendingPathComponent("record.json"))
-        try fm.moveItem(at: stage, to: destination)
+        do {
+            try fm.moveItem(at: stage, to: destination)
+        } catch let error as CocoaError where error.code == .fileWriteFileExists {
+            // Concurrent identical import won the rename race; return it cleanly.
+            if let installed = bundle(at: destination) {
+                return installed
+            }
+            throw error
+        }
         return HouseBundle(name: title, url: destination.appendingPathComponent("source").appendingPathComponent(file),
                            persistenceID: "import-" + key)
     }

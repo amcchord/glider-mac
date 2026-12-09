@@ -24,6 +24,7 @@ final class HouseExplorerTests: XCTestCase {
         XCTAssertEqual(map.floorLeaders.map(\.id), [0])
         XCTAssertEqual(map.extents.maxSuite, 5)
     }
+
     func testEveryBundledHouseBuildsAnExplorerMap() throws {
         let proHouses = AssetStore.bundledHouses
         let glider4Houses = AssetStore.bundledGlider4Houses
@@ -35,10 +36,28 @@ final class HouseExplorerTests: XCTestCase {
                 HouseExplorerDocument.load(bundle: bundle),
                 "Explorer failed to load \(bundle.name)")
             XCTAssertFalse(document.map.rooms.isEmpty, bundle.name)
+            XCTAssertTrue(document.thumbnails.isEmpty, "Thumbnails must not render synchronously during load")
             let roomIDs = Set(document.map.rooms.map(\.id))
             for connection in document.map.connections {
                 XCTAssertTrue(roomIDs.contains(connection.sourceRoom), bundle.name)
                 XCTAssertTrue(roomIDs.contains(connection.destinationRoom), bundle.name)
+            }
+        }
+    }
+
+    func testAllBundledGlider4HousesHaveZeroOverlappingRooms() throws {
+        let glider4Houses = AssetStore.bundledGlider4Houses
+        XCTAssertFalse(glider4Houses.isEmpty)
+        for bundle in glider4Houses {
+            let document = try XCTUnwrap(
+                HouseExplorerDocument.load(bundle: bundle),
+                "Explorer failed to load \(bundle.name)")
+            var occupied = Set<String>()
+            for room in document.map.rooms {
+                let key = "\(room.floor),\(room.suite)"
+                XCTAssertTrue(
+                    occupied.insert(key).inserted,
+                    "Duplicate room coordinate (\(key)) in \(bundle.name) for room #\(room.id + 1) \(room.name)")
             }
         }
     }
@@ -98,6 +117,9 @@ final class HouseExplorerTests: XCTestCase {
         })
         XCTAssertEqual(upwardLink?.sourceTrigger.x, 196)
         XCTAssertEqual(upwardLink?.sourceTrigger.y, 57)
+
+        let destinations = map.connectedDestinations(for: 1)
+        XCTAssertTrue(destinations.contains(where: { $0.roomID == 2 && $0.kind == .stairs }))
     }
 
     func testExplorerBuildsRoomContentThumbnails() throws {
@@ -105,6 +127,8 @@ final class HouseExplorerTests: XCTestCase {
             $0.name == "House Full of Stuff"
         }))
         let document = try XCTUnwrap(HouseExplorerDocument.load(bundle: bundle))
+        XCTAssertTrue(document.thumbnails.isEmpty)
+        document.renderAllThumbnailsSynchronously()
         XCTAssertEqual(document.thumbnails.count, document.map.rooms.count)
         let thumbnail = try XCTUnwrap(document.thumbnails[document.map.rooms[0].id])
         XCTAssertEqual(thumbnail.width, 210)
@@ -117,6 +141,27 @@ final class HouseExplorerTests: XCTestCase {
         XCTAssertTrue(
             containsVisiblePixels(darkRoomThumbnail),
             "Explorer previews should reveal rooms that begin with the lights off")
+    }
+
+    func testAsyncThumbnailRenderingPopulatesOffMainThread() throws {
+        let bundle = try XCTUnwrap(AssetStore.bundledHouses.first(where: {
+            $0.name == "Fun House"
+        }) ?? AssetStore.bundledHouses.first)
+        let document = try XCTUnwrap(HouseExplorerDocument.load(bundle: bundle))
+        XCTAssertTrue(document.thumbnails.isEmpty)
+
+        let finished = expectation(description: "Async thumbnails complete")
+        let priority = [document.map.firstRoomNumber ?? 0]
+        document.startThumbnailRendering(prioritizing: priority) {
+            finished.fulfill()
+        }
+        wait(for: [finished], timeout: 30)
+
+        XCTAssertFalse(document.isRenderingThumbnails)
+        XCTAssertEqual(document.thumbnails.count, document.map.rooms.count)
+        let firstThumb = try XCTUnwrap(document.thumbnails[priority[0]])
+        XCTAssertEqual(firstThumb.width, 210)
+        XCTAssertEqual(firstThumb.height, 132)
     }
 
     func testPROStairsAndDuctsUseDistinctConnectionKinds() {

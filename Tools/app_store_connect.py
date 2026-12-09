@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """App Store Connect client for Glider's release workflow.
 
-Use the normal AustinLand connection, or set GLIDER_ASC_RELEASE_KEY=1 to use
-the same project-specific release key as testflight.sh. Never logs tokens.
+Use the normal AustinLand connection, or set ASC_KEY_PATH (with optional
+ASC_KEY_ID and ASC_ISSUER_ID) or GLIDER_ASC_RELEASE_KEY=1 to use the same
+project-specific release key as testflight.sh. Never logs tokens.
 """
 
 import argparse
@@ -19,6 +20,9 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 
+DEFAULT_ASC_ISSUER_ID = "69a6de74-3671-47e3-e053-5b8c7c11a4d1"
+DEFAULT_PROVISION_URL = "http://127.0.0.1:8472/api/keys/provision"
+
 
 class AppStoreConnect:
     def __init__(self):
@@ -31,18 +35,35 @@ class AppStoreConnect:
                 if len(keys) != 1:
                     raise RuntimeError("Specify the Glider release key with ASC_KEY_PATH.")
                 path = keys[0]
-            self.key_id = os.environ.get("ASC_KEY_ID") or path.stem.removeprefix("AuthKey_")
-            self.issuer = os.environ.get("ASC_ISSUER_ID") or "69a6de74-3671-47e3-e053-5b8c7c11a4d1"
+            self.key_id = (
+                os.environ.get("ASC_KEY_ID")
+                or os.environ.get("APP_STORE_CONNECT_KEY_ID")
+                or path.stem.removeprefix("AuthKey_")
+            )
+            self.issuer = (
+                os.environ.get("ASC_ISSUER_ID")
+                or os.environ.get("APP_STORE_CONNECT_ISSUER_ID")
+                or DEFAULT_ASC_ISSUER_ID
+            )
             self.private_key = serialization.load_pem_private_key(path.read_bytes(), password=None)
             return
+
+        provision_url = os.environ.get("GLIDER_ASC_PROVISION_URL", DEFAULT_PROVISION_URL)
         request = urllib.request.Request(
-            "http://127.0.0.1:8472/api/keys/provision",
+            provision_url,
             data=json.dumps({"service": "app-store-connect", "project": "glider-mac"}).encode(),
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        with urllib.request.urlopen(request, timeout=30) as response:
-            secrets = json.load(response)["entry"]["secrets"]
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                secrets = json.load(response)["entry"]["secrets"]
+        except (urllib.error.URLError, TimeoutError, OSError) as error:
+            raise RuntimeError(
+                f"Could not reach the local key provisioning service at {provision_url} ({error}). "
+                "Start the AustinLand daemon, or set ASC_KEY_PATH (plus ASC_KEY_ID and ASC_ISSUER_ID) "
+                "or GLIDER_ASC_RELEASE_KEY=1 to authenticate directly with an App Store Connect .p8 key."
+            ) from None
         self.key_id = secrets["APP_STORE_CONNECT_KEY_ID"]
         self.issuer = secrets["APP_STORE_CONNECT_ISSUER_ID"]
         self.private_key = serialization.load_pem_private_key(

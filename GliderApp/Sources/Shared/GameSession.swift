@@ -3,7 +3,8 @@ import CoreGraphics
 import Foundation
 
 /// Owns a running game: loads a house bundle, drives the 30 fps loop and
-/// publishes frames for the view layer.
+/// publishes frames through `frameStore` so the view layer doesn't re-diff
+/// unrelated UI chrome at 30 Hz.
 final class GameSession: ObservableObject {
     enum Phase {
         case banner
@@ -12,18 +13,38 @@ final class GameSession: ObservableObject {
         case gameOver(GameOutcome, score: Int)
     }
 
+    /// Isolates 30 Hz CGImage updates from the rest of `GameSession`'s
+    /// `@Published` state so HUD, overlays, and touch pads only re-render when
+    /// their own values change.
+    final class FrameStore: ObservableObject {
+        @Published var image: CGImage?
+    }
+
+    private struct HUDState: Equatable {
+        var roomName = ""
+        var displayedScore = 0
+        var bandsTotal = 0
+        var batteryTotal = 0
+        var mortals = 0
+        var foilTotal = 0
+        var showFoil = false
+    }
+
     let bundle: HouseBundle
     let rt: HouseRuntime
     let sprites: SpriteStore
     let sounds: SoundPlayer
     let isEditorPreview: Bool
+    let frameStore = FrameStore()
+    private let initialHouse: House
     private let previewMetadata: [Glider4Importer.RoomMetadata]?
     private let savedGames: SavedGameStore
     private let defaults: UserDefaults
     @Published private(set) var hasSavedGame = false
+    @Published private(set) var hudRevision: UInt64 = 0
     private(set) var play: GamePlay
 
-    @Published var frame: CGImage?
+    var frame: CGImage? { frameStore.image }
     @Published var phase: Phase = .banner
     @Published var bannerText: String = ""
     @Published var trailerText: String = ""
@@ -45,6 +66,9 @@ final class GameSession: ObservableObject {
     private var runID = UUID()
     private var lastCheckpoint: (run: UUID, frame: Int, eligible: Bool)?
     private var inputMixer = ControlInputMixer()
+    private var stereoMutedByRoom = false
+    private var visitedRooms = Set<Int>()
+    private var lastHUDState: HUDState?
 
     init?(bundle: HouseBundle, previewHouse: House? = nil, previewMetadata: [Glider4Importer.RoomMetadata]? = nil,
           savedGames: SavedGameStore = .standard,
@@ -59,15 +83,17 @@ final class GameSession: ObservableObject {
         else if let data = try? Data(contentsOf: bundle.houseDataURL), let loaded = try? HouseFile.read(data) { house = loaded }
         else { return nil }
         guard house.rooms.contains(where: { Int($0.suite) != GC.roomIsEmpty }) else { return nil }
+        guard let resourcesURL = Bundle.main.resourceURL else { return nil }
+        self.initialHouse = house
         let boundsRes = bundle.loadBoundsResource()
 
-        let mainImages = Bundle.main.resourceURL!
+        let mainImages = resourcesURL
             .appendingPathComponent("GameAssets").appendingPathComponent("Images")
-        let mainSounds = Bundle.main.resourceURL!
+        let mainSounds = resourcesURL
             .appendingPathComponent("GameAssets").appendingPathComponent("Sounds")
         let sprites = SpriteStore(resolve: { id in
             if id == Glider4FlightArt.sheetID || id == Glider4FlightArt.maskID {
-                return Bundle.main.resourceURL?.appendingPathComponent("GameAssets/Glider4/images/\(-id).png")
+                return resourcesURL.appendingPathComponent("GameAssets/Glider4/images/\(-id).png")
             }
             if let houseImages = bundle.imagesURL {
                 let url = houseImages.appendingPathComponent("\(id).png")
@@ -105,6 +131,10 @@ final class GameSession: ObservableObject {
         play = GamePlay(rt: runtime, sprites: sprites)
         if !isEditorPreview {
             savedGames.adoptLegacySave(for: bundle, house: house, defaults: defaults)
+            if let sourceURL = bundle.originalSourceURL {
+                HighScoreStore.seedGlider4ScoresIfNeeded(
+                    from: sourceURL, for: bundle.storageKey, defaults: defaults)
+            }
             highScores = HighScoreStore.entries(for: bundle.storageKey, defaults: defaults)
             hasSavedGame = savedGames.hasSave(for: bundle.storageKey)
         }
@@ -122,30 +152,63 @@ final class GameSession: ObservableObject {
         play.playSound = { [weak self] index, priority in
             self?.sounds.play(index, priority: priority)
         }
+        play.playCustomSound = { [weak self] resourceID, priority in
+            self?.sounds.playResource(id: resourceID, priority: priority)
+        }
         play.onGameOver = { [weak self] outcome, score in
             self?.finishGame(outcome, score: score)
         }
-        play.onRoomTransition = { kick in
+        play.onRoomTransition = { [weak self] kick in
+            guard let self else { return }
+            self.visitedRooms.insert(self.play.thisRoomNumber)
             if MusicPlayer.shared.glider4Active {
-                MusicPlayer.shared.glider4RoomChanged()
-            } else if kick {
-                MusicPlayer.shared.kick()
-            } else {
-                MusicPlayer.shared.prod()
+                if !self.play.lastTransitionWasSameRoom {
+                    MusicPlayer.shared.glider4RoomChanged(owner: self)
+                }
+            } else if !self.stereoMutedByRoom {
+                if kick {
+                    MusicPlayer.shared.kick(owner: self)
+                } else {
+                    MusicPlayer.shared.prod(owner: self)
+                }
             }
         }
         play.isGlider4Era = isGlider4House
+        #if os(iOS)
+        play.skipScoreboardRender = true
+        #endif
         play.showAirflow = AppSettings.shared.showAirflow
         if isGlider4House {
             applyGlider4Overrides(rt, bundle: bundle)
             if let previewMetadata { rt.glider4Rooms = previewMetadata }
         }
         play.onStereoToggled = { [weak self] isOn in
+            guard let self else { return }
+            self.stereoMutedByRoom = !isOn
             if isOn {
-                self?.startGameMusic()
+                self.startGameMusic(playGlider4Theme: false)
             } else {
-                MusicPlayer.shared.stop()
+                MusicPlayer.shared.stop(owner: self)
             }
+        }
+    }
+
+    private func publishFrame() {
+        frameStore.image = play.currentFrameImage()
+    }
+
+    private func refreshHUDIfNeeded() {
+        let current = HUDState(
+            roomName: play.thisRoom.name.string,
+            displayedScore: play.displayedScore,
+            bandsTotal: play.bandsTotal,
+            batteryTotal: play.batteryTotal,
+            mortals: play.mortals,
+            foilTotal: play.foilTotal,
+            showFoil: play.showFoil)
+        if current != lastHUDState {
+            lastHUDState = current
+            hudRevision &+= 1
         }
     }
 
@@ -154,17 +217,26 @@ final class GameSession: ObservableObject {
     func startNewGame() {
         stopTimer()
         inputMixer.reset()
+        MusicPlayer.shared.stop(owner: self)
+        sounds.stopAll()
+        stereoMutedByRoom = false
         runID = UUID()
         isHighScoreEligible = !isEditorPreview
         pendingHighScoreID = nil
         pendingHighScoreRank = nil
         pendingHighScoreName = ""
+        if !isEditorPreview {
+            hasSavedGame = savedGames.hasSave(for: bundle.storageKey)
+        }
+        rt.house = initialHouse
         play = GamePlay(rt: rt, sprites: sprites)
         wireCallbacks()
-        play.newGame()
-        frame = play.currentFrameImage()
+        play.newGame(isMusicEnabled: AppSettings.shared.musicEnabled)
+        visitedRooms = [play.thisRoomNumber]
+        publishFrame()
+        refreshHUDIfNeeded()
         phase = .banner
-        if bannerText.isEmpty {
+        if bannerText.isEmpty && !hasSavedGame {
             beginPlay()
         }
     }
@@ -172,28 +244,51 @@ final class GameSession: ObservableObject {
     /// The Glider 4 music bundled with imported houses, if present.
     private var glider4MusicURL: URL? {
         let url = bundle.url.appendingPathComponent("g4music.wav")
-        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+        if FileManager.default.fileExists(atPath: url.path) {
+            return url
+        }
+        return nil
+    }
+
+    private var glider4BassURL: URL? {
+        let url = bundle.url.appendingPathComponent("g4bass.wav")
+        if FileManager.default.fileExists(atPath: url.path) {
+            return url
+        }
+        return nil
     }
 
     var isGlider4House: Bool {
         glider4MusicURL != nil
     }
 
-    private func startGameMusic() {
+    private func startGameMusic(playGlider4Theme: Bool = true) {
+        guard !stereoMutedByRoom else { return }
         if let g4Music = glider4MusicURL {
-            let bass = bundle.url.appendingPathComponent("g4bass.wav")
             MusicPlayer.shared.playGlider4(
                 theme: g4Music,
-                bass: FileManager.default.fileExists(atPath: bass.path) ? bass : nil)
+                bass: glider4BassURL,
+                initialLoops: Double(play.g4LoopsThruRoom),
+                playTheme: playGlider4Theme,
+                owner: self)
         } else {
-            MusicPlayer.shared.play(mode: .gameScore)
+            MusicPlayer.shared.play(mode: .gameScore, owner: self)
+        }
+    }
+
+    private func resumeGameMusicAfterPause() {
+        guard !stereoMutedByRoom else { return }
+        if MusicPlayer.shared.isPaused && MusicPlayer.shared.owns(self) {
+            MusicPlayer.shared.resume(owner: self)
+        } else {
+            startGameMusic(playGlider4Theme: false)
         }
     }
 
     func beginPlay() {
         guard case .banner = phase else { return }
         phase = .playing
-        startGameMusic()
+        startGameMusic(playGlider4Theme: true)
         startTimer()
     }
 
@@ -201,21 +296,31 @@ final class GameSession: ObservableObject {
     func resumeMusicForCurrentPhase() {
         switch phase {
         case .playing:
-            startGameMusic()
-        case .banner, .gameOver:
-            MusicPlayer.shared.play(mode: .wholeScore)
-        case .paused:
+            resumeGameMusicAfterPause()
+        case .banner, .paused:
             break
+        case let .gameOver(outcome, _):
+            if isGlider4House, case .died = outcome {
+                MusicPlayer.shared.stop(owner: self)
+            } else {
+                MusicPlayer.shared.play(mode: .wholeScore, owner: self)
+            }
         }
     }
 
-    /// App moved to the background: pause the action and snapshot progress
-    /// so the player can pick up exactly where they left off.
+    /// App moved to the background: pause the action, release audio hardware
+    /// across all phases, and snapshot progress when safe.
     func handleAppBackgrounded() {
         clearAllInput()
         if case .playing = phase {
             togglePause()
         }
+        if case .paused = phase {
+            MusicPlayer.shared.pause(owner: self)
+        } else {
+            MusicPlayer.shared.stop(owner: self)
+        }
+        sounds.stopEngine()
         saveGame(automatic: true)
     }
 
@@ -224,11 +329,12 @@ final class GameSession: ObservableObject {
         case .playing:
             stopTimer()
             clearAllInput()
-            MusicPlayer.shared.stop()
+            MusicPlayer.shared.pause(owner: self)
+            sounds.stopEngine()
             phase = .paused
         case .paused:
             phase = .playing
-            startGameMusic()
+            resumeGameMusicAfterPause()
             startTimer()
         default:
             break
@@ -260,8 +366,9 @@ final class GameSession: ObservableObject {
             }
         }
         if !alreadyFinished { recordHighScore(score, outcome: outcome) }
-        if isGlider4House, case .died = outcome { MusicPlayer.shared.stop() }
-        else { MusicPlayer.shared.play(mode: .wholeScore) }
+        if isGlider4House, case .died = outcome { MusicPlayer.shared.stop(owner: self) }
+        else { MusicPlayer.shared.play(mode: .wholeScore, owner: self) }
+        refreshHUDIfNeeded()
         phase = .gameOver(outcome, score: score)
     }
 
@@ -271,23 +378,33 @@ final class GameSession: ObservableObject {
     func continueFromCurrentRoom() {
         guard case .gameOver(.died, _) = phase else { return }
         clearAllInput()
+        confirmHighScoreIfNeeded()
         isHighScoreEligible = false
         pendingHighScoreID = nil
         pendingHighScoreRank = nil
         pendingHighScoreName = ""
         play.continueFromCurrentRoom()
-        frame = play.currentFrameImage()
+        visitedRooms.insert(play.thisRoomNumber)
+        publishFrame()
+        refreshHUDIfNeeded()
         phase = .playing
-        startGameMusic()
+        startGameMusic(playGlider4Theme: true)
         startTimer()
     }
 
     private func startTimer() {
         stopTimer()
-        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / GC.framesPerSecond, repeats: true) { [weak self] _ in
+        let newTimer = Timer(timeInterval: 1.0 / GC.framesPerSecond, repeats: true) { [weak self] _ in
             self?.tick()
         }
-        RunLoop.main.add(timer!, forMode: .common)
+        timer = newTimer
+        #if os(macOS)
+        // Use .default on macOS so opening menus or live-resizing the window
+        // pauses simulation ticks instead of letting the glider crash unseen.
+        RunLoop.main.add(newTimer, forMode: .default)
+        #else
+        RunLoop.main.add(newTimer, forMode: .common)
+        #endif
     }
 
     private func stopTimer() {
@@ -298,7 +415,8 @@ final class GameSession: ObservableObject {
     private func tick() {
         guard case .playing = phase else { return }
         if play.stepFrame() {
-            frame = play.currentFrameImage()
+            publishFrame()
+            refreshHUDIfNeeded()
         }
     }
 
@@ -312,6 +430,7 @@ final class GameSession: ObservableObject {
         play.bandsTotal = 999
         play.batteryTotal = 999
         play.mortals = 99
+        refreshHUDIfNeeded()
     }
     #endif
 
@@ -348,7 +467,7 @@ final class GameSession: ObservableObject {
 
     func setAirflowVisible(_ visible: Bool) {
         play.showAirflow = visible
-        frame = play.currentFrameImage()
+        publishFrame()
     }
 
     /// A direction or fire press can start the banner, but cannot dismiss
@@ -358,8 +477,16 @@ final class GameSession: ObservableObject {
         if case .banner = phase { beginPlay() }
     }
 
+    /// Persists any pending high-score name without discarding the results screen.
+    func confirmHighScoreIfNeeded() {
+        guard let id = pendingHighScoreID else { return }
+        highScores = HighScoreStore.rename(
+            id, to: pendingHighScoreName, for: bundle.storageKey, defaults: defaults)
+    }
+
     /// Hardware Return explicitly starts, resumes, or restarts
-    /// without requiring a touch on the screen.
+    /// without requiring a touch on the screen. Never discards `.gameOver`
+    /// while a qualifying high score is pending review/name entry.
     func handlePrimaryControl() {
         guard !hardwareControlsSuspended else { return }
         switch phase {
@@ -368,6 +495,10 @@ final class GameSession: ObservableObject {
         case .paused:
             togglePause()
         case .gameOver:
+            if pendingHighScoreRank != nil {
+                confirmHighScoreIfNeeded()
+                return
+            }
             startNewGame()
             if case .banner = phase {
                 beginPlay()
@@ -377,13 +508,15 @@ final class GameSession: ObservableObject {
         }
     }
 
+    /// Toggles pause only during active flight or pause — never restarts
+    /// `.gameOver` or dismisses `.banner`.
     func handlePauseControl() {
         guard !hardwareControlsSuspended else { return }
         switch phase {
         case .playing, .paused:
             togglePause()
         case .banner, .gameOver:
-            handlePrimaryControl()
+            break
         }
     }
 
@@ -408,6 +541,7 @@ final class GameSession: ObservableObject {
         default:
             return false
         }
+        guard play.isSafeToSave else { return false }
         if automatic, let lastCheckpoint, lastCheckpoint.run == runID,
            lastCheckpoint.frame == play.gameFrame, lastCheckpoint.eligible == isHighScoreEligible,
            hasSavedGame {
@@ -451,6 +585,7 @@ final class GameSession: ObservableObject {
         stopTimer()
         inputMixer.reset()
         lastCheckpoint = nil
+        stereoMutedByRoom = false
         runID = state.runID ?? UUID()
         if state.runID == nil {
             // Give older checkpoints a stable identity before allowing them
@@ -459,21 +594,20 @@ final class GameSession: ObservableObject {
             do { try savedGames.save(state, houseName: bundle.storageKey) }
             catch { state.highScoreEligible = false }
         }
-        var restoredHouse = state.house
-        if isGlider4House {
-            restoredHouse = SavedGameStore.upgradeHouseState(state.house, using: rt.house)
-        }
-        rt.house = restoredHouse
+        let restoredHouse = SavedGameStore.upgradeHouseState(state.house, using: initialHouse)
         play = GamePlay(rt: rt, sprites: sprites)
         wireCallbacks()
-        play.newGame()
-        // Restore progress on top of the fresh setup.
-        play.theScore = state.score
-        play.displayedScore = state.score
-        play.mortals = state.mortals
-        play.batteryTotal = state.battery
-        play.bandsTotal = state.bands
-        play.foilTotal = state.foil
+        play.resumeSavedGame(
+            house: restoredHouse,
+            roomNumber: state.roomNumber,
+            gliderDest: state.gliderDest,
+            facingLeft: state.facingLeft,
+            mortals: state.mortals,
+            score: state.score,
+            bands: state.bands,
+            battery: state.battery,
+            foil: state.foil,
+            isMusicEnabled: AppSettings.shared.musicEnabled)
         play.numStarsRemaining = state.starsRemaining
         isHighScoreEligible = (state.highScoreEligible ?? true)
             && defaults.string(forKey: finishedCheckpointKey) != runID.uuidString
@@ -481,21 +615,22 @@ final class GameSession: ObservableObject {
         pendingHighScoreID = nil
         pendingHighScoreRank = nil
         pendingHighScoreName = ""
-        play.rt.house = restoredHouse
-        play.forceThisRoom(state.roomNumber)
-        play.theGlider.dest = state.gliderDest
-        play.theGlider.whole = state.gliderDest
-        play.theGlider.facingRight = state.facingRight
         play.theGlider.enteredRect = state.enteredRect ?? state.gliderDest
         if let side = state.g4EntranceSide { play.g4EntranceSide = side }
         if let left = state.g4EnteredLeft { play.g4EnteredLeft = left }
         if let loops = state.g4LoopsThruRoom { play.g4LoopsThruRoom = loops }
-        play.readyLevel()
-        play.startGliderFadingIn(play.theGlider)
+        visitedRooms = Set(play.rt.house.rooms.enumerated().compactMap { index, room in
+            if room.visited != 0 {
+                return index
+            }
+            return nil
+        })
+        visitedRooms.insert(play.thisRoomNumber)
         play.renderFrame()
-        frame = play.currentFrameImage()
+        publishFrame()
+        refreshHUDIfNeeded()
         phase = .playing
-        startGameMusic()
+        startGameMusic(playGlider4Theme: false)
         startTimer()
         return true
     }
@@ -509,7 +644,8 @@ final class GameSession: ObservableObject {
     func renamePendingHighScore(_ name: String) {
         pendingHighScoreName = String(name.prefix(24))
         guard let id = pendingHighScoreID else { return }
-        highScores = HighScoreStore.rename(id, to: name, for: bundle.storageKey, defaults: defaults)
+        highScores = HighScoreStore.rename(
+            id, to: name, for: bundle.storageKey, defaults: defaults)
     }
 
     private func recordHighScore(_ score: Int, outcome: GameOutcome) {
@@ -527,13 +663,12 @@ final class GameSession: ObservableObject {
             // Glider 4's `roomsPassed` follows its linear room numbering.
             roomsReached = max(1, play.thisRoomNumber + 1)
         } else {
-            let visited = play.rt.house.rooms.reduce(0) { partial, room in
-                if room.visited == 0 {
-                    return partial
-                }
-                return partial + 1
+            var uniqueVisited = visitedRooms
+            for (index, room) in play.rt.house.rooms.enumerated() where room.visited != 0 {
+                uniqueVisited.insert(index)
             }
-            roomsReached = max(1, visited + 1)
+            uniqueVisited.insert(play.thisRoomNumber)
+            roomsReached = min(max(1, play.rt.numberOfRooms), max(1, uniqueVisited.count))
         }
         var roomName = play.thisRoom.name.string
         if completed {
@@ -557,5 +692,7 @@ final class GameSession: ObservableObject {
 
     deinit {
         timer?.invalidate()
+        sounds.stopEngine()
+        MusicPlayer.shared.stop(owner: self)
     }
 }

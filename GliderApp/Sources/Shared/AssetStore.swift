@@ -1,6 +1,4 @@
-import CoreGraphics
 import Foundation
-import ImageIO
 
 /// A house bundled with the app or opened from disk: the binary house data
 /// plus optional custom images/sounds that override the main game assets.
@@ -9,6 +7,9 @@ struct HouseBundle: Identifiable, Hashable {
     let url: URL  // .glider-house directory (bundled) or a raw house file
     var persistenceID: String? = nil
     var temporaryOwner: TemporaryHouseDirectory? = nil
+    /// Original raw source file URL before Glider 4 conversion, used to seed
+    /// built-in classic score books.
+    var originalSourceURL: URL? = nil
 
     var id: URL { url }
     var storageKey: String { persistenceID ?? name }
@@ -54,6 +55,7 @@ struct HouseBundle: Identifiable, Hashable {
             return self
         }
         converted.persistenceID = persistenceID
+        converted.originalSourceURL = url
         return converted
     }
 
@@ -73,27 +75,11 @@ struct HouseBundle: Identifiable, Hashable {
     }
 }
 
-/// Loads game art and sounds by classic resource ID, with per-house overrides.
-final class AssetStore {
-    static let shared = AssetStore()
-
-    private let mainImagesURL: URL
-    private let mainSoundsURL: URL
-    private var imageCache: [String: CGImage] = [:]
-    private let lock = NSLock()
-
-    /// Directory of the currently loaded house's custom images, if any.
-    var houseImagesURL: URL?
-    var houseSoundsURL: URL?
-
-    init() {
-        let assets = Bundle.main.resourceURL!.appendingPathComponent("GameAssets")
-        mainImagesURL = assets.appendingPathComponent("Images")
-        mainSoundsURL = assets.appendingPathComponent("Sounds")
-    }
-
+/// Discovers bundled Glider PRO and Glider 4.0 houses inside the app bundle.
+enum AssetStore {
     static var bundledHouses: [HouseBundle] {
-        let housesURL = Bundle.main.resourceURL!
+        guard let resources = Bundle.main.resourceURL else { return [] }
+        let housesURL = resources
             .appendingPathComponent("GameAssets")
             .appendingPathComponent("Houses")
         let contents = (try? FileManager.default.contentsOfDirectory(
@@ -106,7 +92,8 @@ final class AssetStore {
 
     /// The original Glider 4.0 houses (converted on demand when opened).
     static var bundledGlider4Houses: [HouseBundle] {
-        let housesURL = Bundle.main.resourceURL!
+        guard let resources = Bundle.main.resourceURL else { return [] }
+        let housesURL = resources
             .appendingPathComponent("GameAssets")
             .appendingPathComponent("Glider4")
             .appendingPathComponent("houses")
@@ -133,57 +120,5 @@ final class AssetStore {
             }
         }
         return houses.filter { !continuations.contains($0.name.lowercased()) }
-    }
-
-    func setHouse(_ bundle: HouseBundle?) {
-        lock.lock()
-        defer { lock.unlock() }
-        houseImagesURL = bundle?.imagesURL
-        houseSoundsURL = bundle?.soundsURL
-        imageCache.removeAll()
-    }
-
-    /// Load a PICT-derived image by classic resource ID.
-    /// House custom art (IDs >= 3000 in user range) takes priority.
-    func image(_ id: Int) -> CGImage? {
-        lock.lock()
-        defer { lock.unlock() }
-        let key = String(id)
-        if let cached = imageCache[key] {
-            return cached
-        }
-        var candidates: [URL] = []
-        if let houseImages = houseImagesURL {
-            candidates.append(houseImages.appendingPathComponent("\(id).png"))
-        }
-        candidates.append(mainImagesURL.appendingPathComponent("\(id).png"))
-        for url in candidates {
-            if let img = Self.loadPNG(url) {
-                imageCache[key] = img
-                return img
-            }
-        }
-        return nil
-    }
-
-    func soundURL(_ id: Int) -> URL? {
-        if let houseSounds = houseSoundsURL {
-            let url = houseSounds.appendingPathComponent("\(id).wav")
-            if FileManager.default.fileExists(atPath: url.path) {
-                return url
-            }
-        }
-        let url = mainSoundsURL.appendingPathComponent("\(id).wav")
-        if FileManager.default.fileExists(atPath: url.path) {
-            return url
-        }
-        return nil
-    }
-
-    private static func loadPNG(_ url: URL) -> CGImage? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
-            return nil
-        }
-        return CGImageSourceCreateImageAtIndex(source, 0, nil)
     }
 }

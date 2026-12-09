@@ -26,6 +26,9 @@ struct HouseOpenNotice: View {
             .shadow(radius: 4)
             .padding(8)
             .onAppear { AccessibilityNotification.Announcement(message).post() }
+            .onChange(of: message) { _, updated in
+                AccessibilityNotification.Announcement(updated).post()
+            }
         }
     }
 }

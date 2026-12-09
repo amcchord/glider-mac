@@ -5,6 +5,7 @@ import AudioToolbox
 /// Classic house sounds have several different rates, even within one room.
 enum GameAudioBuffer {
     static let format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2)!
+    private static let maxFrames: UInt32 = 4_194_304
 
     static func load(_ url: URL) -> AVAudioPCMBuffer? {
         var handle: ExtAudioFileRef?
@@ -20,16 +21,55 @@ enum GameAudioBuffer {
         guard ExtAudioFileGetProperty(file, kExtAudioFileProperty_FileLengthFrames, &size, &length) == noErr,
               length > 0 else { return nil }
         // House audio is decoded into memory. Bound the allocation before converting to UInt32.
-        let frames = ceil(Double(length) * format.sampleRate / source.mSampleRate)
-        guard frames > 0, frames <= 4_194_304 else { return nil }
+        let estimated = ceil(Double(length) * format.sampleRate / source.mSampleRate)
+        guard estimated > 0, estimated <= Double(maxFrames) else { return nil }
         var client = format.streamDescription.pointee
         size = UInt32(MemoryLayout.size(ofValue: client))
-        guard ExtAudioFileSetProperty(file, kExtAudioFileProperty_ClientDataFormat, size, &client) == noErr,
-              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: UInt32(frames)) else { return nil }
-        var count = buffer.frameCapacity
-        buffer.frameLength = count
-        guard ExtAudioFileRead(file, &count, buffer.mutableAudioBufferList) == noErr, count > 0 else { return nil }
-        buffer.frameLength = count
+        guard ExtAudioFileSetProperty(file, kExtAudioFileProperty_ClientDataFormat, size, &client) == noErr else {
+            return nil
+        }
+
+        // Loop ExtAudioFileRead until EOF (ioNumberFrames == 0) because sample-rate
+        // conversion and compressed/imported formats may return partial reads per call.
+        let paddedEstimate = UInt32(min(Double(maxFrames), estimated + 256))
+        let chunkCapacity = min(maxFrames, max(4096, min(65_536, paddedEstimate)))
+        guard let chunk = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: chunkCapacity),
+              let chunkChannels = chunk.floatChannelData else { return nil }
+
+        var leftSamples: [Float] = []
+        var rightSamples: [Float] = []
+        leftSamples.reserveCapacity(Int(paddedEstimate))
+        rightSamples.reserveCapacity(Int(paddedEstimate))
+
+        while leftSamples.count < Int(maxFrames) {
+            let remaining = Int(maxFrames) - leftSamples.count
+            var count = UInt32(min(Int(chunkCapacity), remaining))
+            // Resetting frameLength restores mDataByteSize before every read.
+            chunk.frameLength = count
+            let status = ExtAudioFileRead(file, &count, chunk.mutableAudioBufferList)
+            guard status == noErr else { return nil }
+            if count == 0 {
+                break
+            }
+            let frameCount = Int(count)
+            leftSamples.append(contentsOf: UnsafeBufferPointer(start: chunkChannels[0], count: frameCount))
+            rightSamples.append(contentsOf: UnsafeBufferPointer(start: chunkChannels[1], count: frameCount))
+        }
+
+        guard !leftSamples.isEmpty,
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: UInt32(leftSamples.count)),
+              let destChannels = buffer.floatChannelData else { return nil }
+        buffer.frameLength = UInt32(leftSamples.count)
+        leftSamples.withUnsafeBufferPointer { sourceBuffer in
+            if let base = sourceBuffer.baseAddress {
+                destChannels[0].update(from: base, count: sourceBuffer.count)
+            }
+        }
+        rightSamples.withUnsafeBufferPointer { sourceBuffer in
+            if let base = sourceBuffer.baseAddress {
+                destChannels[1].update(from: base, count: sourceBuffer.count)
+            }
+        }
         return buffer
     }
 }

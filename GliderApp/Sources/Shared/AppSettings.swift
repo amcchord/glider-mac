@@ -19,12 +19,27 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    @Published var hapticsEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(hapticsEnabled, forKey: "hapticsEnabled")
+        }
+    }
+
+    @Published var alwaysShowTouchControls: Bool {
+        didSet {
+            UserDefaults.standard.set(alwaysShowTouchControls, forKey: "alwaysShowTouchControls")
+        }
+    }
+
     /// Requests the controls (key mapping) sheet.
     @Published var showControlsSheet = false
 
     private init() {
-        musicEnabled = UserDefaults.standard.object(forKey: "musicEnabled") as? Bool ?? true
-        showAirflow = UserDefaults.standard.bool(forKey: "showAirflow")
+        let defaults = UserDefaults.standard
+        musicEnabled = defaults.object(forKey: "musicEnabled") as? Bool ?? true
+        showAirflow = defaults.bool(forKey: "showAirflow")
+        hapticsEnabled = defaults.object(forKey: "hapticsEnabled") as? Bool ?? true
+        alwaysShowTouchControls = defaults.bool(forKey: "alwaysShowTouchControls")
         MusicPlayer.shared.isEnabled = musicEnabled
     }
 }

@@ -26,11 +26,15 @@ mkdir -p "$ROOT_DIR/dist"
 DIST_DIR="$(mktemp -d "$ROOT_DIR/dist/mac-release-XXXXXXXX")"
 APP="$DIST_DIR/Glider.app"
 ZIP="$DIST_DIR/Glider.zip"
+BUILD_LOG="$DIST_DIR/xcodebuild.log"
 DESKTOP_ZIP="$HOME/Desktop/Glider.zip"
 PROFILE="${NOTARY_PROFILE:-classicmac-notary}"
+BUILD_NUMBER="${BUILD_NUMBER:-$(date -u +%Y%m%d%H%M%S)}"
 
 log() { printf '\n==> %s\n' "$*"; }
 die() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
+
+[[ "$BUILD_NUMBER" =~ ^[0-9]+$ ]] || die "BUILD_NUMBER must be numeric."
 
 # ---------------------------------------------------------------------------
 # 0. Preflight: signing identity and notary credentials
@@ -73,22 +77,33 @@ fi
 log "Generating Xcode project"
 (cd "$PROJECT_DIR" && xcodegen generate)
 
-log "Building Release"
-xcodebuild -project "$PROJECT_DIR/Glider.xcodeproj" -scheme Glider \
-  -destination 'generic/platform=macOS' -configuration Release ONLY_ACTIVE_ARCH=NO build >/dev/null
+log "Building Release (build number $BUILD_NUMBER; log: $BUILD_LOG)"
+if ! xcodebuild -project "$PROJECT_DIR/Glider.xcodeproj" -scheme Glider \
+  -destination 'generic/platform=macOS' -configuration Release \
+  ONLY_ACTIVE_ARCH=NO CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+  build >"$BUILD_LOG" 2>&1; then
+  printf '\n--- xcodebuild failure tail (%s) ---\n' "$BUILD_LOG" >&2
+  tail -n 80 "$BUILD_LOG" >&2 || true
+  die "Release build failed. Full log: $BUILD_LOG"
+fi
 
 BUILT_DIR="$(xcodebuild -project "$PROJECT_DIR/Glider.xcodeproj" -scheme Glider \
   -destination 'generic/platform=macOS' -configuration Release -showBuildSettings 2>/dev/null | sed -n 's/^ *BUILT_PRODUCTS_DIR = //p' | head -1)"
 [ -d "$BUILT_DIR/Glider.app" ] || die "Built Glider.app not found in $BUILT_DIR."
 
 mkdir -p "$DIST_DIR"
-cp -R "$BUILT_DIR/Glider.app" "$APP"
+ditto "$BUILT_DIR/Glider.app" "$APP"
 
 # ---------------------------------------------------------------------------
-# 2. Developer ID signing (hardened runtime + secure timestamp)
+# 2. Developer ID signing (hardened runtime + secure timestamp, no --deep)
 # ---------------------------------------------------------------------------
 log "Code signing (identity: $SIGN_IDENTITY)"
-codesign --force --deep --sign "$SIGN_IDENTITY" --timestamp --options runtime "$APP"
+if [ -d "$APP/Contents/Frameworks" ]; then
+  find "$APP/Contents/Frameworks" -maxdepth 2 \( -name '*.dylib' -o -name '*.framework' \) -print0 | while IFS= read -r -d '' nested; do
+    codesign --force --sign "$SIGN_IDENTITY" --timestamp --options runtime "$nested"
+  done
+fi
+codesign --force --sign "$SIGN_IDENTITY" --timestamp --options runtime "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP" || die "Bundle failed signature verification."
 
 # ---------------------------------------------------------------------------
@@ -99,13 +114,14 @@ rm -f "$ZIP"
 ditto -c -k --keepParent "$APP" "$ZIP"
 
 log "Submitting to Apple notary service (this can take a few minutes)"
-SUBMIT_OUTPUT="$(xcrun notarytool submit "$ZIP" "${NOTARY_AUTH[@]}" --wait 2>&1 | tee /dev/stderr)"
+SUBMIT_STATUS=0
+SUBMIT_OUTPUT="$(xcrun notarytool submit "$ZIP" "${NOTARY_AUTH[@]}" --wait 2>&1 | tee /dev/stderr)" || SUBMIT_STATUS=$?
 
 SUBMISSION_ID="$(printf '%s\n' "$SUBMIT_OUTPUT" | awk '/^  id:/{print $2; exit}')"
 STATUS="$(printf '%s\n' "$SUBMIT_OUTPUT" | awk '/^  status:/{print $2}' | tail -1)"
 
-if [ "$STATUS" != "Accepted" ]; then
-  log "Notarization failed (status: ${STATUS:-unknown}). Fetching log:"
+if [ "$SUBMIT_STATUS" -ne 0 ] || [ "$STATUS" != "Accepted" ]; then
+  log "Notarization failed (exit: $SUBMIT_STATUS, status: ${STATUS:-unknown}). Fetching log:"
   if [ -n "$SUBMISSION_ID" ]; then
     xcrun notarytool log "$SUBMISSION_ID" "${NOTARY_AUTH[@]}" || true
   fi
@@ -134,6 +150,6 @@ if [ "${GLIDER_INSTALL_LOCAL_COPY:-1}" = "1" ]; then
   if [ -e "$ROOT_DIR/Glider.app" ]; then
     mv "$ROOT_DIR/Glider.app" "$DIST_DIR/Previous-Glider.app"
   fi
-  cp -R "$APP" "$ROOT_DIR/Glider.app"
+  ditto "$APP" "$ROOT_DIR/Glider.app"
 fi
 log "Done. Distributable: $ZIP"

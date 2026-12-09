@@ -36,6 +36,7 @@ struct ControlInputMixer {
             explicitRightHeld = controls.activeZones.contains(.moveRight)
             energizeLeftHeld = controls.activeZones.contains(.energizeLeft)
             energizeRightHeld = controls.activeZones.contains(.energizeRight)
+            batteryWithoutDirectionHeld = controls.neutralEnergizeHeld
             bandHeld = controls.fireHeld
         }
     }

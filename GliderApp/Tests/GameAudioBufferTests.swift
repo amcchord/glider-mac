@@ -7,6 +7,7 @@ final class GameAudioBufferTests: XCTestCase {
         let url = try XCTUnwrap(Bundle.main.resourceURL).appendingPathComponent("GameAssets")
         let files = try XCTUnwrap(FileManager.default.enumerator(at: url, includingPropertiesForKeys: nil))
         var sourceRates = Set<Double>()
+        var decodedCount = 0
         for case let sound as URL in files where sound.pathExtension == "wav" {
             let source = try AVAudioFile(forReading: sound)
             sourceRates.insert(source.processingFormat.sampleRate)
@@ -15,8 +16,10 @@ final class GameAudioBufferTests: XCTestCase {
             XCTAssertEqual(Double(buffer.frameLength) / buffer.format.sampleRate,
                            Double(source.length) / source.processingFormat.sampleRate, accuracy: 0.001,
                            sound.lastPathComponent)
+            decodedCount += 1
         }
         XCTAssertGreaterThan(sourceRates.count, 2)
+        XCTAssertGreaterThan(decodedCount, 50)
     }
 
     func testMissingOrNonAudioFileIsSilent() throws {
