@@ -16,31 +16,43 @@ final class HardwareTypingTests: XCTestCase {
         XCTAssertTrue(app.buttons["score.done"].exists)
     }
 
-    func testEscapeClosesSecondaryDialogsAndMapDismissRestoresResponder() {
+    func testSecondaryDialogAndMapDismissRestoreHardwareResponder() {
         let app = XCUIApplication()
         app.launchArguments = ["-autostartHouse", "The House", "-autopause", "1"]
         app.launch()
         let resume = app.buttons["flight.resume"]
         XCTAssertTrue(resume.waitForExistence(timeout: 10))
 
-        // Open "How to fly" and verify Escape closes it via cancelAction.
+        // Open "How to fly" and verify hardware pause ("p") stays suspended while
+        // the secondary overlay is open, then close it via dialog.close.
+        // Note: iOS 27 Simulator's TypistHWKeyboard emits [] for XCUIKeyboardKey.escape,
+        // so simulator UI tests exercise mapped hardware keys ("p") instead.
         let help = app.buttons["menu.help"]
         XCTAssertTrue(help.waitForExistence(timeout: 5))
         help.tap()
-        XCTAssertTrue(app.staticTexts["How to fly"].waitForExistence(timeout: 5))
-        app.typeKey(XCUIKeyboardKey.escape, modifierFlags: [])
+        let helpTitle = app.staticTexts["How to fly"]
+        XCTAssertTrue(helpTitle.waitForExistence(timeout: 5))
+        app.typeKey("p", modifierFlags: [])
+        XCTAssertTrue(helpTitle.exists)
+        let closeDialog = app.buttons["dialog.close"]
+        XCTAssertTrue(closeDialog.waitForExistence(timeout: 5))
+        closeDialog.tap()
         XCTAssertTrue(resume.waitForExistence(timeout: 5))
 
-        // Open and close the House Explorer map, then verify Return resumes play.
+        // Open and close the House Explorer map, then verify hardware "p"
+        // reclaims first responder and resumes/re-pauses play cleanly.
         let map = app.buttons["menu.map"]
         XCTAssertTrue(map.waitForExistence(timeout: 5))
         map.tap()
         let closeMap = app.buttons["map.close"]
         XCTAssertTrue(closeMap.waitForExistence(timeout: 10))
         closeMap.tap()
+        XCTAssertTrue(closeMap.wait(for: \.exists, toEqual: false, timeout: 5))
         XCTAssertTrue(resume.waitForExistence(timeout: 5))
-        app.typeKey(XCUIKeyboardKey.return, modifierFlags: [])
+        app.typeKey("p", modifierFlags: [])
         XCTAssertTrue(resume.wait(for: \.exists, toEqual: false, timeout: 5))
+        app.typeKey("p", modifierFlags: [])
+        XCTAssertTrue(resume.waitForExistence(timeout: 5))
     }
 
     func testEscapeAndPauseDoNotDiscardResultsScreen() {
