@@ -223,10 +223,187 @@ final class HousePersistenceTests: XCTestCase {
         XCTAssertEqual(library.houses.count, 1)
         let idle = library.receiveDocument(at: original.url, busy: false) { opened.append($0.name); return true }
         XCTAssertNil(idle)
-        XCTAssertEqual(opened, [original.name])
+        XCTAssertEqual(opened, library.houses.map(\.name))
         XCTAssertNotNil(library.receiveDocument(at: scratch.appendingPathComponent("absent"), busy: false) { _ in
             XCTFail("An unavailable file is never opened"); return false
         })
+    }
+
+    func testEmptyBannerHouseKeepsBannerWhenSavedGameExistsAndCanResume() throws {
+        let house = try pro("Fun House")
+        let session = try XCTUnwrap(GameSession(bundle: house, savedGames: saves, defaults: defaults))
+        XCTAssertTrue(session.bannerText.isEmpty)
+        session.startNewGame()
+        guard case .playing = session.phase else {
+            return XCTFail("Empty-banner house with no save should jump straight into play")
+        }
+        session.play.theScore = 325
+        XCTAssertTrue(session.saveGame())
+        session.togglePause()
+
+        let reopened = try XCTUnwrap(GameSession(bundle: house, savedGames: saves, defaults: defaults))
+        XCTAssertTrue(reopened.hasSavedGame)
+        reopened.startNewGame()
+        guard case .banner = reopened.phase else {
+            return XCTFail("Empty-banner house with a saved game must stay on .banner so the player can resume")
+        }
+        XCTAssertTrue(reopened.resumeSavedGame())
+        XCTAssertEqual(reopened.play.theScore, 325)
+        guard case .playing = reopened.phase else {
+            return XCTFail("Expected .playing after resuming saved flight")
+        }
+        reopened.togglePause()
+    }
+
+    func testEditorMapBoundsClampSuiteMinusOneAndOutOfRangeFloors() throws {
+        let editor = try XCTUnwrap(EditorModel(bundle: try pro("Slumberland")))
+        XCTAssertFalse(editor.mapSuites.contains(-1), "MapStrip must never render suite == -1 (GC.roomIsEmpty)")
+        XCTAssertEqual(editor.mapSuites.min(), 0)
+        XCTAssertFalse(editor.mapFloors.contains(-9), "MapStrip must never pad below floor -8")
+        XCTAssertGreaterThanOrEqual(editor.mapFloors.min() ?? 0, EditorModel.minFloor)
+
+        XCTAssertFalse(editor.addRoom(floor: 0, suite: -1))
+        XCTAssertFalse(editor.addRoom(floor: -9, suite: 0))
+        XCTAssertFalse(editor.addRoom(floor: 56, suite: 0))
+        XCTAssertFalse(editor.addRoom(floor: 0, suite: 128))
+
+        XCTAssertTrue(editor.addRoom(floor: -8, suite: 127))
+        XCTAssertEqual(editor.mapFloors.min(), -8)
+        XCTAssertEqual(editor.mapSuites.max(), 127)
+
+        let addedRoom = editor.roomIndex
+        XCTAssertEqual(editor.roomIndex(floor: -8, suite: 127), addedRoom)
+        editor.deleteCurrentRoom()
+        XCTAssertEqual(editor.roomIndex(floor: -8, suite: 127), GC.roomIsEmpty)
+        XCTAssertEqual(editor.roomIndex(floor: -8, suite: -1), GC.roomIsEmpty)
+    }
+
+    func testEditorLinkCleanupOnObjectAndRoomDeletePreservesSoundTriggersAndExitSentinel() throws {
+        let editor = EditorModel.newHouse()
+        XCTAssertTrue(editor.addRoom(floor: 0, suite: 1))
+        let targetRoomIndex = editor.roomIndex
+        editor.addObject(what: ObjectWhat.tableLamp)
+        let lampSlot = try XCTUnwrap(editor.selectedObject)
+        editor.addObject(what: ObjectWhat.soundTrigger)
+        let soundSlot = try XCTUnwrap(editor.selectedObject)
+        if case let .switchObj(_, _, where_, _, _) = editor.rt.house.rooms[targetRoomIndex].objects[soundSlot]?.data {
+            XCTAssertEqual(where_, 3000)
+        } else {
+            XCTFail("Expected soundTrigger switchObj payload")
+        }
+
+        // Link a switch, a normal transport, and an exit-house transport in room 0 to room 1.
+        editor.setRoom(0)
+        let combo = Int16(editor.packFloorSuite(floor: 0, suite: 1))
+        editor.addObject(what: ObjectWhat.lightSwitch)
+        let switchSlot = try XCTUnwrap(editor.selectedObject)
+        editor.updateObject(switchSlot) { obj in
+            if case let .switchObj(p, d, _, _, t) = obj.data {
+                obj.data = .switchObj(topLeft: p, delay: d, where_: combo, who: UInt8(lampSlot), type: t)
+            }
+        }
+        editor.addObject(what: ObjectWhat.invisTrans)
+        let transSlot = try XCTUnwrap(editor.selectedObject)
+        editor.updateObject(transSlot) { obj in
+            if case let .transport(p, t, _, _, w) = obj.data {
+                obj.data = .transport(topLeft: p, tall: t, where_: combo, who: UInt8(lampSlot), wide: w)
+            }
+        }
+        editor.addObject(what: ObjectWhat.invisTrans)
+        let exitSlot = try XCTUnwrap(editor.selectedObject)
+        editor.updateObject(exitSlot) { obj in
+            if case let .transport(p, t, _, _, w) = obj.data {
+                obj.data = .transport(topLeft: p, tall: t, where_: combo, who: Glider4Importer.exitHouseWho, wide: w)
+            }
+        }
+
+        XCTAssertEqual(editor.incomingLinks(toRoom: targetRoomIndex, object: lampSlot).count, 2)
+
+        // Delete target object -> both normal links must be cleared, exit sentinel preserved.
+        editor.setRoom(targetRoomIndex)
+        editor.deleteObject(lampSlot)
+        if case let .switchObj(_, _, w, who, _) = editor.rt.house.rooms[0].objects[switchSlot]?.data {
+            XCTAssertEqual(w, -1)
+            XCTAssertEqual(who, 255)
+        } else {
+            XCTFail("Missing lightSwitch")
+        }
+        if case let .transport(_, _, w, who, _) = editor.rt.house.rooms[0].objects[transSlot]?.data {
+            XCTAssertEqual(w, -1)
+            XCTAssertEqual(who, 255)
+        } else {
+            XCTFail("Missing invisTrans")
+        }
+        if case let .transport(_, _, _, who, _) = editor.rt.house.rooms[0].objects[exitSlot]?.data {
+            XCTAssertEqual(who, Glider4Importer.exitHouseWho)
+        } else {
+            XCTFail("Missing exit transport")
+        }
+        if case let .switchObj(_, _, w, _, _) = editor.rt.house.rooms[targetRoomIndex].objects[soundSlot]?.data {
+            XCTAssertEqual(w, 3000)
+        } else {
+            XCTFail("Missing soundTrigger")
+        }
+
+        // Undo restores the deleted lamp and both incoming links; deleting the room unlinks them again.
+        editor.undo()
+        XCTAssertEqual(editor.incomingLinks(toRoom: targetRoomIndex, object: lampSlot).count, 2)
+        editor.setRoom(targetRoomIndex)
+        editor.deleteCurrentRoom()
+        if case let .switchObj(_, _, w, who, _) = editor.rt.house.rooms[0].objects[switchSlot]?.data {
+            XCTAssertEqual(w, -1)
+            XCTAssertEqual(who, 255)
+        }
+        if case let .transport(_, _, w, who, _) = editor.rt.house.rooms[0].objects[transSlot]?.data {
+            XCTAssertEqual(w, -1)
+            XCTAssertEqual(who, 255)
+        }
+    }
+
+    func testEditorUndoRedoDeluxeTransDefaultsWallEditingAndMacRomanSanitization() throws {
+        let editor = EditorModel.newHouse()
+        editor.addObject(what: ObjectWhat.deluxeTrans)
+        let slot = try XCTUnwrap(editor.selectedObject)
+        let initialRect = try XCTUnwrap(editor.objectRect(slot))
+        XCTAssertEqual(initialRect.width, 64)
+        XCTAssertEqual(initialRect.height, 64)
+        if case let .transport(_, _, _, _, wide) = editor.currentRoom?.objects[slot]?.data {
+            XCTAssertNotEqual(Int(wide) & 0xF0, 0, "deluxeTrans should default to initially ON")
+            XCTAssertNotEqual(Int(wide) & 0x0F, 0, "deluxeTrans should default to active ON")
+        } else {
+            XCTFail("Expected deluxeTrans transport data")
+        }
+
+        editor.moveObject(slot, dh: 20, dv: 10)
+        let movedRect = try XCTUnwrap(editor.objectRect(slot))
+        XCTAssertEqual(Int(movedRect.left), Int(initialRect.left) + 20)
+        XCTAssertEqual(Int(movedRect.top), Int(initialRect.top) + 10)
+        XCTAssertTrue(editor.canUndo)
+        XCTAssertFalse(editor.canRedo)
+
+        editor.undo()
+        XCTAssertEqual(editor.objectRect(slot), initialRect)
+        XCTAssertTrue(editor.canRedo)
+
+        editor.redo()
+        XCTAssertEqual(editor.objectRect(slot), movedRect)
+
+        // Wall editing & background tile conventions
+        editor.setRightWallOpen(true)
+        let openedRoom = try XCTUnwrap(editor.currentRoom)
+        XCTAssertTrue(editor.rt.openings(for: openedRoom).rightOpen)
+        editor.setRoomBackground(GC.meadow)
+        let meadowRoom = try XCTUnwrap(editor.currentRoom)
+        XCTAssertTrue(editor.rt.openings(for: meadowRoom).rightOpen)
+        XCTAssertEqual(meadowRoom.tiles[0], 6, "Closed left meadow wall uses tile 6")
+
+        // Non-MacRoman characters are stripped without erasing the room name.
+        editor.setRoomName("Hall 🚀 1")
+        XCTAssertEqual(editor.currentRoom?.name.string, "Hall  1")
+
+        // Catalog includes customPict and soundTrigger.
+        XCTAssertTrue(ObjectCatalog.entries.contains { $0.what == ObjectWhat.customPict })
+        XCTAssertTrue(ObjectCatalog.entries.contains { $0.what == ObjectWhat.soundTrigger })
     }
 
     func testEditorTryOutReturnsToSameDirtyRoomAndExportsWithClassicResources() throws {

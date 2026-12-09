@@ -27,26 +27,35 @@ struct ControlsSheet: View {
                             beginRecording(control)
                         } label: {
                             Text(label(for: control))
-                                .frame(minWidth: 130)
+                                .frame(minWidth: 150)
                         }
                         .buttonStyle(.bordered)
                         .accessibilityLabel(control.rawValue)
                         .accessibilityValue(label(for: control))
+                        .accessibilityHint("Press to assign a new key")
                     }
                 }
             }
 
-            if !feedback.isEmpty { Text(feedback).font(.caption) }
+            if !feedback.isEmpty {
+                Text(feedback)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isStaticText)
+            }
             Divider()
             Text("Gamepad").font(.headline)
             Text("Move with the stick or D-pad. Use either trigger to energize, a shoulder button to fire, and Menu to pause.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption)
+                .foregroundStyle(.secondary)
             HStack {
                 Button("Reset to Defaults") {
                     stopRecording()
                     feedback = ""
                     bindings = KeyBindings()
                     KeyBindings.current = bindings
+                    announce("Controls reset to defaults.")
                 }
                 Spacer()
                 Button("Done") {
@@ -58,7 +67,15 @@ struct ControlsSheet: View {
             .padding(.top, 8)
         }
         .padding(24)
-        .frame(width: 380)
+        .frame(width: 400)
+        .onExitCommand {
+            if recording == nil {
+                isPresented = false
+            } else {
+                stopRecording()
+                announce("Cancelled key recording.")
+            }
+        }
         .onDisappear {
             stopRecording()
         }
@@ -73,10 +90,26 @@ struct ControlsSheet: View {
         stopRecording()
         recording = control
         feedback = ""
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+        announce("Press a key for \(control.rawValue).")
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { event in
             guard event.window?.isKeyWindow == true else { return event }
+            if event.type == .flagsChanged {
+                let modifierFlags = event.modifierFlags.intersection([
+                    .shift, .control, .option, .command, .capsLock, .function,
+                ])
+                if !modifierFlags.isEmpty || (54...63).contains(event.keyCode) {
+                    let modName = KeyBindings.keyName(event.keyCode)
+                    feedback = "Modifier key \(modName) can’t be assigned. Choose a regular key."
+                    announce(feedback)
+                }
+                return event
+            }
             if event.modifierFlags.contains(.command) { return event }
-            if event.keyCode == 53 { stopRecording(); return nil }
+            if event.keyCode == 53 {
+                stopRecording()
+                announce("Cancelled key recording.")
+                return nil
+            }
             assign(event.keyCode, to: control)
             return nil  // swallow the keystroke
         }
@@ -85,11 +118,14 @@ struct ControlsSheet: View {
     private func assign(_ keyCode: UInt16, to control: Control) {
         guard bindings.assign(keyCode, to: control) else {
             feedback = "That key is reserved. Choose another key."
+            announce(feedback)
             return
         }
         feedback = ""
         KeyBindings.current = bindings
+        let keyLabel = KeyBindings.keyName(keyCode)
         stopRecording()
+        announce("\(control.rawValue) assigned to \(keyLabel).")
     }
 
     private func stopRecording() {
@@ -98,5 +134,9 @@ struct ControlsSheet: View {
         }
         monitor = nil
         recording = nil
+    }
+
+    private func announce(_ message: String) {
+        AccessibilityNotification.Announcement(message).post()
     }
 }

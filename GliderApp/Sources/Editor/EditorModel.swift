@@ -5,52 +5,106 @@ import Foundation
 import UniformTypeIdentifiers
 
 /// Model for the house editor: an editable house, a current room, a selected
-/// object, and a live room preview rendered with the game's own renderer.
+/// object, an undo/redo history, O(1) room lookup, and a live room preview
+/// rendered by a single reused engine renderer.
 final class EditorModel: ObservableObject {
+    /// Classic Glider PRO valid grid limits (`GliderDefines.h`).
+    static let minSuite = 0
+    static let maxSuite = 127
+    static let minFloor = -GC.numUndergroundFloors  // -8
+    static let maxFloor = 55
+
+    struct RoomGridCoord: Hashable {
+        let floor: Int
+        let suite: Int
+    }
+
+    struct IncomingLink: Identifiable, Equatable {
+        let id: String
+        let roomIndex: Int
+        let roomName: String
+        let slot: Int
+        let objectName: String
+    }
+
+    /// Separate frame + object-geometry publisher so dragging an object updates
+    /// the canvas and inspector smoothly without re-rendering `MapStrip`.
+    final class PreviewStore: ObservableObject {
+        @Published var image: CGImage?
+        @Published var revision = 0
+    }
+
+    /// Separate topology publisher observed by `MapStrip` so it only updates
+    /// when rooms are added, deleted, renamed, switched, or marked first room.
+    final class MapStore: ObservableObject {
+        @Published var floors: [Int] = [0]
+        @Published var suites: [Int] = [0]
+        @Published var currentRoomIndex: Int = 0
+        @Published var firstRoomIndex: Int = 0
+        @Published var revision: Int = 0
+    }
+
+    private struct EditorSnapshot {
+        let house: House
+        let glider4Rooms: [Glider4Importer.RoomMetadata]
+        let roomIndex: Int
+        let selectedObject: Int?
+    }
+
+    private static let maxUndoDepth = 50
+    static var clipboardObject: HouseObject?
+
     let bundle: HouseBundle
     let sprites: SpriteStore
     var rt: HouseRuntime
+    let previewStore = PreviewStore()
+    let mapStore = MapStore()
 
     @Published var roomIndex: Int = 0
     @Published var selectedObject: Int? = nil
-    @Published var preview: CGImage?
     @Published var isDirty = false
     @Published var statusMessage = ""
+    @Published var isStatusError = false
+    @Published private(set) var mapRevision = 0
+    @Published private(set) var canUndo = false
+    @Published private(set) var canRedo = false
+    @Published private(set) var saveURL: URL?
+    @Published private(set) var displayName: String
+    @Published var showAirflow: Bool {
+        didSet {
+            refreshPreview()
+        }
+    }
+    @Published var previewDarkLighting = false {
+        didSet {
+            refreshPreview()
+        }
+    }
+
+    private(set) var roomLookup: [RoomGridCoord: Int] = [:]
+    private(set) var mapFloors: [Int] = [0]
+    private(set) var mapSuites: [Int] = [0]
+    private(set) var availableCustomBackgrounds: [Int] = []
+
+    var preview: CGImage? { previewStore.image }
 
     private var renderer: GamePlay
+    private var undoStack: [EditorSnapshot] = []
+    private var redoStack: [EditorSnapshot] = []
+    private var statusClearWorkItem: DispatchWorkItem?
+    private let isNewlyCreatedPackage: Bool
 
     init?(bundle: HouseBundle) {
         self.bundle = bundle
+        self.displayName = bundle.name
+        self.isNewlyCreatedPackage = false
+        self.showAirflow = AppSettings.shared.showAirflow
         guard let data = try? Data(contentsOf: bundle.houseDataURL),
               let house = try? HouseFile.read(data) else {
             return nil
         }
-        var boundsRes: [Int: [Int]] = [:]
-        if let boundsURL = bundle.boundsURL,
-           let boundsData = try? Data(contentsOf: boundsURL),
-           let dict = try? JSONSerialization.jsonObject(with: boundsData) as? [String: [Int]] {
-            for (key, value) in dict {
-                if let id = Int(key) {
-                    boundsRes[id] = value
-                }
-            }
-        }
-        let mainImages = Bundle.main.resourceURL!
-            .appendingPathComponent("GameAssets").appendingPathComponent("Images")
-        let houseImages = bundle.imagesURL
-        let sprites = SpriteStore(resolve: { id in
-            if let houseImages {
-                let url = houseImages.appendingPathComponent("\(id).png")
-                if FileManager.default.fileExists(atPath: url.path) {
-                    return url
-                }
-            }
-            let url = mainImages.appendingPathComponent("\(id).png")
-            if FileManager.default.fileExists(atPath: url.path) {
-                return url
-            }
-            return nil
-        })
+        let boundsRes = bundle.loadBoundsResource()
+        let sprites = Self.makeSpriteStore(for: bundle)
         self.sprites = sprites
         let runtime = HouseRuntime(house: house, boundsResource: boundsRes) { id in
             sprites.pictExists(id)
@@ -59,19 +113,116 @@ final class EditorModel: ObservableObject {
             applyGlider4Overrides(runtime, bundle: bundle)
         }
         self.rt = runtime
-        renderer = GamePlay(rt: runtime, sprites: sprites)
+        self.renderer = GamePlay(rt: runtime, sprites: sprites)
+        self.saveURL = Self.detectWritableSaveURL(for: bundle)
+
         roomIndex = runtime.firstRoomNumber()
         if roomIndex < 0 {
             roomIndex = 0
         }
+        rebuildRoomLookup()
+        refreshAvailableCustomBackgrounds()
         refreshPreview()
     }
+
+    private init(newHouse house: House, name: String) {
+        let placeholderURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("\(name).gliderhouse")
+        let bundle = HouseBundle(name: name, url: placeholderURL)
+        self.bundle = bundle
+        self.displayName = name
+        self.isNewlyCreatedPackage = false
+        self.showAirflow = AppSettings.shared.showAirflow
+        let sprites = Self.makeSpriteStore(for: bundle)
+        self.sprites = sprites
+        let runtime = HouseRuntime(house: house, boundsResource: [:]) { id in
+            sprites.pictExists(id)
+        }
+        self.rt = runtime
+        self.renderer = GamePlay(rt: runtime, sprites: sprites)
+        self.saveURL = nil
+        self.roomIndex = 0
+        self.isDirty = true
+        rebuildRoomLookup()
+        refreshAvailableCustomBackgrounds()
+        refreshPreview()
+    }
+
+    /// Creates a blank editable house with one starter lit room ready to build on.
+    static func newHouse(name: String = "Untitled House") -> EditorModel {
+        var house = House.empty(name: name)
+        house.initial = QDPoint(v: 64, h: 64)
+        house.firstRoom = 0
+        var room = Room(
+            name: PascalString("Entryway", capacity: 28),
+            bounds: 0,
+            leftStart: 32,
+            rightStart: 32,
+            unusedByte: 0,
+            visited: 0,
+            background: Int16(GC.simpleRoom),
+            tiles: initialTiles(for: GC.simpleRoom),
+            floor: 0,
+            suite: 0,
+            openings: 0,
+            numObjects: 0,
+            objects: [HouseObject?](repeating: nil, count: GC.maxRoomObs),
+            rawObjectSlots: []
+        )
+        room.objects[0] = HouseObject(
+            what: ObjectWhat.ceilingLight,
+            data: .light(topLeft: QDPoint(v: 8, h: 224), length: 64, byte0: 0, byte1: 0, initial: 1, state: 1)
+        )
+        room.objectsDidChange()
+        house.rooms = [room]
+        return EditorModel(newHouse: house, name: name)
+    }
+
+    private static func makeSpriteStore(for bundle: HouseBundle) -> SpriteStore {
+        let mainImages = Bundle.main.resourceURL?
+            .appendingPathComponent("GameAssets")
+            .appendingPathComponent("Images")
+        let houseImages = bundle.imagesURL
+        return SpriteStore(resolve: { id in
+            if let houseImages {
+                let url = houseImages.appendingPathComponent("\(id).png")
+                if FileManager.default.fileExists(atPath: url.path) {
+                    return url
+                }
+            }
+            if let mainImages {
+                let url = mainImages.appendingPathComponent("\(id).png")
+                if FileManager.default.fileExists(atPath: url.path) {
+                    return url
+                }
+            }
+            return nil
+        })
+    }
+
+    private static func detectWritableSaveURL(for bundle: HouseBundle) -> URL? {
+        if bundle.temporaryOwner != nil {
+            return nil
+        }
+        let appBundlePath = Bundle.main.bundleURL.standardizedFileURL.path
+        let targetPath = bundle.url.standardizedFileURL.path
+        if targetPath.hasPrefix(appBundlePath) {
+            return nil
+        }
+        let parentPath = bundle.url.deletingLastPathComponent().path
+        if FileManager.default.isWritableFile(atPath: parentPath) {
+            return bundle.url
+        }
+        return nil
+    }
+
+    // MARK: - Basic Properties & Lookup
 
     var house: House {
         get { rt.house }
         set {
             rt.house = newValue
-            isDirty = true
+            markDirty()
         }
     }
 
@@ -80,25 +231,290 @@ final class EditorModel: ObservableObject {
         return rt.house.rooms[roomIndex]
     }
 
+    var canPaste: Bool {
+        Self.clipboardObject != nil
+    }
+
+    static func isValidCoordinates(floor: Int, suite: Int) -> Bool {
+        floor >= minFloor && floor <= maxFloor && suite >= minSuite && suite <= maxSuite
+    }
+
+    func roomIndex(floor: Int, suite: Int) -> Int {
+        guard suite != GC.roomIsEmpty else { return GC.roomIsEmpty }
+        return roomLookup[RoomGridCoord(floor: floor, suite: suite)] ?? GC.roomIsEmpty
+    }
+
+    /// Computes padded map grid axes clamped strictly to classic PRO valid bounds.
+    static func clampedMapBounds(for rooms: [Room]) -> (floors: [Int], suites: [Int]) {
+        var minF = 0
+        var maxF = 0
+        var minS = 0
+        var maxS = 0
+        var found = false
+        for room in rooms where Int(room.suite) != GC.roomIsEmpty {
+            let f = max(minFloor, min(maxFloor, Int(room.floor)))
+            let s = max(minSuite, min(maxSuite, Int(room.suite)))
+            if !found {
+                minF = f
+                maxF = f
+                minS = s
+                maxS = s
+                found = true
+            } else {
+                minF = min(minF, f)
+                maxF = max(maxF, f)
+                minS = min(minS, s)
+                maxS = max(maxS, s)
+            }
+        }
+        let loFloor = max(minFloor, minF - 1)
+        let hiFloor = min(maxFloor, maxF + 1)
+        let loSuite = max(minSuite, minS - 1)
+        let hiSuite = min(maxSuite, maxS + 1)
+        let floors = Array((loFloor...hiFloor).reversed())
+        let suites = Array(loSuite...hiSuite)
+        return (floors, suites)
+    }
+
+    func rebuildRoomLookup() {
+        var lookup: [RoomGridCoord: Int] = [:]
+        lookup.reserveCapacity(rt.house.rooms.count)
+        for (i, room) in rt.house.rooms.enumerated() where Int(room.suite) != GC.roomIsEmpty {
+            let coord = RoomGridCoord(floor: Int(room.floor), suite: Int(room.suite))
+            if lookup[coord] == nil {
+                lookup[coord] = i
+            }
+        }
+        roomLookup = lookup
+        let bounds = Self.clampedMapBounds(for: rt.house.rooms)
+        mapFloors = bounds.floors
+        mapSuites = bounds.suites
+        mapRevision += 1
+        syncMapStore()
+    }
+
+    private func syncMapStore() {
+        mapStore.floors = mapFloors
+        mapStore.suites = mapSuites
+        mapStore.currentRoomIndex = roomIndex
+        mapStore.firstRoomIndex = Int(rt.house.firstRoom)
+        mapStore.revision = mapRevision
+    }
+
+    private func refreshAvailableCustomBackgrounds() {
+        var ids = Set<Int>()
+        for room in rt.house.rooms where Int(room.suite) != GC.roomIsEmpty {
+            let bg = Int(room.background)
+            if bg >= GC.userBackground {
+                ids.insert(bg)
+            }
+        }
+        if let imagesDir = bundle.imagesURL,
+           let entries = try? FileManager.default.contentsOfDirectory(
+               at: imagesDir,
+               includingPropertiesForKeys: nil,
+               options: .skipsHiddenFiles
+           ) {
+            for entry in entries where entry.pathExtension.lowercased() == "png" {
+                let stem = entry.deletingPathExtension().lastPathComponent
+                if let id = Int(stem), id >= GC.userBackground {
+                    ids.insert(id)
+                }
+            }
+        }
+        availableCustomBackgrounds = ids.sorted()
+    }
+
     func setRoom(_ index: Int) {
-        guard index >= 0, index < rt.numberOfRooms else { return }
+        guard index >= 0, index < rt.numberOfRooms,
+              Int(rt.house.rooms[index].suite) != GC.roomIsEmpty else { return }
         roomIndex = index
         selectedObject = nil
+        if !isStatusError {
+            clearStatus()
+        }
+        syncMapStore()
         refreshPreview()
     }
 
+    func jumpToObject(room targetRoom: Int, slot targetSlot: Int) {
+        guard targetRoom >= 0, targetRoom < rt.numberOfRooms,
+              Int(rt.house.rooms[targetRoom].suite) != GC.roomIsEmpty else { return }
+        roomIndex = targetRoom
+        if targetSlot >= 0, targetSlot < GC.maxRoomObs,
+           rt.house.rooms[targetRoom].objects[targetSlot] != nil {
+            selectedObject = targetSlot
+        } else {
+            selectedObject = nil
+        }
+        syncMapStore()
+        refreshPreview()
+    }
+
+    // MARK: - Status Toast
+
+    func setStatus(_ message: String, isError: Bool = false) {
+        statusClearWorkItem?.cancel()
+        statusMessage = message
+        isStatusError = isError
+        guard !message.isEmpty else { return }
+        let work = DispatchWorkItem { [weak self] in
+            self?.statusMessage = ""
+            self?.isStatusError = false
+        }
+        statusClearWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.0, execute: work)
+    }
+
+    func clearStatus() {
+        statusClearWorkItem?.cancel()
+        statusClearWorkItem = nil
+        statusMessage = ""
+        isStatusError = false
+    }
+
+    private func markDirty() {
+        if !isDirty {
+            isDirty = true
+        }
+    }
+
+    func discardDirtyStateForClose() {
+        isDirty = false
+    }
+
+    // MARK: - Undo / Redo
+
+    private func makeSnapshot() -> EditorSnapshot {
+        EditorSnapshot(
+            house: rt.house,
+            glider4Rooms: rt.glider4Rooms,
+            roomIndex: roomIndex,
+            selectedObject: selectedObject
+        )
+    }
+
+    /// Captures a single undo point before a mutation or continuous drag gesture.
+    func beginUndoGroup() {
+        undoStack.append(makeSnapshot())
+        if undoStack.count > Self.maxUndoDepth {
+            undoStack.removeFirst(undoStack.count - Self.maxUndoDepth)
+        }
+        redoStack.removeAll()
+        syncUndoFlags()
+    }
+
+    func undo() {
+        guard let previous = undoStack.popLast() else { return }
+        redoStack.append(makeSnapshot())
+        restore(previous)
+        syncUndoFlags()
+        setStatus("Undid change")
+    }
+
+    func redo() {
+        guard let next = redoStack.popLast() else { return }
+        undoStack.append(makeSnapshot())
+        restore(next)
+        syncUndoFlags()
+        setStatus("Redid change")
+    }
+
+    private func restore(_ snapshot: EditorSnapshot) {
+        rt.house = snapshot.house
+        rt.glider4Rooms = snapshot.glider4Rooms
+        roomIndex = min(max(0, snapshot.roomIndex), max(0, rt.numberOfRooms - 1))
+        selectedObject = snapshot.selectedObject
+        markDirty()
+        rebuildRoomLookup()
+        refreshAvailableCustomBackgrounds()
+        refreshPreview()
+    }
+
+    private func syncUndoFlags() {
+        let nextUndo = !undoStack.isEmpty
+        let nextRedo = !redoStack.isEmpty
+        if canUndo != nextUndo {
+            canUndo = nextUndo
+        }
+        if canRedo != nextRedo {
+            canRedo = nextRedo
+        }
+    }
+
+    // MARK: - Preview Rendering (Single Reused Engine Buffer)
+
     func refreshPreview() {
-        guard roomIndex >= 0, roomIndex < rt.numberOfRooms else {
-            preview = nil
+        guard roomIndex >= 0, roomIndex < rt.numberOfRooms,
+              Int(rt.house.rooms[roomIndex].suite) != GC.roomIsEmpty else {
+            previewStore.image = nil
             return
         }
-        // Render with the play renderer for a faithful preview.
-        renderer = GamePlay(rt: rt, sprites: sprites)
-        renderer.isGlider4Era = !rt.objectRectOverrides.isEmpty
+        renderer.isGlider4Era = rt.isGlider4Era || !rt.objectRectOverrides.isEmpty
+        renderer.showAirflow = showAirflow
+        renderer.nilSavedMaps()
+        renderer.initGarbageRects()
         renderer.forceThisRoom(roomIndex)
         renderer.determineRoomOpenings()
         renderer.drawLocale()
-        preview = renderer.workMap.makeImage()
+
+        if !previewDarkLighting && renderer.numLights == 0 {
+            renderer.nilSavedMaps()
+            renderer.zeroFlamesAndTheLike()
+            renderer.zeroDinahs()
+            renderer.killAllBands()
+            renderer.zeroTriggers()
+            renderer.g4Storms.removeAll()
+            renderer.numLights = 1
+            renderer.drawRoomBackground(renderer.localNumbers[GC.centralRoom])
+            renderer.mirrorRects.removeAll()
+            renderer.g4WindowOpen = false
+            renderer.drawARoomsObjects(redraw: false)
+            renderer.completeGlider4RoomEnemies()
+            renderer.drawAirflowIfVisible()
+            renderer.restoreWorkMap()
+        }
+
+        drawEditorDynamicOverlays()
+        previewStore.image = renderer.workMap.makeImage()
+        previewStore.revision += 1
+    }
+
+    /// Paints static representative frames for dynamic enemies and sparkles
+    /// that `drawARoomsObjects` only registers into `dinahs`.
+    private func drawEditorDynamicOverlays() {
+        guard let room = currentRoom else { return }
+        for i in 0..<GC.maxRoomObs {
+            guard let obj = room.objects[i], let dest = objectRect(i) else { continue }
+            switch obj.what {
+            case ObjectWhat.balloon:
+                if let sheet = sprites.maskedSheet(GC.balloonPictID) {
+                    renderer.workMap.copyBits(from: sheet, srcRect: SrcRects.balloonSrc[0], destRect: dest)
+                }
+            case ObjectWhat.copterLf, ObjectWhat.copterRt:
+                if let sheet = sprites.maskedSheet(GC.copterPictID) {
+                    renderer.workMap.copyBits(from: sheet, srcRect: SrcRects.copterSrc[0], destRect: dest)
+                }
+            case ObjectWhat.dartLf:
+                if let sheet = sprites.maskedSheet(GC.dartPictID) {
+                    renderer.workMap.copyBits(from: sheet, srcRect: SrcRects.dartSrc[0], destRect: dest)
+                }
+            case ObjectWhat.dartRt:
+                if let sheet = sprites.maskedSheet(GC.dartPictID) {
+                    renderer.workMap.copyBits(from: sheet, srcRect: SrcRects.dartSrc[2], destRect: dest)
+                }
+            case ObjectWhat.ball:
+                if let sheet = sprites.maskedSheet(GC.ballPictID) {
+                    renderer.workMap.copyBits(from: sheet, srcRect: SrcRects.ballSrc[0], destRect: dest)
+                }
+            case ObjectWhat.sparkle:
+                if let sheet = sprites.maskedSheet(GC.bonusPictID) {
+                    renderer.workMap.copyBits(from: sheet, srcRect: SrcRects.sparkleSrc[2], destRect: dest)
+                }
+            default:
+                break
+            }
+        }
     }
 
     /// The on-screen rect for an object (for selection handles).
@@ -115,112 +531,639 @@ final class EditorModel: ObservableObject {
         ObjectCatalog.name(for: obj.what)
     }
 
-    // MARK: - Edits
+    // MARK: - Link Helpers & Integrity
 
-    func updateObject(_ index: Int, _ mutate: (inout HouseObject) -> Void) {
+    func packFloorSuite(floor: Int, suite: Int) -> Int {
+        let shiftedFloor = floor + GC.numUndergroundFloors
+        if rt.house.version < 0x0200 {
+            return shiftedFloor * 100 + suite
+        }
+        return HouseRuntime.mergeFloorSuite(floor: shiftedFloor, suite: suite)
+    }
+
+    static func isLinkSource(_ obj: HouseObject) -> Bool {
+        switch obj.what {
+        case ObjectWhat.upStairs, ObjectWhat.downStairs,
+             ObjectWhat.mailboxLf, ObjectWhat.mailboxRt,
+             ObjectWhat.floorTrans, ObjectWhat.ceilingTrans,
+             ObjectWhat.invisTrans, ObjectWhat.deluxeTrans,
+             ObjectWhat.lightSwitch, ObjectWhat.machineSwitch,
+             ObjectWhat.thermostat, ObjectWhat.powerSwitch,
+             ObjectWhat.knifeSwitch, ObjectWhat.invisSwitch,
+             ObjectWhat.trigger, ObjectWhat.lgTrigger:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Valid link destination object kinds per classic `Link.c:63-192`.
+    static func validTargetKinds(for sourceWhat: Int16, sameRoom: Bool) -> Set<Int16> {
+        switch sourceWhat {
+        case ObjectWhat.lightSwitch, ObjectWhat.machineSwitch, ObjectWhat.thermostat,
+             ObjectWhat.powerSwitch, ObjectWhat.knifeSwitch, ObjectWhat.invisSwitch:
+            return [
+                ObjectWhat.floorVent, ObjectWhat.ceilingVent, ObjectWhat.floorBlower,
+                ObjectWhat.ceilingBlower, ObjectWhat.sewerGrate, ObjectWhat.leftFan,
+                ObjectWhat.rightFan, ObjectWhat.invisBlower, ObjectWhat.grecoVent,
+                ObjectWhat.sewerBlower, ObjectWhat.liftArea,
+                ObjectWhat.redClock, ObjectWhat.blueClock, ObjectWhat.yellowClock,
+                ObjectWhat.cuckoo, ObjectWhat.paper, ObjectWhat.battery, ObjectWhat.bands,
+                ObjectWhat.foil, ObjectWhat.invisBonus, ObjectWhat.helium,
+                ObjectWhat.deluxeTrans,
+                ObjectWhat.ceilingLight, ObjectWhat.lightBulb, ObjectWhat.tableLamp,
+                ObjectWhat.hipLamp, ObjectWhat.decoLamp, ObjectWhat.flourescent,
+                ObjectWhat.trackLight, ObjectWhat.invisLight,
+                ObjectWhat.shredder, ObjectWhat.toaster, ObjectWhat.macPlus,
+                ObjectWhat.tv, ObjectWhat.coffee, ObjectWhat.outlet, ObjectWhat.vcr,
+                ObjectWhat.stereo, ObjectWhat.microwave,
+                ObjectWhat.balloon, ObjectWhat.copterLf, ObjectWhat.copterRt,
+                ObjectWhat.dartLf, ObjectWhat.dartRt, ObjectWhat.ball,
+                ObjectWhat.drip, ObjectWhat.fish, ObjectWhat.soundTrigger,
+            ]
+        case ObjectWhat.trigger, ObjectWhat.lgTrigger:
+            var targets: Set<Int16> = [
+                ObjectWhat.greaseRt, ObjectWhat.greaseLf, ObjectWhat.toaster,
+                ObjectWhat.guitar, ObjectWhat.coffee, ObjectWhat.outlet,
+                ObjectWhat.balloon, ObjectWhat.copterLf, ObjectWhat.copterRt,
+                ObjectWhat.dartLf, ObjectWhat.dartRt, ObjectWhat.drip,
+                ObjectWhat.fish, ObjectWhat.soundTrigger,
+            ]
+            if sameRoom {
+                targets.formUnion([
+                    ObjectWhat.lightSwitch, ObjectWhat.machineSwitch,
+                    ObjectWhat.thermostat, ObjectWhat.powerSwitch,
+                    ObjectWhat.knifeSwitch, ObjectWhat.invisSwitch,
+                ])
+            }
+            return targets
+        default:
+            return [
+                ObjectWhat.mailboxLf, ObjectWhat.mailboxRt, ObjectWhat.ceilingTrans,
+                ObjectWhat.ceilingBlower, ObjectWhat.floorTrans,
+                ObjectWhat.invisTrans, ObjectWhat.deluxeTrans, ObjectWhat.invisLight,
+                ObjectWhat.ozma, ObjectWhat.mirror, ObjectWhat.fireplace,
+                ObjectWhat.wallWindow, ObjectWhat.calendar, ObjectWhat.bulletin,
+                ObjectWhat.cloud,
+            ]
+        }
+    }
+
+    func incomingLinks(toRoom targetRoom: Int, object targetSlot: Int? = nil) -> [IncomingLink] {
+        guard targetRoom >= 0, targetRoom < rt.numberOfRooms else { return [] }
+        let targetFloor = Int(rt.house.rooms[targetRoom].floor)
+        let targetSuite = Int(rt.house.rooms[targetRoom].suite)
+        guard targetSuite != GC.roomIsEmpty else { return [] }
+
+        var results: [IncomingLink] = []
+        for r in rt.house.rooms.indices {
+            let room = rt.house.rooms[r]
+            guard Int(room.suite) != GC.roomIsEmpty else { continue }
+            for o in 0..<GC.maxRoomObs {
+                guard let obj = room.objects[o], Self.isLinkSource(obj) else { continue }
+                let linkWhere: Int16
+                let linkWho: UInt8
+                switch obj.data {
+                case let .transport(_, _, where_, who, _):
+                    linkWhere = where_
+                    linkWho = who
+                case let .switchObj(_, _, where_, who, _):
+                    linkWhere = where_
+                    linkWho = who
+                default:
+                    continue
+                }
+                guard linkWhere != -1, linkWho != 255, linkWho != Glider4Importer.exitHouseWho else { continue }
+                let (f, s) = rt.extractFloorSuite(Int(linkWhere))
+                if f == targetFloor && s == targetSuite {
+                    if let targetSlot, Int(linkWho) != targetSlot {
+                        continue
+                    }
+                    let roomTitle: String
+                    if room.name.string.isEmpty {
+                        roomTitle = "Room \(r)"
+                    } else {
+                        roomTitle = room.name.string
+                    }
+                    results.append(IncomingLink(
+                        id: "\(r)-\(o)",
+                        roomIndex: r,
+                        roomName: roomTitle,
+                        slot: o,
+                        objectName: ObjectCatalog.name(for: obj.what)
+                    ))
+                }
+            }
+        }
+        return results
+    }
+
+    @discardableResult
+    private func unlinkReferences(toRoom targetRoom: Int, object targetSlot: Int? = nil) -> Int {
+        guard targetRoom >= 0, targetRoom < rt.numberOfRooms else { return 0 }
+        let targetFloor = Int(rt.house.rooms[targetRoom].floor)
+        let targetSuite = Int(rt.house.rooms[targetRoom].suite)
+        guard targetSuite != GC.roomIsEmpty else { return 0 }
+
+        var unlinked = 0
+        for r in rt.house.rooms.indices {
+            guard Int(rt.house.rooms[r].suite) != GC.roomIsEmpty else { continue }
+            var roomChanged = false
+            for o in 0..<GC.maxRoomObs {
+                guard var obj = rt.house.rooms[r].objects[o], Self.isLinkSource(obj) else { continue }
+                switch obj.data {
+                case let .transport(topLeft, tall, where_, who, wide):
+                    guard where_ != -1, who != 255, who != Glider4Importer.exitHouseWho else { continue }
+                    let (f, s) = rt.extractFloorSuite(Int(where_))
+                    if f == targetFloor && s == targetSuite {
+                        if targetSlot == nil || Int(who) == targetSlot {
+                            obj.data = .transport(topLeft: topLeft, tall: tall, where_: -1, who: 255, wide: wide)
+                            rt.house.rooms[r].objects[o] = obj
+                            roomChanged = true
+                            unlinked += 1
+                        }
+                    }
+                case let .switchObj(topLeft, delay, where_, who, type):
+                    guard where_ != -1, who != 255 else { continue }
+                    let (f, s) = rt.extractFloorSuite(Int(where_))
+                    if f == targetFloor && s == targetSuite {
+                        if targetSlot == nil || Int(who) == targetSlot {
+                            obj.data = .switchObj(topLeft: topLeft, delay: delay, where_: -1, who: 255, type: type)
+                            rt.house.rooms[r].objects[o] = obj
+                            roomChanged = true
+                            unlinked += 1
+                        }
+                    }
+                default:
+                    break
+                }
+            }
+            if roomChanged {
+                rt.house.rooms[r].objectsDidChange()
+            }
+        }
+        return unlinked
+    }
+
+    // MARK: - Object Edits
+
+    func updateObject(_ index: Int, recordUndo: Bool = true, _ mutate: (inout HouseObject) -> Void) {
         guard roomIndex >= 0, roomIndex < rt.numberOfRooms,
               index >= 0, index < GC.maxRoomObs,
               var obj = rt.house.rooms[roomIndex].objects[index] else { return }
+        if recordUndo {
+            beginUndoGroup()
+        }
         let old = obj
         let oldRect = objectRect(index)
         mutate(&obj)
         rt.house.rooms[roomIndex].objects[index] = obj
-        if let oldRect, let newRect = objectRect(index), rt.glider4Rooms.indices.contains(roomIndex),
-           var original = rt.glider4Rooms[roomIndex].objects[index] {
-            // The 1991 collision shape and the far end of an air column
-            // are stored separately from the PRO drawing object.
-            let dx = Int(newRect.left) - Int(oldRect.left)
-            let dy = Int(newRect.top) - Int(oldRect.top)
-            original.bounds.offset(dh: dx, dv: dy)
-            original.bounds.right = Int16(clamping: Int(original.bounds.right) + newRect.width - oldRect.width)
-            original.bounds.bottom = Int16(clamping: Int(original.bounds.bottom) + newRect.height - oldRect.height)
-            if case let .blower(_, before, _, _, _, _) = old.data,
-               case let .blower(_, after, _, _, _, _) = obj.data {
-                let change = Int(after) - Int(before)
-                switch original.objectIs {
-                case 8, 11: original.amount += dy - change
-                case 9, 10: original.amount += dy + change
-                case 12: original.amount += dx - change
-                case 13: original.amount += dx + change
-                default: break
-                }
-            }
-            rt.glider4Rooms[roomIndex].objects[index] = original
-        }
+        syncGlider4Metadata(room: roomIndex, slot: index, old: old, new: obj, oldRect: oldRect)
         rt.house.rooms[roomIndex].objectsDidChange()
-        isDirty = true
+        markDirty()
         refreshPreview()
     }
 
-    func moveObject(_ index: Int, dh: Int, dv: Int) {
-        updateObject(index) { obj in
+    private func syncGlider4Metadata(
+        room: Int,
+        slot: Int,
+        old: HouseObject,
+        new: HouseObject,
+        oldRect: QDRect?
+    ) {
+        guard rt.glider4Rooms.indices.contains(room),
+              var original = rt.glider4Rooms[room].objects[slot] else { return }
+
+        var dx = 0
+        var dy = 0
+        if let oldRect, let newRect = objectRect(slot) {
+            dx = Int(newRect.left) - Int(oldRect.left)
+            dy = Int(newRect.top) - Int(oldRect.top)
+            original.bounds = QDRect(
+                top: Int16(clamping: Int(original.bounds.top) + dy),
+                left: Int16(clamping: Int(original.bounds.left) + dx),
+                bottom: Int16(clamping: Int(original.bounds.bottom) + dy + newRect.height - oldRect.height),
+                right: Int16(clamping: Int(original.bounds.right) + dx + newRect.width - oldRect.width)
+            )
+        }
+
+        switch (old.data, new.data) {
+        case let (.blower(_, beforeDist, beforeInit, _, _, _), .blower(_, afterDist, afterInit, _, _, _)):
+            let change = Int(afterDist) - Int(beforeDist)
+            switch original.objectIs {
+            case 8, 11: original.amount += dy - change
+            case 9, 10: original.amount += dy + change
+            case 12: original.amount += dx - change
+            case 13: original.amount += dx + change
+            default: break
+            }
+            original.isOn = afterInit != 0
+            if beforeInit != afterInit, [8, 9, 10].contains(original.objectIs) {
+                if afterInit == 0 {
+                    rt.glider4Rooms[room].conditionCode = 1
+                } else if rt.glider4Rooms[room].conditionCode == 1 {
+                    rt.glider4Rooms[room].conditionCode = 0
+                }
+            }
+        case let (.bonus, .bonus(_, length, points, _, initial)):
+            if [16, 17, 19, 20, 21].contains(original.objectIs) {
+                original.amount = Int(points)
+            } else if original.objectIs == 18 {
+                original.amount = Int(original.bounds.right) + Int(length)
+                original.isOn = initial != 0
+            }
+        case let (.appliance, .appliance(_, _, _, _, initial, _)):
+            original.isOn = initial != 0
+        case let (.clutter, .clutter(_, pict)):
+            if original.objectIs == 37 {
+                original.isOn = pict != 0
+            }
+        default:
+            break
+        }
+
+        rt.glider4Rooms[room].objects[slot] = original
+    }
+
+    func moveObject(_ index: Int, dh: Int, dv: Int, recordUndo: Bool = true) {
+        updateObject(index, recordUndo: recordUndo) { obj in
             obj.data = Self.offsetData(obj.data, dh: dh, dv: dv)
         }
     }
 
     static func offsetData(_ data: ObjectData, dh: Int, dv: Int) -> ObjectData {
-        func moved(_ p: QDPoint) -> QDPoint {
-            QDPoint(v: Int16(Int(p.v) + dv), h: Int16(Int(p.h) + dh))
+        let minCoord = -64
+        let maxH = GC.roomWide - 4
+        let maxV = GC.tileHigh - 4
+        func movedPoint(_ p: QDPoint) -> QDPoint {
+            let clampedH = max(minCoord, min(maxH, Int(p.h) + dh))
+            let clampedV = max(minCoord, min(maxV, Int(p.v) + dv))
+            return QDPoint(v: Int16(clamping: clampedV), h: Int16(clamping: clampedH))
+        }
+        func movedRect(_ r: QDRect) -> QDRect {
+            let w = max(4, r.width)
+            let h = max(4, r.height)
+            let clampedLeft = max(minCoord, min(maxH, Int(r.left) + dh))
+            let clampedTop = max(minCoord, min(maxV, Int(r.top) + dv))
+            return QDRect(
+                top: Int16(clamping: clampedTop),
+                left: Int16(clamping: clampedLeft),
+                bottom: Int16(clamping: clampedTop + h),
+                right: Int16(clamping: clampedLeft + w)
+            )
         }
         switch data {
         case let .blower(topLeft, distance, initial, state, vector, tall):
-            return .blower(topLeft: moved(topLeft), distance: distance, initial: initial, state: state, vector: vector, tall: tall)
+            return .blower(topLeft: movedPoint(topLeft), distance: distance, initial: initial, state: state, vector: vector, tall: tall)
         case let .furniture(bounds, pict):
-            return .furniture(bounds: bounds.offsetBy(dh: dh, dv: dv), pict: pict)
+            return .furniture(bounds: movedRect(bounds), pict: pict)
         case let .bonus(topLeft, length, points, state, initial):
-            return .bonus(topLeft: moved(topLeft), length: length, points: points, state: state, initial: initial)
+            return .bonus(topLeft: movedPoint(topLeft), length: length, points: points, state: state, initial: initial)
         case let .transport(topLeft, tall, where_, who, wide):
-            return .transport(topLeft: moved(topLeft), tall: tall, where_: where_, who: who, wide: wide)
+            return .transport(topLeft: movedPoint(topLeft), tall: tall, where_: where_, who: who, wide: wide)
         case let .switchObj(topLeft, delay, where_, who, type):
-            return .switchObj(topLeft: moved(topLeft), delay: delay, where_: where_, who: who, type: type)
+            return .switchObj(topLeft: movedPoint(topLeft), delay: delay, where_: where_, who: who, type: type)
         case let .light(topLeft, length, byte0, byte1, initial, state):
-            return .light(topLeft: moved(topLeft), length: length, byte0: byte0, byte1: byte1, initial: initial, state: state)
+            return .light(topLeft: movedPoint(topLeft), length: length, byte0: byte0, byte1: byte1, initial: initial, state: state)
         case let .appliance(topLeft, height, byte0, delay, initial, state):
-            return .appliance(topLeft: moved(topLeft), height: height, byte0: byte0, delay: delay, initial: initial, state: state)
+            return .appliance(topLeft: movedPoint(topLeft), height: height, byte0: byte0, delay: delay, initial: initial, state: state)
         case let .enemy(topLeft, length, delay, byte0, initial, state):
-            return .enemy(topLeft: moved(topLeft), length: length, delay: delay, byte0: byte0, initial: initial, state: state)
+            return .enemy(topLeft: movedPoint(topLeft), length: length, delay: delay, byte0: byte0, initial: initial, state: state)
         case let .clutter(bounds, pict):
-            return .clutter(bounds: bounds.offsetBy(dh: dh, dv: dv), pict: pict)
+            return .clutter(bounds: movedRect(bounds), pict: pict)
         }
     }
 
     func deleteObject(_ index: Int) {
         guard roomIndex >= 0, roomIndex < rt.numberOfRooms,
-              index >= 0, index < GC.maxRoomObs else { return }
+              index >= 0, index < GC.maxRoomObs,
+              rt.house.rooms[roomIndex].objects[index] != nil else { return }
+        beginUndoGroup()
+        let unlinked = unlinkReferences(toRoom: roomIndex, object: index)
         rt.house.rooms[roomIndex].objects[index] = nil
-        if rt.glider4Rooms.indices.contains(roomIndex) { rt.glider4Rooms[roomIndex].objects[index] = nil }
+        if rt.glider4Rooms.indices.contains(roomIndex) {
+            rt.glider4Rooms[roomIndex].objects[index] = nil
+        }
         rt.house.rooms[roomIndex].objectsDidChange()
         selectedObject = nil
-        isDirty = true
+        markDirty()
         refreshPreview()
+        if unlinked > 0 {
+            setStatus("Deleted object and cleared \(unlinked) link(s)")
+        }
     }
 
     /// Add a new object of the given kind at a default location.
     func addObject(what: Int16) {
         guard roomIndex >= 0, roomIndex < rt.numberOfRooms else { return }
         guard let slot = rt.house.rooms[roomIndex].objects.firstIndex(where: { $0 == nil }) else {
-            statusMessage = "This room already has \(GC.maxRoomObs) objects."
+            setStatus("This room already has \(GC.maxRoomObs) objects.", isError: true)
             return
         }
+        beginUndoGroup()
         let obj = ObjectCatalog.defaultObject(what: what)
         rt.house.rooms[roomIndex].objects[slot] = obj
         rt.house.rooms[roomIndex].objectsDidChange()
         selectedObject = slot
-        isDirty = true
+        markDirty()
         refreshPreview()
+    }
+
+    func copySelectedObject() {
+        guard let sel = selectedObject,
+              let room = currentRoom,
+              let obj = room.objects[sel] else { return }
+        Self.clipboardObject = obj
+        setStatus("Copied \(objectName(obj))")
+    }
+
+    func pasteObject() {
+        guard let copied = Self.clipboardObject else { return }
+        insertClonedObject(copied, statusPrefix: "Pasted")
+    }
+
+    func duplicateSelectedObject() {
+        guard let sel = selectedObject,
+              let room = currentRoom,
+              let obj = room.objects[sel] else { return }
+        insertClonedObject(obj, statusPrefix: "Duplicated")
+    }
+
+    private func insertClonedObject(_ original: HouseObject, statusPrefix: String) {
+        guard roomIndex >= 0, roomIndex < rt.numberOfRooms else { return }
+        guard let slot = rt.house.rooms[roomIndex].objects.firstIndex(where: { $0 == nil }) else {
+            setStatus("This room already has \(GC.maxRoomObs) objects.", isError: true)
+            return
+        }
+        beginUndoGroup()
+        var clone = original
+        clone.data = Self.offsetData(clone.data, dh: 12, dv: 12)
+        rt.house.rooms[roomIndex].objects[slot] = clone
+        rt.house.rooms[roomIndex].objectsDidChange()
+        selectedObject = slot
+        markDirty()
+        refreshPreview()
+        setStatus("\(statusPrefix) \(objectName(clone))")
+    }
+
+    // MARK: - Room & House Property Edits
+
+    /// Classic `Room.c:SetInitialTiles` tile presets for every built-in background.
+    static func initialTiles(for background: Int) -> [Int16] {
+        if background >= GC.userBackground {
+            return [0, 1, 2, 3, 4, 5, 6, 7]
+        }
+        switch background {
+        case GC.simpleRoom, GC.paneledRoom, GC.basement, GC.childsRoom,
+             GC.asianRoom, GC.unfinishedRoom, GC.swingersRoom, GC.bathroom,
+             GC.library:
+            return [0, 1, 1, 1, 1, 1, 1, 7]
+        case GC.skywalk, GC.stratosphere, GC.stars:
+            return [0, 1, 2, 3, 4, 5, 6, 7]
+        case GC.field, GC.garden, GC.dirt:
+            return [0, 0, 0, 0, 0, 0, 0, 0]
+        case GC.meadow:
+            return [1, 1, 1, 1, 1, 1, 1, 1]
+        case GC.roof:
+            return [3, 3, 3, 3, 3, 3, 3, 3]
+        case GC.sky:
+            return [2, 2, 2, 2, 2, 2, 2, 2]
+        default:
+            return [0, 1, 1, 1, 1, 1, 1, 7]
+        }
+    }
+
+    static func sanitizeMacRoman(_ text: String, maxBytes: Int) -> String {
+        var result = ""
+        var byteCount = 0
+        for scalar in text.unicodeScalars {
+            let chunk = String(scalar)
+            if let encoded = chunk.data(using: .macOSRoman) {
+                if byteCount + encoded.count > maxBytes {
+                    break
+                }
+                result.append(chunk)
+                byteCount += encoded.count
+            }
+        }
+        return result
+    }
+
+    func setRoomName(_ rawName: String) {
+        guard roomIndex >= 0, roomIndex < rt.numberOfRooms else { return }
+        let safe = Self.sanitizeMacRoman(rawName, maxBytes: 27)
+        if rt.house.rooms[roomIndex].name.string == safe {
+            return
+        }
+        beginUndoGroup()
+        rt.house.rooms[roomIndex].name = PascalString(safe, capacity: 28)
+        markDirty()
+        mapRevision += 1
+        syncMapStore()
+    }
+
+    func setRoomBackground(_ background: Int) {
+        guard roomIndex >= 0, roomIndex < rt.numberOfRooms else { return }
+        let current = rt.house.rooms[roomIndex]
+        if Int(current.background) == background {
+            return
+        }
+        let previousOpenings = rt.openings(for: current)
+        beginUndoGroup()
+        rt.house.rooms[roomIndex].background = Int16(clamping: background)
+        rt.house.rooms[roomIndex].tiles = Self.initialTiles(for: background)
+        if background >= GC.userBackground {
+            applyCustomWallFlags(
+                leftOpen: previousOpenings.leftOpen,
+                topOpen: previousOpenings.topOpen,
+                rightOpen: previousOpenings.rightOpen,
+                bottomOpen: previousOpenings.bottomOpen
+            )
+        } else {
+            applyBuiltInWall(isLeft: true, open: previousOpenings.leftOpen)
+            applyBuiltInWall(isLeft: false, open: previousOpenings.rightOpen)
+        }
+        markDirty()
+        refreshAvailableCustomBackgrounds()
+        refreshPreview()
+    }
+
+    func setLeftWallOpen(_ open: Bool) {
+        guard let room = currentRoom else { return }
+        beginUndoGroup()
+        if Int(room.background) >= GC.userBackground {
+            let o = rt.openings(for: room)
+            applyCustomWallFlags(leftOpen: open, topOpen: o.topOpen, rightOpen: o.rightOpen, bottomOpen: o.bottomOpen)
+        } else {
+            applyBuiltInWall(isLeft: true, open: open)
+        }
+        markDirty()
+        refreshPreview()
+    }
+
+    func setRightWallOpen(_ open: Bool) {
+        guard let room = currentRoom else { return }
+        beginUndoGroup()
+        if Int(room.background) >= GC.userBackground {
+            let o = rt.openings(for: room)
+            applyCustomWallFlags(leftOpen: o.leftOpen, topOpen: o.topOpen, rightOpen: open, bottomOpen: o.bottomOpen)
+        } else {
+            applyBuiltInWall(isLeft: false, open: open)
+        }
+        markDirty()
+        refreshPreview()
+    }
+
+    func setTopOpen(_ open: Bool) {
+        guard let room = currentRoom, Int(room.background) >= GC.userBackground else { return }
+        let o = rt.openings(for: room)
+        beginUndoGroup()
+        applyCustomWallFlags(leftOpen: o.leftOpen, topOpen: open, rightOpen: o.rightOpen, bottomOpen: o.bottomOpen)
+        markDirty()
+        refreshPreview()
+    }
+
+    func setBottomOpen(_ open: Bool) {
+        guard let room = currentRoom, Int(room.background) >= GC.userBackground else { return }
+        let o = rt.openings(for: room)
+        beginUndoGroup()
+        applyCustomWallFlags(leftOpen: o.leftOpen, topOpen: o.topOpen, rightOpen: o.rightOpen, bottomOpen: open)
+        markDirty()
+        refreshPreview()
+    }
+
+    private func applyBuiltInWall(isLeft: Bool, open: Bool) {
+        let bg = Int(rt.house.rooms[roomIndex].background)
+        switch bg {
+        case GC.garden, GC.skywalk, GC.field, GC.stratosphere, GC.stars:
+            return
+        case GC.meadow:
+            if isLeft {
+                if open { rt.house.rooms[roomIndex].tiles[0] = 1 } else { rt.house.rooms[roomIndex].tiles[0] = 6 }
+            } else {
+                if open { rt.house.rooms[roomIndex].tiles[GC.numTiles - 1] = 1 } else { rt.house.rooms[roomIndex].tiles[GC.numTiles - 1] = 7 }
+            }
+        case GC.dirt:
+            if isLeft {
+                if open { rt.house.rooms[roomIndex].tiles[0] = 2 } else { rt.house.rooms[roomIndex].tiles[0] = 0 }
+            } else {
+                if open { rt.house.rooms[roomIndex].tiles[GC.numTiles - 1] = 0 } else { rt.house.rooms[roomIndex].tiles[GC.numTiles - 1] = 7 }
+            }
+        case GC.roof:
+            if isLeft {
+                if open { rt.house.rooms[roomIndex].tiles[0] = 3 } else { rt.house.rooms[roomIndex].tiles[0] = 0 }
+            } else {
+                if open { rt.house.rooms[roomIndex].tiles[GC.numTiles - 1] = 3 } else { rt.house.rooms[roomIndex].tiles[GC.numTiles - 1] = 7 }
+            }
+        case GC.sky:
+            if isLeft {
+                if open { rt.house.rooms[roomIndex].tiles[0] = 2 } else { rt.house.rooms[roomIndex].tiles[0] = 0 }
+            } else {
+                if open { rt.house.rooms[roomIndex].tiles[GC.numTiles - 1] = 2 } else { rt.house.rooms[roomIndex].tiles[GC.numTiles - 1] = 7 }
+            }
+        default:
+            if isLeft {
+                if open { rt.house.rooms[roomIndex].tiles[0] = 1 } else { rt.house.rooms[roomIndex].tiles[0] = 0 }
+            } else {
+                if open { rt.house.rooms[roomIndex].tiles[GC.numTiles - 1] = 1 } else { rt.house.rooms[roomIndex].tiles[GC.numTiles - 1] = 7 }
+            }
+        }
+    }
+
+    private func applyCustomWallFlags(leftOpen: Bool, topOpen: Bool, rightOpen: Bool, bottomOpen: Bool) {
+        var code = 0
+        if leftOpen { code |= 0x0001 }
+        if topOpen { code |= 0x0002 }
+        if rightOpen { code |= 0x0004 }
+        if bottomOpen { code |= 0x0008 }
+        let existingStructure = Int(rt.house.rooms[roomIndex].bounds) & 32
+        let structureBit: Int
+        if rt.house.rooms[roomIndex].bounds == 0 {
+            if Int(rt.house.rooms[roomIndex].background) < GC.userStructureRange {
+                structureBit = 32
+            } else {
+                structureBit = 0
+            }
+        } else {
+            structureBit = existingStructure
+        }
+        rt.house.rooms[roomIndex].bounds = Int16((code << 1) | structureBit | 1)
+    }
+
+    func setTile(column: Int, value: Int) {
+        guard roomIndex >= 0, roomIndex < rt.numberOfRooms,
+              column >= 0, column < GC.numTiles else { return }
+        let clamped = max(0, min(7, value))
+        if Int(rt.house.rooms[roomIndex].tiles[column]) == clamped {
+            return
+        }
+        beginUndoGroup()
+        rt.house.rooms[roomIndex].tiles[column] = Int16(clamped)
+        markDirty()
+        refreshPreview()
+    }
+
+    func setEntryStarts(left: Int, right: Int) {
+        guard roomIndex >= 0, roomIndex < rt.numberOfRooms else { return }
+        let newLeft = UInt8(clamping: max(0, min(255, left)))
+        let newRight = UInt8(clamping: max(0, min(255, right)))
+        if rt.house.rooms[roomIndex].leftStart == newLeft && rt.house.rooms[roomIndex].rightStart == newRight {
+            return
+        }
+        beginUndoGroup()
+        rt.house.rooms[roomIndex].leftStart = newLeft
+        rt.house.rooms[roomIndex].rightStart = newRight
+        markDirty()
+    }
+
+    func setFirstRoom(_ index: Int) {
+        guard index >= 0, index < rt.numberOfRooms,
+              Int(rt.house.rooms[index].suite) != GC.roomIsEmpty else { return }
+        if Int(rt.house.firstRoom) == index { return }
+        beginUndoGroup()
+        rt.house.firstRoom = Int16(index)
+        markDirty()
+        mapRevision += 1
+        syncMapStore()
+        setStatus("Set first room to “\(rt.house.rooms[index].name.string)”")
+    }
+
+    func setHouseInfo(banner: String, trailer: String, initialH: Int, initialV: Int) {
+        beginUndoGroup()
+        let safeBanner = Self.sanitizeMacRoman(banner, maxBytes: 255)
+        let safeTrailer = Self.sanitizeMacRoman(trailer, maxBytes: 255)
+        rt.house.banner = PascalString(safeBanner, capacity: 256)
+        rt.house.trailer = PascalString(safeTrailer, capacity: 256)
+        let clampedH = max(0, min(GC.roomWide - GC.gliderWide, initialH))
+        let clampedV = max(0, min(GC.tileHigh - GC.gliderHigh, initialV))
+        rt.house.initial = QDPoint(v: Int16(clamping: clampedV), h: Int16(clamping: clampedH))
+        markDirty()
+        refreshPreview()
+        setStatus("Updated house settings")
     }
 
     // MARK: - Rooms
 
-    func addRoom(floor: Int, suite: Int) {
+    @discardableResult
+    func addRoom(floor: Int, suite: Int) -> Bool {
+        guard Self.isValidCoordinates(floor: floor, suite: suite) else {
+            setStatus("Valid room range is floor \(Self.minFloor)…\(Self.maxFloor), suite \(Self.minSuite)…\(Self.maxSuite).", isError: true)
+            return false
+        }
+        guard roomIndex(floor: floor, suite: suite) == GC.roomIsEmpty else {
+            setStatus("A room already exists at floor \(floor), suite \(suite).", isError: true)
+            return false
+        }
+        beginUndoGroup()
         var room = Room(
             name: PascalString("Untitled Room", capacity: 28),
             bounds: 0, leftStart: 32, rightStart: 32, unusedByte: 0, visited: 0,
             background: Int16(GC.simpleRoom),
-            tiles: [0, 1, 1, 1, 1, 1, 1, 7],
+            tiles: Self.initialTiles(for: GC.simpleRoom),
             floor: Int16(floor), suite: Int16(suite), openings: 0, numObjects: 0,
             objects: [HouseObject?](repeating: nil, count: GC.maxRoomObs),
-            rawObjectSlots: [])
+            rawObjectSlots: []
+        )
         room.objectsDidChange()
         // Reuse an empty slot if one exists.
         if let empty = rt.house.rooms.firstIndex(where: { Int($0.suite) == GC.roomIsEmpty }) {
@@ -234,21 +1177,34 @@ final class EditorModel: ObservableObject {
             rt.house.firstRoom = Int16(roomIndex)
         }
         if rt.isGlider4Era {
-            while rt.glider4Rooms.count <= roomIndex { rt.glider4Rooms.append(.init()) }
+            while rt.glider4Rooms.count <= roomIndex {
+                rt.glider4Rooms.append(.init())
+            }
             rt.glider4Rooms[roomIndex] = .init()
         }
         selectedObject = nil
-        isDirty = true
+        markDirty()
+        rebuildRoomLookup()
         refreshPreview()
+        return true
     }
 
     func deleteCurrentRoom() {
         guard roomIndex >= 0, roomIndex < rt.numberOfRooms else { return }
         guard rt.house.rooms.indices.contains(where: { $0 != roomIndex && Int(rt.house.rooms[$0].suite) != GC.roomIsEmpty }) else {
-            statusMessage = "Keep at least one room in the house."
+            setStatus("Keep at least one room in the house.", isError: true)
             return
         }
+        beginUndoGroup()
+        let unlinked = unlinkReferences(toRoom: roomIndex)
         rt.house.rooms[roomIndex].suite = Int16(GC.roomIsEmpty)
+        rt.house.rooms[roomIndex].floor = 0
+        rt.house.rooms[roomIndex].name = PascalString("", capacity: 28)
+        rt.house.rooms[roomIndex].objects = [HouseObject?](repeating: nil, count: GC.maxRoomObs)
+        rt.house.rooms[roomIndex].objectsDidChange()
+        if rt.glider4Rooms.indices.contains(roomIndex) {
+            rt.glider4Rooms[roomIndex] = .init()
+        }
         if Int(rt.house.firstRoom) == roomIndex {
             rt.house.firstRoom = Int16(rt.house.rooms.firstIndex { Int($0.suite) != GC.roomIsEmpty } ?? 0)
         }
@@ -256,19 +1212,28 @@ final class EditorModel: ObservableObject {
             roomIndex = next
         }
         selectedObject = nil
-        isDirty = true
+        markDirty()
+        rebuildRoomLookup()
         refreshPreview()
+        if unlinked > 0 {
+            setStatus("Deleted room and cleared \(unlinked) incoming link(s)")
+        } else {
+            setStatus("Deleted room")
+        }
     }
 
     // MARK: - Saving
 
-    private var usesPackage: Bool { bundle.houseDataURL != bundle.url }
+    private var usesPackage: Bool {
+        isNewlyCreatedPackage || bundle.houseDataURL != bundle.url
+    }
 
     @discardableResult
     func save(to url: URL) -> Bool {
         let data = HouseFile.write(rt.house)
         do {
-            if usesPackage {
+            let writeAsPackage = usesPackage || url.pathExtension == "glider-house"
+            if writeAsPackage {
                 var items = ["house.dat": FileWrapper(regularFileWithContents: data)]
                 for name in ["images", "sounds", "bounds.json", "g4music.wav", "g4bass.wav"] {
                     let source = bundle.url.appendingPathComponent(name)
@@ -279,24 +1244,37 @@ final class EditorModel: ObservableObject {
                 if !rt.glider4Rooms.isEmpty {
                     items["glider4.json"] = FileWrapper(regularFileWithContents: try JSONEncoder().encode(rt.glider4Rooms))
                 }
-                try FileWrapper(directoryWithFileWrappers: items).write(to: url, options: .atomic,
-                                                                         originalContentsURL: nil)
+                try FileWrapper(directoryWithFileWrappers: items).write(
+                    to: url,
+                    options: .atomic,
+                    originalContentsURL: nil
+                )
             } else {
                 try data.write(to: url, options: .atomic)
             }
+            saveURL = url
+            displayName = url.deletingPathExtension().lastPathComponent
             isDirty = false
-            statusMessage = "Saved to \(url.lastPathComponent)"
+            setStatus("Saved to \(url.lastPathComponent)")
             return true
         } catch {
-            statusMessage = "Save failed: \(error.localizedDescription)"
+            setStatus("Save failed: \(error.localizedDescription)", isError: true)
             return false
         }
     }
 
     @discardableResult
+    func saveInPlaceOrAs() -> Bool {
+        if let url = saveURL {
+            return save(to: url)
+        }
+        return saveAs()
+    }
+
+    @discardableResult
     func saveAs() -> Bool {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = bundle.name
+        panel.nameFieldStringValue = displayName
         panel.title = "Save House"
         if usesPackage {
             panel.allowedContentTypes = [UTType(exportedAs: "com.mcchord.glider.house-package", conformingTo: .package)]
@@ -306,7 +1284,10 @@ final class EditorModel: ObservableObject {
             panel.message = "Save in Glider PRO house format."
         }
         if panel.runModal() == .OK, let url = panel.url {
-            return save(to: url)
+            if save(to: url) {
+                NSDocumentController.shared.noteNewRecentDocumentURL(url)
+                return true
+            }
         }
         return false
     }
@@ -314,11 +1295,35 @@ final class EditorModel: ObservableObject {
 
 /// Object palette metadata and sensible defaults for newly placed objects.
 enum ObjectCatalog {
-    struct Entry {
+    struct Entry: Identifiable {
         let what: Int16
         let name: String
         let category: String
+        var id: Int16 { what }
     }
+
+    struct InvisibleStyle {
+        let badge: String
+        let category: String
+    }
+
+    /// All 13 invisible object types that draw no artwork on `workMap` and need
+    /// visible labeled outlines in the House Editor canvas.
+    static let invisibleStyles: [Int16: InvisibleStyle] = [
+        ObjectWhat.invisBlower: InvisibleStyle(badge: "Air", category: "Blowers"),
+        ObjectWhat.liftArea: InvisibleStyle(badge: "Lift", category: "Blowers"),
+        ObjectWhat.invisObstacle: InvisibleStyle(badge: "Wall", category: "Furniture"),
+        ObjectWhat.invisBounce: InvisibleStyle(badge: "Bounce", category: "Furniture"),
+        ObjectWhat.invisBonus: InvisibleStyle(badge: "Bonus", category: "Prizes"),
+        ObjectWhat.slider: InvisibleStyle(badge: "Slide", category: "Prizes"),
+        ObjectWhat.invisTrans: InvisibleStyle(badge: "Trans", category: "Transport"),
+        ObjectWhat.deluxeTrans: InvisibleStyle(badge: "D.Trans", category: "Transport"),
+        ObjectWhat.invisSwitch: InvisibleStyle(badge: "Switch", category: "Switches"),
+        ObjectWhat.trigger: InvisibleStyle(badge: "Trig", category: "Switches"),
+        ObjectWhat.lgTrigger: InvisibleStyle(badge: "LgTrig", category: "Switches"),
+        ObjectWhat.soundTrigger: InvisibleStyle(badge: "Sound", category: "Switches"),
+        ObjectWhat.invisLight: InvisibleStyle(badge: "Light", category: "Lights"),
+    ]
 
     static let entries: [Entry] = [
         // Blowers
@@ -396,6 +1401,7 @@ enum ObjectCatalog {
         Entry(what: ObjectWhat.invisSwitch, name: "Invisible Switch", category: "Switches"),
         Entry(what: ObjectWhat.trigger, name: "Trigger", category: "Switches"),
         Entry(what: ObjectWhat.lgTrigger, name: "Large Trigger", category: "Switches"),
+        Entry(what: ObjectWhat.soundTrigger, name: "Sound Trigger", category: "Switches"),
         // Lights
         Entry(what: ObjectWhat.ceilingLight, name: "Ceiling Light", category: "Lights"),
         Entry(what: ObjectWhat.lightBulb, name: "Light Bulb", category: "Lights"),
@@ -419,6 +1425,7 @@ enum ObjectCatalog {
         Entry(what: ObjectWhat.cinderBlock, name: "Cinder Block", category: "Appliances"),
         Entry(what: ObjectWhat.flowerBox, name: "Flower Box", category: "Appliances"),
         Entry(what: ObjectWhat.cds, name: "CDs", category: "Appliances"),
+        Entry(what: ObjectWhat.customPict, name: "Custom Picture", category: "Appliances"),
         // Enemies
         Entry(what: ObjectWhat.balloon, name: "Balloon", category: "Enemies"),
         Entry(what: ObjectWhat.copterLf, name: "Copter (Drifts Left)", category: "Enemies"),
@@ -464,7 +1471,12 @@ enum ObjectCatalog {
         }
         switch category {
         case .blower:
-            data = .blower(topLeft: center, distance: 64, initial: 1, state: 1, vector: 1, tall: 8)
+            if what == ObjectWhat.liftArea {
+                // LiftArea: distance = width, tall * 2 = height (64x64 default)
+                data = .blower(topLeft: center, distance: 64, initial: 1, state: 1, vector: 1, tall: 32)
+            } else {
+                data = .blower(topLeft: center, distance: 64, initial: 1, state: 1, vector: 1, tall: 8)
+            }
         case .furniture:
             var size = SrcRects.object[what] ?? QDRect(x: 0, y: 0, width: 64, height: 64)
             size = QDRect(x: 220, y: 140, width: size.width, height: size.height)
@@ -472,13 +1484,30 @@ enum ObjectCatalog {
         case .bonus:
             data = .bonus(topLeft: center, length: 64, points: 500, state: 1, initial: 1)
         case .transport:
-            data = .transport(topLeft: center, tall: 64, where_: -1, who: 255, wide: 32)
+            if what == ObjectWhat.deluxeTrans {
+                // Classic ObjectAdd.c:469-472: 0x1010 = 64x64, high nibble 0x10 = initial ON, low nibble 0x01 = active ON
+                data = .transport(topLeft: center, tall: 0x1010, where_: -1, who: 255, wide: 0x11)
+            } else if what == ObjectWhat.invisTrans {
+                data = .transport(topLeft: center, tall: 64, where_: -1, who: 255, wide: 0)
+            } else {
+                data = .transport(topLeft: center, tall: 64, where_: -1, who: 255, wide: 0)
+            }
         case .switchObj:
-            data = .switchObj(topLeft: center, delay: 0, where_: -1, who: 255, type: UInt8(GC.toggle))
+            if what == ObjectWhat.soundTrigger {
+                data = .switchObj(topLeft: center, delay: 0, where_: 3000, who: 255, type: UInt8(GC.toggle))
+            } else if what == ObjectWhat.trigger || what == ObjectWhat.lgTrigger {
+                data = .switchObj(topLeft: center, delay: 0, where_: -1, who: 255, type: UInt8(GC.oneShot))
+            } else {
+                data = .switchObj(topLeft: center, delay: 0, where_: -1, who: 255, type: UInt8(GC.toggle))
+            }
         case .light:
             data = .light(topLeft: center, length: 64, byte0: 0, byte1: 0, initial: 1, state: 1)
         case .appliance:
-            data = .appliance(topLeft: center, height: 64, byte0: 0, delay: 10, initial: 1, state: 1)
+            if what == ObjectWhat.customPict {
+                data = .appliance(topLeft: center, height: 3000, byte0: 0, delay: 0, initial: 1, state: 1)
+            } else {
+                data = .appliance(topLeft: center, height: 64, byte0: 0, delay: 10, initial: 1, state: 1)
+            }
         case .enemy:
             data = .enemy(topLeft: center, length: 64, delay: 10, byte0: 0, initial: 1, state: 1)
         case .clutter:
