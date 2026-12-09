@@ -13,6 +13,10 @@ enum Glider4Importer {
 
     /// Sentinel `who` value marking a transport that exits (wins) the house.
     static let exitHouseWho: UInt8 = 254
+    /// Sentinel `who` value marking Glider 4's default ceiling arrival pad
+    /// (232, 11) when a destination room has no ON ceiling duct.
+    static let defaultArrivalWho: UInt8 = 253
+    static let metadataSchemaVersion = 2
 
     // Glider 4 vertical geometry: rooms use the full 342-tall screen
     // (ceiling 24, floor 325); PRO rooms are 322 tall. The imported
@@ -44,6 +48,7 @@ enum Glider4Importer {
     struct G4FileInfo {
         var nextFile = ""
         var firstFile = ""
+        var pictFile = ""
     }
 
     /// Original per-object geometry cannot always be represented by PRO's
@@ -52,9 +57,17 @@ enum Glider4Importer {
         var objects: [Int: G4Object] = [:]
         // Optional so previously converted houses still decode.
         var conditionCode: Int?
+        var localRoomNumber: Int?
         var animateDelay: Int = 0
         var animateKind: Int = -1
         var animateNumber: Int = 0
+    }
+
+    /// Versioned container written to `glider4.json` alongside converted houses.
+    struct HouseMetadata: Codable {
+        var schemaVersion: Int = Glider4Importer.metadataSchemaVersion
+        var pictFile: String = ""
+        var rooms: [RoomMetadata]
     }
 
     private struct Segment {
@@ -67,6 +80,7 @@ enum Glider4Importer {
         var roomIndex: Int  // converted room index
         var slot: Int  // converted object slot of the transport
         var destRoom: Int  // 1-based Glider 4 room number (0/out of range = exit)
+        var isStair: Bool = false
     }
 
     private struct ConvertedRoom {
@@ -79,8 +93,9 @@ enum Glider4Importer {
     static func looksLikeGlider4House(_ data: Data) -> Bool {
         guard data.count == fileSize else { return false }
         var r = BinaryReader(data)
-        guard let version = try? r.s16() else { return false }
-        return version == 0x0100
+        guard let version = try? r.s16(),
+              let numberOfRooms = try? r.s16() else { return false }
+        return version == 0x0100 && numberOfRooms >= 1 && numberOfRooms <= 40
     }
 
     static func fileInfo(_ data: Data) throws -> G4FileInfo {
@@ -92,10 +107,10 @@ enum Glider4Importer {
         for _ in 0..<20 { _ = try r.s16() }
         for _ in 0..<20 { _ = try r.bytes(26) }
         for _ in 0..<20 { _ = try r.bytes(26) }
-        _ = try r.bytes(34)  // pictFile
+        let pictFile = decodeFileName(try r.bytes(34))
         let nextFile = decodeFileName(try r.bytes(34))
         let firstFile = decodeFileName(try r.bytes(34))
-        return G4FileInfo(nextFile: nextFile, firstFile: firstFile)
+        return G4FileInfo(nextFile: nextFile, firstFile: firstFile, pictFile: pictFile)
     }
 
     private static func decodeFileName(_ bytes: [UInt8]) -> String {
@@ -107,8 +122,14 @@ enum Glider4Importer {
 
     static func parseRooms(_ data: Data) throws -> (rooms: [G4Room], count: Int) {
         var r = BinaryReader(data)
-        _ = try r.s16()  // version
+        let version = try r.s16()
+        guard version == 0x0100 else {
+            throw HouseFileError.badVersion(version)
+        }
         let numberOfRooms = Int(try r.s16())
+        guard numberOfRooms >= 1, numberOfRooms <= 40 else {
+            throw HouseFileError.corruptHeader("Invalid Glider 4 room count \(numberOfRooms)")
+        }
         _ = try r.s32()  // timeStamp
         for _ in 0..<20 { _ = try r.s32() }  // hiScores
         for _ in 0..<20 { _ = try r.s16() }  // hiLevel
@@ -177,16 +198,16 @@ enum Glider4Importer {
                 throw HouseFileError.truncated
             }
             let (rooms, numberOfRooms) = try parseRooms(data)
-            let count = max(1, min(40, numberOfRooms))
-            segments.append(Segment(rooms: rooms, count: count, base: nextBase))
-            nextBase += count
+            segments.append(Segment(rooms: rooms, count: numberOfRooms, base: nextBase))
+            nextBase += numberOfRooms
         }
 
         var house = House.empty(name: name)
         house.banner = PascalString("Welcome to \(name)! (imported from Glider 4.0)", capacity: 256)
         house.trailer = PascalString("You made it through \(name)!", capacity: 256)
         house.firstRoom = 0
-        house.initial = QDPoint(v: 50, h: 24)
+        // G-PlayUtils.p ResetGlider starts at (0, 40) -> (0, 27) after vShift = -13.
+        house.initial = QDPoint(v: Int16(40 + vShift), h: 0)
 
         var converted: [ConvertedRoom] = []
         for (segmentIndex, segment) in segments.enumerated() {
@@ -201,7 +222,8 @@ enum Glider4Importer {
                     isExitRight = true
                 }
                 converted.append(convertRoom(
-                    g4Room, suite: globalIndex, exitRight: isExitRight))
+                    g4Room, suite: globalIndex, localRoomNumber: localIndex + 1,
+                    exitRight: isExitRight))
             }
         }
 
@@ -212,7 +234,8 @@ enum Glider4Importer {
                 var combo = Int16(-1)
                 var who: UInt8 = 255
                 if let destIndex = destinationIndex(
-                    pending.destRoom, fromRoom: pending.roomIndex, segments: segments) {
+                    pending.destRoom, fromRoom: pending.roomIndex,
+                    isStair: pending.isStair, segments: segments) {
                     combo = Int16(HouseRuntime.mergeFloorSuite(floor: GC.numUndergroundFloors, suite: destIndex))
                     who = UInt8(clamping: converted[destIndex].arrivalSlot)
                 } else {
@@ -234,7 +257,7 @@ enum Glider4Importer {
     }
 
     private static func destinationIndex(
-        _ destination: Int, fromRoom roomIndex: Int, segments: [Segment]
+        _ destination: Int, fromRoom roomIndex: Int, isStair: Bool, segments: [Segment]
     ) -> Int? {
         guard destination > 0,
               let segmentIndex = segments.firstIndex(where: { segment in
@@ -248,12 +271,22 @@ enum Glider4Importer {
         }
         guard segmentIndex + 1 < segments.count else { return nil }
         let nextSegment = segments[segmentIndex + 1]
-        let nextRoom = destination - segment.count
+        // Pascal UpAFlight/DownAFlight subtract 40 across file boundaries,
+        // while Transport subtracts thisHouse.numberORooms.
+        let crossFileOffset: Int
+        if isStair {
+            crossFileOffset = 40
+        } else {
+            crossFileOffset = segment.count
+        }
+        let nextRoom = destination - crossFileOffset
         guard nextRoom >= 1, nextRoom <= nextSegment.count else { return nil }
         return nextSegment.base + nextRoom - 1
     }
 
-    private static func convertRoom(_ g4: G4Room, suite: Int, exitRight: Bool) -> ConvertedRoom {
+    private static func convertRoom(
+        _ g4: G4Room, suite: Int, localRoomNumber: Int, exitRight: Bool
+    ) -> ConvertedRoom {
         // The Glider 4 room backgrounds (PICTs 200-209) travel with the
         // imported house as custom backgrounds 3000-3009, so the original
         // tile order applies directly.
@@ -276,8 +309,14 @@ enum Glider4Importer {
         let lightsOut = g4.conditionCode == 2
         let airOut = g4.conditionCode == 1
 
+        let roomNameText: String
+        if g4.name.isEmpty {
+            roomNameText = "Room \(suite + 1)"
+        } else {
+            roomNameText = g4.name
+        }
         var room = Room(
-            name: PascalString(g4.name.isEmpty ? "Room \(suite + 1)" : g4.name, capacity: 28),
+            name: PascalString(roomNameText, capacity: 28),
             bounds: bounds, leftStart: 32, rightStart: 32, unusedByte: 0, visited: 0,
             background: Int16(background),
             tiles: tiles,
@@ -299,18 +338,29 @@ enum Glider4Importer {
         let lightCombo = Int16(HouseRuntime.mergeFloorSuite(floor: GC.numUndergroundFloors, suite: suite))
 
         var pending: [PendingTransport] = []
-        var metadata = RoomMetadata(conditionCode: g4.conditionCode, animateDelay: max(0, g4.animateDelay),
-                                    animateKind: g4.animateKind, animateNumber: g4.animateNumber)
+        var metadata = RoomMetadata(
+            conditionCode: g4.conditionCode,
+            localRoomNumber: localRoomNumber,
+            animateDelay: max(0, g4.animateDelay),
+            animateKind: g4.animateKind,
+            animateNumber: max(0, g4.animateNumber))
         var pendingPowerSwitches: [(slot: Int, target: Int)] = []
         var g4IndexToSlot: [Int: Int] = [:]
         var arrivalSlot = -1  // last ON ceiling duct, if any
+        // Reserve the last slot only when the final room needs an exitRight marker.
+        let objectSlotLimit: Int
+        if exitRight {
+            objectSlotLimit = GC.maxRoomObs - 1
+        } else {
+            objectSlotLimit = GC.maxRoomObs
+        }
         var slot = 1
-        for (position, g4Obj) in g4.objects.prefix(max(0, g4.numberOfObjects)).enumerated()
-            where g4Obj.objectIs != 0 && slot < GC.maxRoomObs - 1 {
+        for (position, g4Obj) in g4.objects.prefix(max(0, min(16, g4.numberOfObjects))).enumerated()
+            where g4Obj.objectIs != 0 && slot < objectSlotLimit {
             let results = convertObject(g4Obj, lightCombo: lightCombo, airOut: airOut)
+            guard slot + results.count <= objectSlotLimit else { continue }
             var isFirstResult = true
             for result in results {
-                guard slot < GC.maxRoomObs else { break }
                 room.objects[slot] = result.object
                 metadata.objects[slot] = g4Obj
                 if isFirstResult {
@@ -318,7 +368,8 @@ enum Glider4Importer {
                     isFirstResult = false
                 }
                 if let dest = result.transportDest {
-                    pending.append(PendingTransport(roomIndex: suite, slot: slot, destRoom: dest))
+                    pending.append(PendingTransport(
+                        roomIndex: suite, slot: slot, destRoom: dest, isStair: result.isStair))
                 }
                 // Transport scans all 16 objects; the last ON duct wins.
                 if result.isArrivalDuct {
@@ -360,59 +411,13 @@ enum Glider4Importer {
             slot += 1
         }
 
-        // Room-level animated hazards (G-PlayUtils ResetAnimate): darts
-        // enter from the right at random heights, copters drop from random
-        // spots up top, balloons rise from the bottom.
-        if g4.animateKind >= 0, g4.animateNumber > 0 {
-            // animateDelay is in ticks; PRO enemy delay units are ~6 ticks.
-            let delay = UInt8(clamping: max(1, g4.animateDelay / 6))
-            let count = min(g4.animateNumber, 4)
-            for i in 0..<count {
-                guard slot < GC.maxRoomObs - 1 else { break }
-                let spread = count > 1 ? i : 0
-                var enemy: HouseObject?
-                switch g4.animateKind {
-                case 0:  // darts (from the right)
-                    let v = 20 + (150 / max(1, count)) * spread
-                    enemy = HouseObject(
-                        what: ObjectWhat.dartLf,
-                        data: .enemy(topLeft: QDPoint(v: Int16(v), h: 448), length: 0,
-                                     delay: delay, byte0: 0, initial: 1, state: 1))
-                case 1:  // copters (from up top)
-                    let h = 256 + (224 / max(1, count)) * spread
-                    enemy = HouseObject(
-                        what: ObjectWhat.copterLf,
-                        data: .enemy(topLeft: QDPoint(v: 8, h: Int16(h)), length: 0,
-                                     delay: delay, byte0: 0, initial: 1, state: 1))
-                case 2:  // balloons (from the bottom)
-                    let h = 50 + (400 / max(1, count)) * spread
-                    enemy = HouseObject(
-                        what: ObjectWhat.balloon,
-                        data: .enemy(topLeft: QDPoint(v: 280, h: Int16(h)), length: 0,
-                                     delay: delay, byte0: 0, initial: 1, state: 1))
-                default:
-                    break
-                }
-                if let enemy {
-                    room.objects[slot] = enemy
-                    slot += 1
-                }
-            }
-        }
-
-        // No ON duct to land on: add an inert arrival pad where Glider 4
-        // beams gliders in (left corner 232, at the ceiling).
+        // Room-level animated hazards are spawned directly from glider4.json
+        // metadata by completeGlider4RoomEnemies() so they never consume PRO's
+        // 24-slot object budget. Likewise, rooms without an ON ceiling duct use
+        // sentinel `defaultArrivalWho` (253) for default (232, 11) arrivals
+        // instead of occupying an extra slot or falling back to slot 0.
         if arrivalSlot == -1 {
-            if slot < GC.maxRoomObs {
-                room.objects[slot] = HouseObject(
-                    what: ObjectWhat.invisTrans,
-                    data: .transport(
-                        topLeft: QDPoint(v: Int16(24 + vShift), h: 232),
-                        tall: 20, where_: -1, who: 255, wide: 0))
-                arrivalSlot = slot
-            } else {
-                arrivalSlot = 0
-            }
+            arrivalSlot = Int(defaultArrivalWho)
         }
 
         room.objectsDidChange()
@@ -424,21 +429,28 @@ enum Glider4Importer {
         var transportDest: Int? = nil
         var isArrivalDuct = false
         var isPowerSwitch = false
+        var isStair = false
     }
 
     private static func convertObject(_ g4: G4Object, lightCombo: Int16, airOut: Bool) -> [ConvertedObject] {
-        let bounds = g4.bounds.offsetBy(dh: 0, dv: vShift)
+        let bounds = g4.bounds.offsetBy(dh: 0, dv: vShift).normalized
         let topLeft = QDPoint(v: bounds.top, h: bounds.left)
 
         func one(_ obj: HouseObject) -> [ConvertedObject] {
             [ConvertedObject(object: obj)]
         }
         func blower(_ what: Int16, distance: Int, vector: UInt8 = 1, on: Bool = true) -> [ConvertedObject] {
-            one(HouseObject(
+            let stateByte: UInt8
+            if on {
+                stateByte = 1
+            } else {
+                stateByte = 0
+            }
+            return one(HouseObject(
                 what: what,
                 data: .blower(
                     topLeft: topLeft, distance: Int16(clamping: max(8, distance)),
-                    initial: on ? 1 : 0, state: on ? 1 : 0, vector: vector, tall: 8)))
+                    initial: stateByte, state: stateByte, vector: vector, tall: 8)))
         }
         func bonus(_ what: Int16, length: Int16 = 64, points: Int16 = 0) -> [ConvertedObject] {
             one(HouseObject(
@@ -465,16 +477,18 @@ enum Glider4Importer {
                 what: ObjectWhat.customPict,
                 data: .appliance(topLeft: point, height: Int16(pictID), byte0: 0, delay: 0, initial: 1, state: 1))
         }
-        func invisTransport(_ rect: QDRect, dest: Int) -> ConvertedObject {
-            ConvertedObject(
+        func invisTransport(_ rect: QDRect, dest: Int, isStair: Bool = false) -> ConvertedObject {
+            let safeRect = rect.normalized
+            return ConvertedObject(
                 object: HouseObject(
                     what: ObjectWhat.invisTrans,
                     data: .transport(
-                        topLeft: QDPoint(v: rect.top, h: rect.left),
-                        tall: Int16(clamping: max(8, rect.height)),
+                        topLeft: QDPoint(v: safeRect.top, h: safeRect.left),
+                        tall: Int16(clamping: max(8, safeRect.height)),
                         where_: -1, who: 255,
-                        wide: UInt8(clamping: max(0, rect.width - 64)))),
-                transportDest: dest)
+                        wide: UInt8(clamping: max(0, safeRect.width - 64)))),
+                transportDest: dest,
+                isStair: isStair)
         }
 
         switch g4.objectIs {
@@ -506,7 +520,7 @@ enum Glider4Importer {
             return [ConvertedObject(
                 object: HouseObject(
                     what: ObjectWhat.ceilingTrans,
-                    data: .transport(topLeft: topLeft, tall: Int16(bounds.height),
+                    data: .transport(topLeft: topLeft, tall: Int16(clamping: bounds.height),
                                      where_: -1, who: 255, wide: 0)),
                 transportDest: g4.extra)]
         case 11:  // candle: lift column from y=amount to the flame, burns low
@@ -615,19 +629,25 @@ enum Glider4Importer {
         // destination room in `amount`.
         case 44:
             let trigger = QDRect(
-                top: bounds.top, left: bounds.left + 32,
-                bottom: bounds.top + 8, right: bounds.right - 32)
+                top: bounds.top,
+                left: Int16(clamping: Int(bounds.left) + 32),
+                bottom: Int16(clamping: Int(bounds.top) + 8),
+                right: Int16(clamping: Int(bounds.right) - 32)
+            ).normalized
             return [
                 ConvertedObject(object: customPict(3102, at: topLeft)),
-                invisTransport(trigger, dest: g4.amount),
+                invisTransport(trigger, dest: g4.amount, isStair: true),
             ]
         case 45:
             let trigger = QDRect(
-                top: bounds.bottom - 8, left: bounds.left + 32,
-                bottom: bounds.bottom, right: bounds.right - 32)
+                top: Int16(clamping: Int(bounds.bottom) - 8),
+                left: Int16(clamping: Int(bounds.left) + 32),
+                bottom: bounds.bottom,
+                right: Int16(clamping: Int(bounds.right) - 32)
+            ).normalized
             return [
                 ConvertedObject(object: customPict(3103, at: topLeft)),
-                invisTransport(trigger, dest: g4.amount),
+                invisTransport(trigger, dest: g4.amount, isStair: true),
             ]
         default:
             return []

@@ -42,6 +42,7 @@ final class HouseRuntime {
     }
 
     func roomNumber(floor: Int, suite: Int) -> Int {
+        guard suite != GC.roomIsEmpty else { return GC.roomIsEmpty }
         for (i, room) in house.rooms.enumerated() {
             if Int(room.suite) == suite && Int(room.floor) == floor {
                 return i
@@ -56,8 +57,11 @@ final class HouseRuntime {
         let deltas: [(h: Int, v: Int)] = [
             (0, 0), (0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0), (-1, 1),
         ]
+        guard deltas.indices.contains(which) else { return GC.roomIsEmpty }
+        let currentSuite = Int(house.rooms[roomNum].suite)
+        guard currentSuite != GC.roomIsEmpty else { return GC.roomIsEmpty }
         let d = deltas[which]
-        let suite = Int(house.rooms[roomNum].suite) + d.h
+        let suite = currentSuite + d.h
         let floor = Int(house.rooms[roomNum].floor) + d.v
         return roomNumber(floor: floor, suite: suite)
     }
@@ -132,8 +136,18 @@ final class HouseRuntime {
     func openings(for room: Room) -> Openings {
         var o = Openings()
         let whichBack = Int(room.background)
-        let leftTile = Int(room.tiles[0])
-        let rightTile = Int(room.tiles[GC.numTiles - 1])
+        let leftTile: Int
+        if room.tiles.isEmpty {
+            leftTile = 0
+        } else {
+            leftTile = Int(room.tiles[0])
+        }
+        let rightTile: Int
+        if room.tiles.count >= GC.numTiles {
+            rightTile = Int(room.tiles[GC.numTiles - 1])
+        } else {
+            rightTile = GC.numTiles - 1
+        }
 
         if whichBack >= GC.userBackground {
             let code = boundsCode(for: room)
@@ -319,14 +333,14 @@ final class HouseRuntime {
         case let .bonus(topLeft, length, _, _, _):
             var r = srcSized(topLeft)
             if what == ObjectWhat.slider {
-                r.right = Int16(Int(r.left) + Int(length))
+                r.right = Int16(clamping: Int(r.left) + Int(length))
             }
             return r
         case let .transport(topLeft, tall, _, _, wide):
             if what == ObjectWhat.invisTrans {
                 var r = srcSized(topLeft)
-                r.bottom = Int16(Int(r.top) + Int(tall))
-                r.right = Int16(Int(r.right) + Int(wide))
+                r.bottom = Int16(clamping: Int(r.top) + Int(tall))
+                r.right = Int16(clamping: Int(r.right) + Int(wide))
                 return r
             }
             if what == ObjectWhat.deluxeTrans {
@@ -368,6 +382,7 @@ final class HouseRuntime {
     /// IsThisValid: bonus objects with state==0 have been collected.
     func isValid(room: Int, index: Int) -> Bool {
         guard room >= 0, room < house.rooms.count,
+              index >= 0, index < house.rooms[room].objects.count,
               let obj = house.rooms[room].objects[index] else { return false }
         switch obj.what {
         case ObjectWhat.redClock, ObjectWhat.blueClock, ObjectWhat.yellowClock,
@@ -383,17 +398,22 @@ final class HouseRuntime {
         }
     }
 
-    /// GetRoomLinked.
+    /// GetRoomLinked (Objects.c:126-171).
     func roomLinked(_ obj: HouseObject) -> Int {
-        switch obj.data {
-        case let .transport(_, _, where_, _, _):
-            if where_ != -1 {
+        switch obj.what {
+        case ObjectWhat.mailboxLf, ObjectWhat.mailboxRt,
+             ObjectWhat.floorTrans, ObjectWhat.ceilingTrans,
+             ObjectWhat.invisTrans, ObjectWhat.deluxeTrans:
+            if case let .transport(_, _, where_, _, _) = obj.data, where_ != -1 {
                 let (floor, suite) = extractFloorSuite(Int(where_))
                 return roomNumber(floor: floor, suite: suite)
             }
             return -1
-        case let .switchObj(_, _, where_, _, _):
-            if where_ != -1 {
+        case ObjectWhat.lightSwitch, ObjectWhat.machineSwitch,
+             ObjectWhat.thermostat, ObjectWhat.powerSwitch,
+             ObjectWhat.knifeSwitch, ObjectWhat.invisSwitch,
+             ObjectWhat.trigger, ObjectWhat.lgTrigger:
+            if case let .switchObj(_, _, where_, _, _) = obj.data, where_ != -1 {
                 let (floor, suite) = extractFloorSuite(Int(where_))
                 return roomNumber(floor: floor, suite: suite)
             }
@@ -403,16 +423,21 @@ final class HouseRuntime {
         }
     }
 
-    /// GetObjectLinked.
+    /// GetObjectLinked (Objects.c:175-215).
     func objectLinked(_ obj: HouseObject) -> Int {
-        switch obj.data {
-        case let .transport(_, _, _, who, _):
-            if who != 255 {
+        switch obj.what {
+        case ObjectWhat.mailboxLf, ObjectWhat.mailboxRt,
+             ObjectWhat.floorTrans, ObjectWhat.ceilingTrans,
+             ObjectWhat.invisTrans, ObjectWhat.deluxeTrans:
+            if case let .transport(_, _, _, who, _) = obj.data, who != 255 {
                 return Int(who)
             }
             return -1
-        case let .switchObj(_, _, _, who, _):
-            if who != 255 {
+        case ObjectWhat.lightSwitch, ObjectWhat.machineSwitch,
+             ObjectWhat.thermostat, ObjectWhat.powerSwitch,
+             ObjectWhat.knifeSwitch, ObjectWhat.invisSwitch,
+             ObjectWhat.trigger, ObjectWhat.lgTrigger:
+            if case let .switchObj(_, _, _, who, _) = obj.data, who != 255 {
                 return Int(who)
             }
             return -1
@@ -447,7 +472,11 @@ final class HouseRuntime {
                 case let .appliance(topLeft, height, byte0, delay, initial, _):
                     var state = initial
                     if obj.what == ObjectWhat.stereo {
-                        state = isPlayMusicGame ? 1 : 0
+                        if isPlayMusicGame {
+                            state = 1
+                        } else {
+                            state = 0
+                        }
                     }
                     obj.data = .appliance(
                         topLeft: topLeft, height: height, byte0: byte0, delay: delay,

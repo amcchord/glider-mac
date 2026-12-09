@@ -499,18 +499,55 @@ final class Glider4ImportTests: XCTestCase {
         play.renderFrame()
         let kettles = play.dinahs.filter { $0.type == ObjectWhat.coffee }
         XCTAssertEqual(kettles.count, 1, "Kettle room has no kettle dinah")
-        if let kettle = kettles.first {
+        XCTAssertFalse(
+            play.hotSpots.contains { $0.action == GC.dissolveIt && $0.bounds.left >= 430 && $0.bounds.top >= 150 },
+            "Glider 4 tea kettle body must not register a lethal dissolveIt hotspot"
+        )
+        if let kettle = kettles.first,
+           let idx = play.dinahs.firstIndex(where: { $0.type == ObjectWhat.coffee }) {
             XCTAssertEqual(kettle.dest.width, 128, "Steam zone is not 128 wide")
-            // Force a steam burst with the glider inside the zone.
-            play.theGlider.dest = QDRect(
-                x: Int(kettle.dest.left) + 30, y: Int(kettle.dest.top) + 50,
+            // Position inside the unobstructed lower-left portion of the 128x128
+            // steam zone (below the overhead cabinet and left of the floor vent).
+            let safeSteamRect = QDRect(
+                x: Int(kettle.dest.left) + 2, y: Int(kettle.dest.top) + 84,
                 width: GC.gliderWide, height: GC.gliderHigh)
-            if let idx = play.dinahs.firstIndex(where: { $0.type == ObjectWhat.coffee }) {
-                play.dinahs[idx].timer = 1
+
+            // Non-flight modes (gliderFadingIn) must NOT be pushed by kettle steam.
+            play.theGlider.mode = GC.gliderFadingIn
+            play.theGlider.dest = safeSteamRect
+            play.theGlider.whole = safeSteamRect
+            play.dinahs[idx].timer = 1
+            play.stepFrame()
+            XCTAssertEqual(play.dinahs[idx].position, 10, "Kettle steam must last exactly 10 frames")
+            XCTAssertEqual(play.theGlider.dest, safeSteamRect, "Kettle steam must not push a fading-in glider")
+
+            // Normal flight inside the steam zone gets (-7, -7) push.
+            play.flagGliderNormal(play.theGlider)
+            play.theGlider.dest = safeSteamRect
+            play.theGlider.whole = safeSteamRect
+            play.stepFrame()
+            XCTAssertEqual(play.theGlider.vVel, -7, "Steam did not lift the glider at -7")
+            XCTAssertEqual(play.theGlider.hVel, -7, "Steam did not push the glider left at -7")
+
+            // Energize right (+16) composes additively with steam (-7) -> hVel == +9.
+            play.theGlider.dest = safeSteamRect
+            play.theGlider.whole = safeSteamRect
+            play.theGlider.facingRight = true
+            play.batteryTotal = 10
+            play.input.rightHeld = true
+            play.input.batteryHeld = true
+            play.stepFrame()
+            XCTAssertEqual(play.theGlider.hVel, 9, "Energize must compose additively with kettle steam (16 - 7 = 9)")
+            XCTAssertEqual(play.theGlider.vVel, -7)
+            play.input.rightHeld = false
+            play.input.batteryHeld = false
+
+            // Remaining 7 frames finish the exact 10-frame burst.
+            for _ in 0..<7 {
+                play.stepFrame()
             }
-            play.stepFrame()
-            play.stepFrame()
-            XCTAssertLessThan(play.theGlider.vDesiredVel, 0, "Steam did not lift the glider")
+            XCTAssertEqual(play.dinahs[idx].position, 0)
+            XCTAssertFalse(play.dinahs[idx].moving, "Steam burst must end after 10 frames")
         }
         dumpFrame(play, "/tmp/glider4-kettle.png")
     }
@@ -981,6 +1018,154 @@ final class Glider4ImportTests: XCTestCase {
             if !play.stepFrame() {
                 break
             }
+        }
+    }
+
+    func testNativeGlider4ArtOverridesPresentAndNoDuplicateHouse() throws {
+        let files = AssetStore.bundledGlider4Houses
+        XCTAssertFalse(
+            files.contains { $0.name == "House of the Rising Sun 1" },
+            "Duplicate House of the Rising Sun 1.glider4 must be removed"
+        )
+        let starting = AssetStore.startingGlider4Houses(from: files)
+        let risingSunEntries = starting.filter { $0.name.lowercased().contains("rising sun") }
+        XCTAssertEqual(risingSunEntries.count, 1, "House of the Rising Sun should appear only once in starting houses")
+
+        let theHouse = try glider4HouseURL("The House")
+        let bundle = try Glider4Bundle.makeBundle(from: theHouse, name: "The House")
+        let imagesDir = bundle.url.appendingPathComponent("images")
+        for id in [4007, 5007, 4011, 5011, 4012, 5012, 4013, 5013] {
+            XCTAssertTrue(
+                FileManager.default.fileExists(atPath: imagesDir.appendingPathComponent("\(id).png").path),
+                "Expected native Glider 4 override \(id).png in converted bundle"
+            )
+        }
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: imagesDir.appendingPathComponent("3101.png").path),
+            "Orphan 3101.png must not be bundled"
+        )
+    }
+
+    func testImporterHardeningFullRoomAndMetadataSchema() throws {
+        // Corrupt room counts (0 and 41) must throw HouseFileError.corruptHeader.
+        for badCount: Int16 in [0, 41] {
+            var bad = Data(repeating: 0, count: Glider4Importer.fileSize)
+            bad[0] = 0x01
+            bad[1] = 0x00
+            bad[2] = UInt8((UInt16(bitPattern: badCount) >> 8) & 0xFF)
+            bad[3] = UInt8(UInt16(bitPattern: badCount) & 0xFF)
+            XCTAssertThrowsError(try Glider4Importer.parseRooms(bad)) { error in
+                guard case HouseFileError.corruptHeader = error else {
+                    XCTFail("Expected corruptHeader for count \(badCount), got \(error)")
+                    return
+                }
+            }
+        }
+
+        // Full 16-object room with 7 stairs + room enemies must not drop exitRight or fall back arrivalSlot to 0.
+        var fullData = Data(repeating: 0, count: Glider4Importer.fileSize)
+        fullData.replaceSubrange(0..<4, with: [1, 0, 0, 1])
+        var writer = BinaryWriter()
+        PascalString("Packed", capacity: 26).write(&writer)
+        writer.s16(16)
+        writer.s16(200)
+        for i in 0..<8 { writer.s16(Int16(i)) }
+        writer.u8(1)  // rightOpen
+        writer.u8(0)
+        writer.s16(0) // animateKind = dart
+        writer.s16(5) // animateNumber = 5 (must NOT consume PRO object slots)
+        writer.s32(60)
+        writer.s16(0)
+        for i in 0..<16 {
+            if i < 7 {
+                writer.s16(44) // upStairs (takes 2 PRO slots: visual + invisTrans)
+                QDRect(x: i * 40, y: 54, width: 161, height: 254).write(&writer)
+                writer.s16(1)
+                writer.s16(0)
+                writer.u8(0)
+                writer.u8(0)
+            } else {
+                writer.s16(1) // table
+                QDRect(x: 20 + i * 20, y: 200, width: 32, height: 10).write(&writer)
+                writer.s16(0)
+                writer.s16(0)
+                writer.u8(0)
+                writer.u8(0)
+            }
+        }
+        fullData.replaceSubrange(1270..<1584, with: writer.data)
+        let imported = try Glider4Importer.importHouse(fullData, name: "Packed")
+        XCTAssertEqual(imported.rooms[0].bounds & 8, 8, "exitRight must be preserved")
+        let stairTransports = imported.rooms[0].objects.compactMap { $0 }.filter { $0.what == ObjectWhat.invisTrans }
+        XCTAssertEqual(stairTransports.count, 7, "All 7 stairs must fit without enemy slot waste")
+        for transport in stairTransports {
+            if case let .transport(_, _, _, who, _) = transport.data {
+                XCTAssertEqual(who, Glider4Importer.defaultArrivalWho,
+                               "Stair destination must use defaultArrivalWho sentinel instead of slot 0")
+            }
+        }
+
+        // Extreme Int16 coordinates must not trap during import or drawLocale.
+        var extreme = Data(repeating: 0, count: Glider4Importer.fileSize)
+        extreme.replaceSubrange(0..<4, with: [1, 0, 0, 1])
+        var ew = BinaryWriter()
+        PascalString("Extreme", capacity: 26).write(&ew)
+        ew.s16(2)
+        ew.s16(200)
+        for i in 0..<8 { ew.s16(Int16(i)) }
+        ew.u8(0); ew.u8(0); ew.s16(-1); ew.s16(0); ew.s32(0); ew.s16(0)
+        ew.s16(8)
+        QDRect(top: Int16.min, left: Int16.min, bottom: Int16.max, right: Int16.max).write(&ew)
+        ew.s16(Int16.min); ew.s16(Int16.max); ew.u8(1); ew.u8(0)
+        ew.s16(11)
+        QDRect(top: Int16.max, left: Int16.min, bottom: Int16.min, right: Int16.max).write(&ew)
+        ew.s16(Int16.max); ew.s16(0); ew.u8(1); ew.u8(0)
+        for _ in 2..<16 {
+            ew.s16(0); QDRect.zero.write(&ew); ew.s16(0); ew.s16(0); ew.u8(0); ew.u8(0)
+        }
+        extreme.replaceSubrange(1270..<1584, with: ew.data)
+        let extremeBundle = try Glider4Bundle.makeBundle(from: extreme, name: "Extreme")
+        let extremeSession = try XCTUnwrap(GameSession(bundle: extremeBundle))
+        extremeSession.play.newGame()
+        XCTAssertTrue(extremeSession.play.playing)
+
+        // Versioned glider4.json and legacy array fallback both decode cleanly.
+        let versionedRT = HouseRuntime(house: House.empty())
+        applyGlider4Overrides(versionedRT, bundle: extremeBundle)
+        XCTAssertEqual(versionedRT.glider4Rooms.count, 1)
+        let sidecarData = try Data(contentsOf: extremeBundle.url.appendingPathComponent("glider4.json"))
+        let decodedEnvelope = try JSONDecoder().decode(Glider4Importer.HouseMetadata.self, from: sidecarData)
+        XCTAssertEqual(decodedEnvelope.schemaVersion, Glider4Importer.metadataSchemaVersion)
+
+        let legacyDir = FileManager.default.temporaryDirectory.appendingPathComponent("g4-legacy-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: legacyDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: legacyDir) }
+        let legacyData = try JSONEncoder().encode(decodedEnvelope.rooms)
+        try legacyData.write(to: legacyDir.appendingPathComponent("glider4.json"))
+        let legacyRT = HouseRuntime(house: House.empty())
+        applyGlider4Overrides(legacyRT, bundle: HouseBundle(name: "Legacy", url: legacyDir))
+        XCTAssertEqual(legacyRT.glider4Rooms.count, 1)
+
+        // Opening Part 2 redirects via firstFile to Part 1 ("The House").
+        if let part2 = AssetStore.bundledGlider4Houses.first(where: { $0.name == "The House 2" }) {
+            let chain = try Glider4Bundle.sourceFiles(startingAt: part2.url)
+            XCTAssertEqual(chain.count, 2)
+            XCTAssertEqual(chain[0].url.deletingPathExtension().lastPathComponent, "The House")
+            XCTAssertEqual(chain[1].url.deletingPathExtension().lastPathComponent, "The House 2")
+        }
+
+        // Strict continuationURL must ignore bogus non-Glider4 sibling files (e.g. Part2.txt).
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("g4-cont-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        if let realPart1 = AssetStore.bundledGlider4Houses.first(where: { $0.name == "The House" }) {
+            let realBytes = try Data(contentsOf: realPart1.url)
+            let p1URL = tempDir.appendingPathComponent("The House.glider4")
+            try realBytes.write(to: p1URL)
+            // Create a bogus text file matching the continuation base name "The House 2".
+            try Data("not a glider 4 house".utf8).write(to: tempDir.appendingPathComponent("The House 2.txt"))
+            let files = try Glider4Bundle.sourceFiles(startingAt: p1URL)
+            XCTAssertEqual(files.count, 1, "Strict continuation lookup must ignore non-Glider4 sibling .txt files")
         }
     }
 }

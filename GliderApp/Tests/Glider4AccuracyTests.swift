@@ -464,4 +464,343 @@ final class Glider4AccuracyTests: XCTestCase {
         XCTAssertEqual(initial, 0)
         XCTAssertEqual(shredderState, 0)
     }
+
+    func testNativeGlider4ToasterBallAndFishHaveNoLethalBaseAndRespectExtraDelays() throws {
+        // Toaster (33): launches immediately, no dissolveIt base, waits extra/2 frames after landing.
+        let toastPlay = try fixture([
+            .init(objectIs: 33, bounds: QDRect(x: 200, y: 280, width: 38, height: 27), amount: 140, extra: 40),
+        ])
+        XCTAssertFalse(toastPlay.hotSpots.contains { $0.action == GC.dissolveIt },
+                       "G4 toaster must not create a lethal static base hotspot")
+        let toastIdx = try XCTUnwrap(toastPlay.dinahs.indices.first { toastPlay.dinahs[$0].type == ObjectWhat.toaster })
+        XCTAssertTrue(toastPlay.dinahs[toastIdx].isG4Native)
+        XCTAssertTrue(toastPlay.dinahs[toastIdx].moving, "G4 toaster must launch immediately on room entry")
+        let initialVel = toastPlay.dinahs[toastIdx].g4Velocity
+        XCTAssertLessThan(initialVel, 0)
+        toastPlay.stepFrame()
+        XCTAssertEqual(toastPlay.dinahs[toastIdx].g4Velocity - initialVel, 8,
+                       "G4 toaster acceleration must be 8/32 (0.25 px/f^2)")
+        // Step until toast lands and enters its rest delay.
+        var rested = false
+        for _ in 0..<120 {
+            toastPlay.stepFrame()
+            if !toastPlay.dinahs[toastIdx].moving, toastPlay.dinahs[toastIdx].timer > 0 {
+                XCTAssertEqual(toastPlay.dinahs[toastIdx].timer, 20, "extra=40 ticks must wait 20 frames")
+                rested = true
+                break
+            }
+        }
+        XCTAssertTrue(rested, "G4 toaster never completed its launch and entered rest delay")
+
+        // Ball (34): no dissolveIt base, launches immediately, 8/32 accel.
+        let ballPlay = try fixture([
+            .init(objectIs: 34, bounds: QDRect(x: 200, y: 280, width: 32, height: 32), amount: 120, extra: 0),
+        ])
+        XCTAssertFalse(ballPlay.hotSpots.contains { $0.action == GC.dissolveIt },
+                       "G4 ball must not create a lethal static base hotspot")
+        let ballIdx = try XCTUnwrap(ballPlay.dinahs.indices.first { ballPlay.dinahs[$0].type == ObjectWhat.ball })
+        XCTAssertTrue(ballPlay.dinahs[ballIdx].isG4Native)
+        XCTAssertTrue(ballPlay.dinahs[ballIdx].moving)
+        let ballVel0 = ballPlay.dinahs[ballIdx].g4Velocity
+        ballPlay.stepFrame()
+        XCTAssertEqual(ballPlay.dinahs[ballIdx].g4Velocity - ballVel0, 8, "G4 ball accel must be 8/32")
+
+        // Fish (35): no dissolveIt base, launches immediately, plays a single Snd.drop per leap.
+        let fishPlay = try fixture([
+            .init(objectIs: 35, bounds: QDRect(x: 200, y: 280, width: 32, height: 29), amount: 160, extra: 40),
+        ])
+        XCTAssertFalse(fishPlay.hotSpots.contains { $0.action == GC.dissolveIt },
+                       "G4 fish bowl must not create a lethal static base hotspot")
+        var fishSounds: [Int] = []
+        fishPlay.playSound = { snd, _ in fishSounds.append(snd) }
+        let fishIdx = try XCTUnwrap(fishPlay.dinahs.indices.first { fishPlay.dinahs[$0].type == ObjectWhat.fish })
+        XCTAssertTrue(fishPlay.dinahs[fishIdx].isG4Native)
+        XCTAssertTrue(fishPlay.dinahs[fishIdx].moving)
+        // Wait through one full leap + landing + rest delay + second launch.
+        var landed = false
+        for _ in 0..<120 {
+            fishPlay.stepFrame()
+            if !fishPlay.dinahs[fishIdx].moving {
+                landed = true
+                break
+            }
+        }
+        XCTAssertTrue(landed)
+        fishSounds.removeAll()
+        for _ in 0..<30 {
+            fishPlay.stepFrame()
+            if fishPlay.dinahs[fishIdx].moving {
+                break
+            }
+        }
+        XCTAssertTrue(fishPlay.dinahs[fishIdx].moving)
+        XCTAssertEqual(fishSounds.filter { $0 == Snd.drop }.count, 1, "G4 fish leap must play Snd.drop once")
+        XCTAssertFalse(fishSounds.contains(Snd.fishOut), "G4 fish must not play PRO fishOut")
+        XCTAssertFalse(fishSounds.contains(Snd.fishIn), "G4 fish must not play PRO fishIn")
+    }
+
+    func testGlider4CandleExactThresholdUpdraftColumnAndEdgeFlame() throws {
+        // Candle at left=200 (plus one at left=0 to test edge flame survival).
+        let play = try fixture([
+            .init(objectIs: 11, bounds: QDRect(x: 200, y: 204, width: 32, height: 21), amount: 80),
+            .init(objectIs: 11, bounds: QDRect(x: 0, y: 204, width: 32, height: 21), amount: 80),
+        ])
+        XCTAssertFalse(play.hotSpots.contains { $0.action == GC.dissolveIt },
+                       "G4 candle must not have a lethal static body hotspot")
+        XCTAssertEqual(play.flames.count, 2, "Edge candle at left=0 must keep its flame")
+        XCTAssertEqual(play.flames[0].dest, QDRect(x: 205, y: 179, width: 16, height: 12))
+        XCTAssertEqual(play.flames[1].dest, QDRect(x: 5, y: 179, width: 16, height: 12))
+
+        // Pascal FrameCandle event rect is 16 px wide: (mid - 12, amount, mid + 4, boundRect.top).
+        // For bounds x=200..232 (mid=216), shifted top=191, far=67 -> x=204..220, y=67..191.
+        let burn = try XCTUnwrap(play.hotSpots.first { $0.action == GC.burnIt && $0.bounds.left > 100 })
+        XCTAssertEqual(burn.bounds, QDRect(top: 67, left: 204, bottom: 191, right: 220))
+        // Burn threshold is shifted bottom (212) - 48 = 164 (= shifted top 191 - 27).
+        XCTAssertEqual(burn.g4BurnThreshold, 164)
+
+        // At dest.bottom == 164 (y=144): NOT burning, gets -7 updraft.
+        play.theGlider.dest = QDRect(x: 190, y: 144, width: GC.gliderWide, height: GC.gliderHigh)
+        play.theGlider.whole = play.theGlider.dest
+        play.stepFrame()
+        XCTAssertEqual(play.theGlider.mode, GC.gliderNormal, "Glider at exact threshold (top - 27) must not burn")
+        XCTAssertEqual(play.theGlider.vVel, -7)
+
+        // 1 px lower (dest.bottom == 165, y=145): ignites AND still receives -7 updraft!
+        play.theGlider.dest = QDRect(x: 190, y: 145, width: GC.gliderWide, height: GC.gliderHigh)
+        play.theGlider.whole = play.theGlider.dest
+        play.stepFrame()
+        XCTAssertEqual(play.theGlider.mode, GC.gliderBurning, "Glider 1 px below threshold must ignite")
+        XCTAssertEqual(play.theGlider.vVel, -7, "Ignition frame must still apply -7 candle updraft")
+    }
+
+    func testGlider4DripSwellReleaseAccelAndLandingSoundOnly() throws {
+        let play = try fixture([
+            .init(objectIs: 32, bounds: QDRect(x: 200, y: 60, width: 16, height: 13), amount: 260, extra: 40),
+        ])
+        XCTAssertFalse(play.hotSpots.contains { $0.action == GC.dissolveIt })
+        var sounds: [Int] = []
+        play.playSound = { snd, _ in sounds.append(snd) }
+        let idx = try XCTUnwrap(play.dinahs.indices.first { play.dinahs[$0].type == ObjectWhat.drip })
+        XCTAssertTrue(play.dinahs[idx].isG4Native)
+        // Step through the 8-frame swell phase; no sound should play on swell or release.
+        var released = false
+        for _ in 0..<20 {
+            play.stepFrame()
+            if play.dinahs[idx].g4Phase == 2 {
+                released = true
+                break
+            }
+        }
+        XCTAssertTrue(released, "Drip never transitioned from swell to falling")
+        XCTAssertTrue(sounds.isEmpty, "G4 drip must not play sound on release")
+        let velAtRelease = play.dinahs[idx].g4Velocity
+        play.stepFrame()
+        XCTAssertEqual(play.dinahs[idx].g4Velocity - velAtRelease, 12, "G4 drip accel must be 12/32")
+
+        // Continue until landing: Snd.drop plays on landing.
+        var landed = false
+        for _ in 0..<80 {
+            play.stepFrame()
+            if play.dinahs[idx].g4Phase == 0 {
+                landed = true
+                break
+            }
+        }
+        XCTAssertTrue(landed)
+        XCTAssertEqual(sounds.filter { $0 == Snd.drop }.count, 1, "G4 drip must play Snd.drop once on landing")
+    }
+
+    func testGlider4DarkRoomHidesStaticToasterDripFishWhilePRODrawsThem() throws {
+        let g4Play = try fixture([
+            .init(objectIs: 33, bounds: QDRect(x: 100, y: 260, width: 38, height: 27), amount: 120, extra: 120),
+            .init(objectIs: 32, bounds: QDRect(x: 220, y: 60, width: 16, height: 13), amount: 260, extra: 120),
+            .init(objectIs: 35, bounds: QDRect(x: 340, y: 260, width: 32, height: 29), amount: 140, extra: 120),
+        ], condition: 2)
+        XCTAssertEqual(g4Play.numLights, 0)
+
+        func hasNonBlackPixels(_ map: PixelMap, in rect: QDRect) throws -> Bool {
+            let ptr = try XCTUnwrap(map.context.data).assumingMemoryBound(to: UInt8.self)
+            for y in max(0, Int(rect.top))..<min(map.height, Int(rect.bottom)) {
+                for x in max(0, Int(rect.left))..<min(map.width, Int(rect.right)) {
+                    let o = y * map.context.bytesPerRow + x * 4
+                    if ptr[o + 1] > 0 || ptr[o + 2] > 0 || ptr[o + 3] > 0 {
+                        return true
+                    }
+                }
+            }
+            return false
+        }
+
+        XCTAssertFalse(try hasNonBlackPixels(g4Play.backMap, in: QDRect(x: 100, y: 247, width: 38, height: 27)),
+                       "G4 dark room must hide static toaster")
+        XCTAssertFalse(try hasNonBlackPixels(g4Play.backMap, in: QDRect(x: 220, y: 47, width: 16, height: 13)),
+                       "G4 dark room must hide static drip faucet")
+        XCTAssertFalse(try hasNonBlackPixels(g4Play.backMap, in: QDRect(x: 340, y: 247, width: 32, height: 29)),
+                       "G4 dark room must hide static fish bowl")
+
+        // Guardrail #1: PRO dark rooms STILL draw toaster/drip/fish!
+        var proRoom = Room(
+            name: PascalString("PRODark", capacity: 28),
+            bounds: 0, leftStart: 0, rightStart: 0, unusedByte: 0, visited: 0,
+            background: Int16(GC.simpleRoom), tiles: [0, 1, 2, 3, 4, 5, 6, 7],
+            floor: 0, suite: 0, openings: 0, numObjects: 0,
+            objects: [HouseObject?](repeating: nil, count: Room.maxObjects),
+            rawObjectSlots: []
+        )
+        proRoom.objects[0] = HouseObject(
+            what: ObjectWhat.toaster,
+            data: .appliance(topLeft: QDPoint(v: 220, h: 120), height: 100, byte0: 0, delay: 4, initial: 1, state: 1)
+        )
+        proRoom.objectsDidChange()
+        var proHouse = House.empty(name: "PRODark")
+        proHouse.rooms = [proRoom]
+        let proSprites = SpriteStore(resolve: { id in
+            Bundle.main.resourceURL?.appendingPathComponent("GameAssets/Images/\(id).png")
+        })
+        let proPlay = GamePlay(rt: HouseRuntime(house: proHouse), sprites: proSprites)
+        proPlay.newGame()
+        XCTAssertEqual(proPlay.numLights, 0)
+        XCTAssertTrue(try hasNonBlackPixels(proPlay.backMap, in: QDRect(x: 120, y: 220, width: 48, height: 32)),
+                      "PRO dark room must still draw toaster per ObjectDrawAll.c")
+    }
+
+    func testGlider4BurningGliderCanEscapeViaDuctAndStairs() throws {
+        // Suction duct (10, isOn: false) jumping to room 1 (same room) lets burning glider escape.
+        let ductPlay = try fixture([
+            .init(objectIs: 10, bounds: QDRect(x: 200, y: 24, width: 48, height: 13), amount: 180, extra: 1, isOn: false),
+            .init(objectIs: 10, bounds: QDRect(x: 380, y: 24, width: 48, height: 13), amount: 180, extra: 0, isOn: true),
+        ])
+        ductPlay.flagGliderBurning(ductPlay.theGlider)
+        ductPlay.theGlider.dest = QDRect(x: 200, y: 4, width: GC.gliderWide, height: 36)
+        ductPlay.theGlider.whole = ductPlay.theGlider.dest
+        ductPlay.stepFrame()
+        ductPlay.stepFrame()
+        XCTAssertTrue(ductPlay.lastTransitionWasSameRoom)
+        XCTAssertEqual(ductPlay.theGlider.mode, GC.gliderNormal, "Burning G4 glider should escape through suction duct")
+        XCTAssertGreaterThan(Int(ductPlay.theGlider.dest.left), 340)
+
+        // Up-stair (44) exiting house (amount == 0) lets burning glider win instead of burning out.
+        let stairPlay = try fixture([
+            .init(objectIs: 44, bounds: QDRect(x: 180, y: 54, width: 161, height: 254), amount: 0),
+        ])
+        stairPlay.onGameOver = { _, _ in }
+        stairPlay.flagGliderBurning(stairPlay.theGlider)
+        let spot = try XCTUnwrap(stairPlay.hotSpots.first { $0.action == GC.transportIt })
+        stairPlay.theGlider.dest = QDRect(
+            x: Int(spot.bounds.left) + 10, y: Int(spot.bounds.top) - 10,
+            width: GC.gliderWide, height: 36)
+        stairPlay.theGlider.whole = stairPlay.theGlider.dest
+        stairPlay.stepFrame()
+        XCTAssertTrue(stairPlay.gameOver)
+        if case .wonHouse = stairPlay.outcome {} else {
+            XCTFail("Burning G4 glider taking exit stair should win house")
+        }
+    }
+
+    func testGlider4MultiStairLastMatchSameRoomAndAntiFarm() throws {
+        // Build a 2-room G4 file: Room 1 has an up-stair to Room 2 AND a same-room stair (amount=1).
+        // Room 2 has TWO down-stairs (45) at left=60 and left=300; ascending from Room 1 must land at the LAST (left=300).
+        var data = Data(repeating: 0, count: Glider4Importer.fileSize)
+        data.replaceSubrange(0..<4, with: [1, 0, 0, 2])
+
+        func writeRoom(at index: Int, name: String, objects: [Glider4Importer.G4Object]) {
+            var w = BinaryWriter()
+            PascalString(name, capacity: 26).write(&w)
+            w.s16(Int16(objects.count))
+            w.s16(200)
+            for i in 0..<8 { w.s16(Int16(i)) }
+            w.u8(0); w.u8(0); w.s16(-1); w.s16(0); w.s32(0); w.s16(0)
+            for i in 0..<16 {
+                var o = Glider4Importer.G4Object()
+                if i < objects.count { o = objects[i] }
+                w.s16(Int16(o.objectIs))
+                o.bounds.write(&w)
+                w.s16(Int16(o.amount))
+                w.s16(Int16(o.extra))
+                var state: UInt8 = 0
+                if o.isOn { state = 1 }
+                w.u8(state); w.u8(0)
+            }
+            let start = 1270 + index * 314
+            data.replaceSubrange(start..<(start + 314), with: w.data)
+        }
+
+        writeRoom(at: 0, name: "Bottom", objects: [
+            .init(objectIs: 44, bounds: QDRect(x: 40, y: 54, width: 161, height: 254), amount: 2),
+            .init(objectIs: 44, bounds: QDRect(x: 260, y: 54, width: 161, height: 254), amount: 1),
+        ])
+        writeRoom(at: 1, name: "Top", objects: [
+            .init(objectIs: 45, bounds: QDRect(x: 60, y: 54, width: 161, height: 254), amount: 1),
+            .init(objectIs: 45, bounds: QDRect(x: 300, y: 54, width: 161, height: 254), amount: 1),
+        ])
+
+        let bundle = try Glider4Bundle.makeBundle(from: data, name: "StairsTest")
+        let session = try XCTUnwrap(GameSession(bundle: bundle))
+        let play = session.play
+        play.newGame()
+        play.flagGliderNormal(play.theGlider)
+
+        // Same-room stair (second stair in room 0, amount == 1):
+        let stairSpots = play.hotSpots.filter { $0.action == GC.transportIt }.sorted { $0.bounds.left < $1.bounds.left }
+        XCTAssertEqual(stairSpots.count, 2)
+        play.theGlider.dest = QDRect(x: Int(stairSpots[1].bounds.left) + 10, y: Int(stairSpots[1].bounds.top) - 4,
+                                     width: GC.gliderWide, height: GC.gliderHigh)
+        play.theGlider.whole = play.theGlider.dest
+        play.stepFrame()
+        play.stepFrame()
+        XCTAssertEqual(play.thisRoomNumber, 0)
+        XCTAssertTrue(play.lastTransitionWasSameRoom, "Same-room stair must set lastTransitionWasSameRoom")
+
+        // Ascending into Room 2 must pick the LAST down-stair (x=300), not the first (x=60).
+        play.flagGliderNormal(play.theGlider)
+        play.g4BonusPauseFrames = 0
+        play.g4EntranceSide = 0
+        let firstSpot = try XCTUnwrap(play.hotSpots.filter { $0.action == GC.transportIt }.sorted { $0.bounds.left < $1.bounds.left }.first)
+        play.theGlider.dest = QDRect(x: Int(firstSpot.bounds.left) + 10, y: Int(firstSpot.bounds.top) - 4,
+                                     width: GC.gliderWide, height: GC.gliderHigh)
+        play.theGlider.whole = play.theGlider.dest
+        play.stepFrame()
+        play.stepFrame()
+        XCTAssertEqual(play.thisRoomNumber, 1)
+        XCTAssertFalse(play.lastTransitionWasSameRoom)
+        XCTAssertGreaterThan(Int(play.theGlider.dest.left), 250,
+                             "Multi-stair room must spawn at the LAST matching staircase (x=300)")
+
+        // Anti-farm: returning down-stairs to Room 1 does NOT re-pay Room 2's bonus when entering via side 1 and leaving side 2.
+        let scoreAfterAscent = play.theScore
+        XCTAssertGreaterThan(scoreAfterAscent, 0)
+        play.g4BonusPauseFrames = 0
+        play.glider4RoomExit(side: 2)
+        XCTAssertEqual(play.theScore, scoreAfterAscent, "Stair anti-farm must block exiting via opposite stair side")
+    }
+
+    func testGlider4MultiFileLocalRoomScoringAndMirrorOffset() throws {
+        // Test Part 2 scoring multiplier uses localRoomNumber (1) in The House (room index 40 = Part 2 Room 1).
+        guard let theHouse = AssetStore.bundledGlider4Houses.first(where: { $0.name == "The House" }) else {
+            throw XCTSkip("The House missing")
+        }
+        let bundle = try Glider4Bundle.makeBundle(from: theHouse.url, name: "The House")
+        let session = try XCTUnwrap(GameSession(bundle: bundle))
+        let play = session.play
+        play.newGame()
+        XCTAssertEqual(play.rt.glider4Rooms[40].localRoomNumber, 1, "Part 2 room 1 must carry localRoomNumber == 1")
+
+        // Leave room 40 immediately (0 loops -> max time bonus = 256 * multiplier).
+        // With localRoomNumber == 1, multiplier is 1 -> 500 + 256 = 756 (NOT 500 + 256 * 9 = 2804!).
+        play.forceThisRoom(40)
+        play.rt.house.rooms[40].visited = 0
+        play.theScore = 0
+        play.g4LoopsThruRoom = 0
+        play.g4EntranceSide = 0
+        play.glider4RoomExit(side: 0)
+        XCTAssertEqual(play.theScore, 756, "Part 2 Room 1 must use localRoomNumber multiplier 1 (500 + 256)")
+        XCTAssertEqual(play.g4BonusPauseFrames, 16)
+
+        // Mirror inset 5 and reflection offset (-32, -32) in a synthetic G4 room.
+        let mirrorPlay = try fixture([
+            .init(objectIs: 41, bounds: QDRect(x: 40, y: 100, width: 120, height: 80)),
+        ])
+        XCTAssertEqual(mirrorPlay.mirrorRects, [QDRect(x: 45, y: 92, width: 110, height: 70)],
+                       "G4 mirror glass must inset by 5 px on all sides")
+    }
 }

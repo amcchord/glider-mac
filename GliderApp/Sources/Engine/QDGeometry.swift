@@ -44,7 +44,12 @@ struct QDRect: Equatable, Hashable, Codable {
     }
 
     init(x: Int, y: Int, width: Int, height: Int) {
-        self.init(top: Int16(y), left: Int16(x), bottom: Int16(y + height), right: Int16(x + width))
+        self.init(
+            top: Int16(clamping: y),
+            left: Int16(clamping: x),
+            bottom: Int16(clamping: y + height),
+            right: Int16(clamping: x + width)
+        )
     }
 
     static func read(_ r: inout BinaryReader) throws -> QDRect {
@@ -63,10 +68,10 @@ struct QDRect: Equatable, Hashable, Codable {
     }
 
     mutating func offset(dh: Int, dv: Int) {
-        top = Int16(Int(top) + dv)
-        bottom = Int16(Int(bottom) + dv)
-        left = Int16(Int(left) + dh)
-        right = Int16(Int(right) + dh)
+        top = Int16(clamping: Int(top) + dv)
+        bottom = Int16(clamping: Int(bottom) + dv)
+        left = Int16(clamping: Int(left) + dh)
+        right = Int16(clamping: Int(right) + dh)
     }
 
     func offsetBy(dh: Int, dv: Int) -> QDRect {
@@ -77,16 +82,25 @@ struct QDRect: Equatable, Hashable, Codable {
 
     /// QuickDraw InsetRect.
     mutating func inset(dh: Int, dv: Int) {
-        top = Int16(Int(top) + dv)
-        bottom = Int16(Int(bottom) - dv)
-        left = Int16(Int(left) + dh)
-        right = Int16(Int(right) - dh)
+        top = Int16(clamping: Int(top) + dv)
+        bottom = Int16(clamping: Int(bottom) - dv)
+        left = Int16(clamping: Int(left) + dh)
+        right = Int16(clamping: Int(right) - dh)
     }
 
     func insetBy(dh: Int, dv: Int) -> QDRect {
         var r = self
         r.inset(dh: dh, dv: dv)
         return r
+    }
+
+    var normalized: QDRect {
+        QDRect(
+            top: min(top, bottom),
+            left: min(left, right),
+            bottom: max(top, bottom),
+            right: max(left, right)
+        )
     }
 
     func intersects(_ other: QDRect) -> Bool {
@@ -118,16 +132,27 @@ struct PascalString: Equatable, Hashable, Codable {
 
     var string: String {
         get {
-            let len = min(Int(raw.first ?? 0), raw.count - 1)
+            guard !raw.isEmpty else { return "" }
+            let len = min(Int(raw[0]), raw.count - 1)
             guard len > 0 else { return "" }
             let bytes = raw[1...len]
             return String(bytes: bytes, encoding: .macOSRoman) ?? ""
         }
         set {
             let capacity = raw.count
-            var bytes = [UInt8](newValue.data(using: .macOSRoman) ?? Data())
-            if bytes.count > capacity - 1 {
-                bytes = Array(bytes[0..<(capacity - 1)])
+            guard capacity > 0 else { return }
+            let encoded = newValue.data(using: .macOSRoman, allowLossyConversion: true) ?? Data()
+            var bytes = [UInt8](encoded)
+            if bytes.isEmpty && !newValue.isEmpty {
+                let fallback = newValue.data(using: .ascii, allowLossyConversion: true) ?? Data()
+                bytes = [UInt8](fallback)
+            }
+            if bytes.isEmpty && !newValue.isEmpty && capacity > 1 {
+                bytes = [UInt8(ascii: "?")]
+            }
+            let maxLen = min(capacity - 1, 255)
+            if bytes.count > maxLen {
+                bytes = Array(bytes[0..<maxLen])
             }
             raw = [UInt8](repeating: 0, count: capacity)
             raw[0] = UInt8(bytes.count)

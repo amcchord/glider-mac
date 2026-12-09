@@ -162,9 +162,13 @@ enum SrcRects {
     static let bandRects: [QDRect] = [
         rect(0, 0, 16, 6), rect(0, 6, 16, 6), rect(0, 12, 16, 6),
     ]
+    static let g4BandRects: [QDRect] = [
+        rect(0, 0, 16, 7), rect(0, 7, 16, 7), rect(0, 14, 16, 7),
+    ]
 
     // Blower sheet extras
     static let flame: [QDRect] = (0..<GC.numCandleFlames).map { rect(32, 179 + $0 * 15, 16, 15) }
+    static let g4Flame: [QDRect] = (0..<3).map { rect(48, 147 + $0 * 12, 16, 12) }
     static let tikiFlame: [QDRect] = (0..<GC.numTikiFlames).map { rect(40, 69 + $0 * 10, 8, 10) }
     static let coals: [QDRect] = (0..<GC.numBBQCoals).map { rect(0, 304 + $0 * 9, 32, 9) }
     static let leftStartGliderSrc = rect(0, 358, 48, 16)
@@ -227,6 +231,7 @@ enum SrcRects {
     static let coffeeLight2 = rect(72, 175, 8, 4)
     static let outletSrc: [QDRect] = (0..<GC.numOutletPicts).map { rect(64, 22 + $0 * 24, 16, 24) }
     static let breadSrc: [QDRect] = (0..<GC.numBreadPicts).map { rect(0, $0 * 29, 32, 29) }
+    static let g4BreadSrc: [QDRect] = (0..<GC.numBreadPicts).map { rect(0, $0 * 31, 32, 31) }
     static let vcrTime1 = rect(64, 179, 16, 4)
     static let vcrTime2 = rect(64, 183, 16, 4)
     static let stereoLight1 = rect(68, 171, 4, 1)
@@ -237,10 +242,17 @@ enum SrcRects {
 
     // Enemy sheets (frame strips)
     static let balloonSrc: [QDRect] = (0..<GC.numBalloonFrames).map { rect(0, 30 * $0, 24, 30) }
+    static let g4BalloonSrc: [QDRect] = (0..<9).map { rect(0, 32 * $0, 32, 32) }
     static let copterSrc: [QDRect] = (0..<GC.numCopterFrames).map { rect(0, 30 * $0, 32, 30) }
+    static let g4CopterSrc: [QDRect] = (0..<9).map { rect(0, 32 * $0, 32, 32) }
     static let dartSrc: [QDRect] = (0..<GC.numDartFrames).map { rect(0, 19 * $0, 64, 19) }
+    static let g4DartSrc: [QDRect] = [rect(0, 0, 64, 22), rect(0, 22, 64, 22)]
     static let ballSrc: [QDRect] = (0..<GC.numBallFrames).map { rect(0, 32 * $0, 32, 32) }
     static let dripSrc: [QDRect] = (0..<GC.numDripFrames).map { rect(0, 12 * $0, 16, 12) }
+    static let g4DripSrc: [QDRect] = [
+        rect(0, 0, 16, 13), rect(0, 14, 16, 13), rect(0, 28, 16, 13),
+        rect(0, 42, 16, 13), rect(0, 56, 16, 14), rect(0, 56, 16, 14),
+    ]
     static let fishSrc: [QDRect] = (0..<GC.numFishFrames).map { rect(0, 16 * $0, 16, 16) }
 
     // Clutter sheet

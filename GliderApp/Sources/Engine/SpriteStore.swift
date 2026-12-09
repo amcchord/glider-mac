@@ -48,8 +48,15 @@ final class SpriteStore {
             return img
         }
         guard !missing.contains(id) else { return nil }
-        guard let url = resolve(id),
-              let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+        guard let url = resolve(id) else {
+            missing.insert(id)
+            return nil
+        }
+        if url.isFileURL && !FileManager.default.fileExists(atPath: url.path) {
+            missing.insert(id)
+            return nil
+        }
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
               let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
             missing.insert(id)
             return nil
@@ -123,19 +130,24 @@ final class SpriteStore {
         return ctx.makeImage()
     }
 
-    /// Apply a black-on-white mask: dark mask pixel = keep, light = transparent.
+    /// Apply a black-on-white mask: dark opaque mask pixel = keep, light,
+    /// transparent, or out-of-mask pixel = transparent.
     static func applyMask(_ image: CGImage, mask: CGImage) -> CGImage? {
         guard var img = rgbaBuffer(image), let msk = rgbaBuffer(mask) else {
             return nil
         }
-        let w = min(img.w, msk.w)
-        let h = min(img.h, msk.h)
-        for y in 0..<h {
-            for x in 0..<w {
-                let mi = (y * msk.w + x) * 4
-                // luminance of mask pixel; black (0) = opaque
-                let lum = Int(msk.data[mi]) + Int(msk.data[mi + 1]) + Int(msk.data[mi + 2])
-                if lum > 384 {
+        for y in 0..<img.h {
+            for x in 0..<img.w {
+                let transparent: Bool
+                if x < msk.w && y < msk.h {
+                    let mi = (y * msk.w + x) * 4
+                    let alpha = msk.data[mi + 3]
+                    let lum = Int(msk.data[mi]) + Int(msk.data[mi + 1]) + Int(msk.data[mi + 2])
+                    transparent = alpha < 128 || lum > 384
+                } else {
+                    transparent = true
+                }
+                if transparent {
                     let ii = (y * img.w + x) * 4
                     img.data[ii] = 0
                     img.data[ii + 1] = 0

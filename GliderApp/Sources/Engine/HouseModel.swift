@@ -2,6 +2,7 @@ import Foundation
 
 // Object category constants (the `what` field), from GliderDefines.h.
 enum ObjectWhat {
+    static let empty: Int16 = -1
     // Blowers
     static let floorVent: Int16 = 0x01
     static let ceilingVent: Int16 = 0x02
@@ -204,8 +205,8 @@ struct Room: Equatable, Codable {
     /// Recompute numObjects after editing and clear stale raw backing.
     mutating func objectsDidChange() {
         var count = 0
-        for (i, obj) in objects.enumerated() {
-            if obj != nil { count = i + 1 }
+        for obj in objects {
+            if obj != nil { count += 1 }
         }
         numObjects = Int16(count)
         rawObjectSlots = []

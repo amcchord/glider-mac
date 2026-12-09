@@ -25,17 +25,40 @@ final class TemporaryHouseDirectory: Hashable {
 /// switch-sheet column).
 func applyGlider4Overrides(_ rt: HouseRuntime, bundle: HouseBundle? = nil) {
     rt.isGlider4Era = true
-    if let bundle,
-       let data = try? Data(contentsOf: bundle.url.appendingPathComponent("glider4.json")),
-       let rooms = try? JSONDecoder().decode([Glider4Importer.RoomMetadata].self, from: data) {
-        rt.glider4Rooms = rooms
+    if let bundle {
+        let sidecarURL = bundle.url.appendingPathComponent("glider4.json")
+        if FileManager.default.fileExists(atPath: sidecarURL.path) {
+            do {
+                let data = try Data(contentsOf: sidecarURL)
+                let decoder = JSONDecoder()
+                if let versioned = try? decoder.decode(Glider4Importer.HouseMetadata.self, from: data) {
+                    rt.glider4Rooms = versioned.rooms
+                } else {
+                    rt.glider4Rooms = try decoder.decode([Glider4Importer.RoomMetadata].self, from: data)
+                }
+            } catch {
+                fputs("Glider: failed to decode glider4.json at \(sidecarURL.path): \(error)\n", stderr)
+            }
+        }
     }
-    rt.objectRectOverrides[ObjectWhat.yellowClock] = QDRect(x: 0, y: 42, width: 32, height: 28)
-    rt.objectRectOverrides[ObjectWhat.greaseRt] = QDRect(x: 88, y: 0, width: 32, height: 29)
+    // Native unscaled Glider 4 art slots placed in Glider4/pro/ sheets.
+    rt.objectRectOverrides[ObjectWhat.floorVent] = QDRect(x: 48, y: 0, width: 48, height: 13)
+    rt.objectRectOverrides[ObjectWhat.ceilingVent] = QDRect(x: 48, y: 13, width: 48, height: 12)
+    rt.objectRectOverrides[ObjectWhat.ceilingBlower] = QDRect(x: 48, y: 25, width: 48, height: 13)
+    rt.objectRectOverrides[ObjectWhat.leftFan] = QDRect(x: 48, y: 38, width: 35, height: 55)
+    rt.objectRectOverrides[ObjectWhat.rightFan] = QDRect(x: 48, y: 93, width: 35, height: 54)
     rt.objectRectOverrides[ObjectWhat.candle] = QDRect(x: 0, y: 179, width: 32, height: 21)
+    rt.objectRectOverrides[ObjectWhat.yellowClock] = QDRect(x: 88, y: 87, width: 32, height: 29)
+    rt.objectRectOverrides[ObjectWhat.battery] = QDRect(x: 88, y: 116, width: 16, height: 26)
+    rt.objectRectOverrides[ObjectWhat.bands] = QDRect(x: 88, y: 142, width: 32, height: 23)
+    rt.objectRectOverrides[ObjectWhat.greaseRt] = QDRect(x: 88, y: 0, width: 32, height: 29)
+    rt.objectRectOverrides[ObjectWhat.shredder] = QDRect(x: 80, y: 210, width: 64, height: 24)
+    rt.objectRectOverrides[ObjectWhat.toaster] = QDRect(x: 80, y: 234, width: 38, height: 27)
     rt.objectRectOverrides[ObjectWhat.outlet] = QDRect(x: 80, y: 22, width: 32, height: 25)
     rt.objectRectOverrides[ObjectWhat.coffee] = QDRect(x: 80, y: 122, width: 41, height: 30)
     rt.objectRectOverrides[ObjectWhat.macPlus] = QDRect(x: 80, y: 152, width: 45, height: 58)
+    rt.objectRectOverrides[ObjectWhat.guitar] = QDRect(x: 0, y: 0, width: 64, height: 170)
+    rt.objectRectOverrides[ObjectWhat.fish] = QDRect(x: 0, y: 0, width: 32, height: 29)
     rt.objectRectOverrides[ObjectWhat.lightSwitch] = QDRect(x: 32, y: 0, width: 18, height: 26)
     rt.objectRectOverrides[ObjectWhat.thermostat] = QDRect(x: 32, y: 26, width: 18, height: 27)
     rt.objectRectOverrides[ObjectWhat.powerSwitch] = QDRect(x: 32, y: 53, width: 18, height: 26)
@@ -53,7 +76,7 @@ enum Glider4Bundle {
         1004: [Snd.bounce, Snd.bandRebound],    // Bounce
         1005: [Snd.beeps, Snd.buzzer, Snd.ding],  // Alarm Clock (all clocks)
         1006: [Snd.hitWall, Snd.paperCrunch],   // Glider Crunch
-        1007: [Snd.drip, Snd.drop],             // Drip
+        1007: [Snd.drip, Snd.drop, Snd.fishOut, Snd.fishIn],  // Drip / Fish splash
         1008: [Snd.caughtFire],                 // Yeow!
         1009: [Snd.energize],                   // Energize
         1010: [Snd.paper1],                     // Extra glider (paper)
@@ -72,7 +95,7 @@ enum Glider4Bundle {
         1023: [Snd.toastLaunch],                // Toast Launch
         1024: [Snd.zap],                        // Zap
         1025: [Snd.coffee, Snd.hiss],           // Teapot Whistle
-        1026: [Snd.tik, Snd.tok],               // Little Tick
+        1026: [Snd.tik, Snd.tok, Snd.thrust],   // Little Tick (Energize thrust)
         1028: [Snd.transOut],                   // Carriage Return (whoosh)
     ]
 
@@ -83,8 +106,28 @@ enum Glider4Bundle {
     }
 
     static func sourceFiles(startingAt sourceURL: URL, requireContinuations: Bool = false) throws -> [(url: URL, data: Data)] {
-        var files: [(url: URL, data: Data)] = []
+        let initialKind = try sourceURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        guard initialKind.isRegularFile == true, initialKind.isSymbolicLink != true else {
+            throw CocoaError(.fileReadUnknown)
+        }
+        let initialData = try Data(contentsOf: sourceURL)
+        guard Glider4Importer.looksLikeGlider4House(initialData) else {
+            throw HouseFileError.badVersion(0)
+        }
+
+        // G-IdleInput.p:40-63: opening Part 2+ redirects to firstFile when present
+        // beside sourceURL so the full multi-file chain is imported from Part 1.
         var currentURL = sourceURL
+        let initialFirst = try Glider4Importer.fileInfo(initialData).firstFile
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if !initialFirst.isEmpty, initialFirst.caseInsensitiveCompare("nil") != .orderedSame {
+            if let firstURL = continuationURL(named: initialFirst, beside: sourceURL),
+               firstURL.standardizedFileURL.path != sourceURL.standardizedFileURL.path {
+                currentURL = firstURL
+            }
+        }
+
+        var files: [(url: URL, data: Data)] = []
         var visited = Set<String>()
 
         while true {
@@ -128,7 +171,17 @@ enum Glider4Bundle {
         let owner = try TemporaryHouseDirectory()
         let bundleDir = owner.url
         try HouseFile.write(house).write(to: bundleDir.appendingPathComponent("house.dat"))
-        try JSONEncoder().encode(imported.metadata)
+        let firstPictFile: String
+        if let firstData = files.first, let info = try? Glider4Importer.fileInfo(firstData) {
+            firstPictFile = info.pictFile
+        } else {
+            firstPictFile = ""
+        }
+        let sidecar = Glider4Importer.HouseMetadata(
+            schemaVersion: Glider4Importer.metadataSchemaVersion,
+            pictFile: firstPictFile,
+            rooms: imported.metadata)
+        try JSONEncoder().encode(sidecar)
             .write(to: bundleDir.appendingPathComponent("glider4.json"))
 
         guard let assets = Bundle.main.resourceURL?.appendingPathComponent("GameAssets") else {
@@ -174,22 +227,35 @@ enum Glider4Bundle {
         return HouseBundle(name: name, url: bundleDir, temporaryOwner: owner)
     }
 
+    private static func isValidGlider4Candidate(_ url: URL) -> Bool {
+        guard !url.hasDirectoryPath else { return false }
+        guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+              values.isRegularFile == true,
+              values.isSymbolicLink != true,
+              values.fileSize == Glider4Importer.fileSize else {
+            return false
+        }
+        guard let data = try? Data(contentsOf: url) else { return false }
+        return Glider4Importer.looksLikeGlider4House(data)
+    }
+
     private static func continuationURL(named name: String, beside sourceURL: URL) -> URL? {
         guard name == (name as NSString).lastPathComponent, name != ".", name != ".." else { return nil }
         let directory = sourceURL.deletingLastPathComponent()
         let exact = directory.appendingPathComponent(name)
-        if FileManager.default.fileExists(atPath: exact.path) {
+        if isValidGlider4Candidate(exact) {
             return exact
         }
         let withExtension = directory.appendingPathComponent(name).appendingPathExtension("glider4")
-        if FileManager.default.fileExists(atPath: withExtension.path) {
+        if isValidGlider4Candidate(withExtension) {
             return withExtension
         }
 
         let contents = (try? FileManager.default.contentsOfDirectory(
-            at: directory, includingPropertiesForKeys: nil)) ?? []
+            at: directory, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])) ?? []
         return contents.first { url in
             url.deletingPathExtension().lastPathComponent.caseInsensitiveCompare(name) == .orderedSame
+                && isValidGlider4Candidate(url)
         }
     }
 }

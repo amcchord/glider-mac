@@ -8,6 +8,9 @@ enum HouseFile {
     static func read(_ data: Data) throws -> House {
         var r = BinaryReader(data)
         let version = try r.s16()
+        guard version >= 0x0100, version < 0x0300 else {
+            throw HouseFileError.badVersion(version)
+        }
         let unusedShort = try r.s16()
         let timeStamp = try r.s32()
         let flags = try r.s32()
@@ -106,7 +109,11 @@ enum HouseFile {
             if i < Int(numObjects) {
                 objects.append(try decodeObject(slotBytes))
             } else {
-                objects.append(nil)
+                // Classic Glider PRO stores numObjects as the count of occupied
+                // slots rather than the highest slot index, so valid objects
+                // may appear at i >= numObjects after deletions in the editor.
+                let decoded = try? decodeObject(slotBytes)
+                objects.append(decoded ?? nil)
             }
         }
 
@@ -280,7 +287,8 @@ enum HouseFile {
                 // Preserve original bytes of unused slots for byte-exact saves.
                 w.bytes(room.rawObjectSlots[i])
             } else {
-                w.bytes([UInt8](repeating: 0, count: 12))
+                w.s16(ObjectWhat.empty)
+                w.bytes([UInt8](repeating: 0, count: 10))
             }
         }
     }

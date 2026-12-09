@@ -82,6 +82,23 @@ extension GamePlay {
         return hotSpots.count - 1
     }
 
+    /// Validates a transport link target before activating or entering it.
+    func isValidTransportTarget(room: Int, object: Int) -> Bool {
+        if isGlider4Era {
+            if object == Int(Glider4Importer.exitHouseWho) {
+                return true
+            }
+            if object == Int(Glider4Importer.defaultArrivalWho) {
+                return room >= 0 && room < rt.numberOfRooms
+            }
+        }
+        guard room >= 0, room < rt.numberOfRooms,
+              object >= 0, object < GC.maxRoomObs else {
+            return false
+        }
+        return rt.house.rooms[room].objects[object] != nil
+    }
+
     /// CreateActiveRects (ObjectRects.c): the collision rectangles for one
     /// master object. Returns the (last) hot spot index created.
     func createActiveRects(_ who: Int) -> Int {
@@ -99,15 +116,24 @@ extension GamePlay {
         // Glider 4 air columns are 16 px wide for both floor and ceiling
         // vents (G-PlayUtils ExtractEventRects: mid-8 to mid+8), and its
         // fan wind is a 20 px band starting 10 px below the fan's top.
-        let kFloorColumnWide = isGlider4Era ? 16 : 4
-        let kCeilingColumnWide = isGlider4Era ? 16 : 24
-        let kFanColumnThick = isGlider4Era ? 20 : 16
-        let kFanColumnDown = isGlider4Era ? 10 : 20
-        // Glider 4's candle burns when the glider's bottom drops past
-        // boundRect.bottom - 48; its candle art is 21 tall and the flame
-        // column ends at the candle's top, so the deadly band is the
-        // bottom 27 px of the column rather than PRO's 24.
-        let kDeadlyFlameHeight = isGlider4Era ? 27 : 24
+        let kFloorColumnWide: Int
+        let kCeilingColumnWide: Int
+        let kFanColumnThick: Int
+        let kFanColumnDown: Int
+        let kDeadlyFlameHeight: Int
+        if isGlider4Era {
+            kFloorColumnWide = 16
+            kCeilingColumnWide = 16
+            kFanColumnThick = 20
+            kFanColumnDown = 10
+            kDeadlyFlameHeight = 27
+        } else {
+            kFloorColumnWide = 4
+            kCeilingColumnWide = 24
+            kFanColumnThick = 16
+            kFanColumnDown = 20
+            kDeadlyFlameHeight = 24
+        }
         let kStoolThick = 25
         let kShredderActiveHigh = 40
 
@@ -125,7 +151,7 @@ extension GamePlay {
             switch what {
             case ObjectWhat.floorVent, ObjectWhat.floorBlower, ObjectWhat.sewerGrate,
                  ObjectWhat.grecoVent, ObjectWhat.sewerBlower:
-                var bounds = QDRect(top: Int16(-distance), left: 0, bottom: 0, right: Int16(kFloorColumnWide))
+                var bounds = QDRect(top: Int16(clamping: -Int(distance)), left: 0, bottom: 0, right: Int16(kFloorColumnWide))
                 bounds.offset(dh: halfWide(what) - kFloorColumnWide / 2, dv: 0)
                 bounds.offset(dh: Int(topLeft.h), dv: Int(topLeft.v))
                 hotSpotNumber = addActiveRect(bounds, action: GC.liftIt, who: who, isOn: isOn, doScrutinize: false)
@@ -156,7 +182,11 @@ extension GamePlay {
                 if what == ObjectWhat.candle {
                     // PRO offsets left by 2 via topLeft.h - 2; Glider 4's
                     // FrameCandle builds the column as mid-12 ... mid+4.
-                    hOffset -= isGlider4Era ? 4 : 2
+                    if isGlider4Era {
+                        hOffset -= 4
+                    } else {
+                        hOffset -= 2
+                    }
                 }
                 if what == ObjectWhat.stubby {
                     hOffset -= 1
@@ -165,15 +195,15 @@ extension GamePlay {
                 if what == ObjectWhat.bbq {
                     bottomExtra = 8
                 }
-                var bounds = QDRect(top: Int16(-distance), left: 0, bottom: Int16(bottomExtra), right: Int16(kFloorColumnWide))
+                var bounds = QDRect(top: Int16(clamping: -Int(distance)), left: 0, bottom: Int16(bottomExtra), right: Int16(kFloorColumnWide))
                 bounds.offset(dh: hOffset, dv: 0)
                 bounds.offset(dh: Int(topLeft.h), dv: Int(topLeft.v))
                 if bounds.height > kDeadlyFlameHeight {
                     var lift = bounds
-                    lift.bottom = Int16(Int(lift.bottom) - kDeadlyFlameHeight)
+                    lift.bottom = Int16(clamping: Int(lift.bottom) - kDeadlyFlameHeight)
                     hotSpotNumber = addActiveRect(lift, action: GC.liftIt, who: who, isOn: true, doScrutinize: false)
                     var burn = bounds
-                    burn.top = Int16(Int(burn.bottom) - kDeadlyFlameHeight + 2)
+                    burn.top = Int16(clamping: Int(burn.bottom) - kDeadlyFlameHeight + 2)
                     hotSpotNumber = addActiveRect(burn, action: GC.burnIt, who: who, isOn: true, doScrutinize: false)
                 } else {
                     hotSpotNumber = addActiveRect(bounds, action: GC.burnIt, who: who, isOn: true, doScrutinize: false)
@@ -198,7 +228,7 @@ extension GamePlay {
             case ObjectWhat.invisBlower:
                 switch Int(vector) & 0x0F {
                 case 1:
-                    var bounds = QDRect(top: Int16(-Int(distance) - 24), left: 0, bottom: 0, right: Int16(kFloorColumnWide))
+                    var bounds = QDRect(top: Int16(clamping: -Int(distance) - 24), left: 0, bottom: 0, right: Int16(kFloorColumnWide))
                     bounds.offset(dh: 12 - kFloorColumnWide / 2, dv: 24)
                     bounds.offset(dh: Int(topLeft.h), dv: Int(topLeft.v))
                     hotSpotNumber = addActiveRect(bounds, action: GC.liftIt, who: who, isOn: isOn, doScrutinize: false)
@@ -274,10 +304,10 @@ extension GamePlay {
                     if isGlider4Era {
                         let art = srcRect(what)
                         bounds = QDRect(
-                            top: Int16(art.height - 5), left: Int16(art.width),
-                            bottom: Int16(art.height), right: Int16(art.width + Int(length)))
+                            top: Int16(clamping: art.height - 5), left: Int16(clamping: art.width),
+                            bottom: Int16(clamping: art.height), right: Int16(clamping: art.width + Int(length)))
                     } else {
-                        bounds = QDRect(top: -2, left: 0, bottom: 0, right: Int16(Int(length) - 5))
+                        bounds = QDRect(top: -2, left: 0, bottom: 0, right: Int16(clamping: Int(length) - 5))
                         bounds.offset(dh: 32 - 1, dv: 27)
                     }
                     bounds.offset(dh: Int(topLeft.h), dv: Int(topLeft.v))
@@ -289,7 +319,7 @@ extension GamePlay {
                     bounds.offset(dh: Int(topLeft.h), dv: Int(topLeft.v))
                     hotSpotNumber = addActiveRect(bounds, action: GC.rewardIt, who: who, isOn: true, doScrutinize: false)
                 } else {
-                    var bounds = QDRect(top: -2, left: Int16(-Int(length) + 5), bottom: 0, right: 0)
+                    var bounds = QDRect(top: -2, left: Int16(clamping: -Int(length) + 5), bottom: 0, right: 0)
                     bounds.offset(dh: 1, dv: 27)
                     bounds.offset(dh: Int(topLeft.h), dv: Int(topLeft.v))
                     hotSpotNumber = addActiveRect(bounds, action: GC.slideIt, who: who, isOn: true, doScrutinize: false)
@@ -316,28 +346,28 @@ extension GamePlay {
                 bounds.offset(dh: Int(topLeft.h), dv: Int(topLeft.v))
                 hotSpotNumber = addActiveRect(bounds, action: GC.moveItDown, who: who, isOn: true, doScrutinize: false)
             case ObjectWhat.mailboxLf:
-                if whoByte != 255 {
+                if whoByte != 255, isValidTransportTarget(room: master.roomLink, object: master.objectLink) {
                     var bounds = QDRect(top: 0, left: -72, bottom: 40, right: 0)
                     bounds.offset(dh: 30, dv: 16)
                     bounds.offset(dh: Int(topLeft.h), dv: Int(topLeft.v))
                     hotSpotNumber = addActiveRect(bounds, action: GC.mailItLeft, who: who, isOn: true, doScrutinize: false)
                 }
             case ObjectWhat.mailboxRt:
-                if whoByte != 255 {
+                if whoByte != 255, isValidTransportTarget(room: master.roomLink, object: master.objectLink) {
                     var bounds = QDRect(x: 0, y: 0, width: 72, height: 40)
                     bounds.offset(dh: 79, dv: 16)
                     bounds.offset(dh: Int(topLeft.h), dv: Int(topLeft.v))
                     hotSpotNumber = addActiveRect(bounds, action: GC.mailItRight, who: who, isOn: true, doScrutinize: false)
                 }
             case ObjectWhat.floorTrans:
-                if whoByte != 255 {
+                if whoByte != 255, isValidTransportTarget(room: master.roomLink, object: master.objectLink) {
                     var bounds = QDRect(top: -48, left: 0, bottom: 0, right: 76)
                     bounds.offset(dh: -8, dv: SrcRects.object[ObjectWhat.floorTrans]?.height ?? 15)
                     bounds.offset(dh: Int(topLeft.h), dv: Int(topLeft.v))
                     hotSpotNumber = addActiveRect(bounds, action: GC.ductItDown, who: who, isOn: true, doScrutinize: false)
                 }
             case ObjectWhat.ceilingTrans:
-                if whoByte != 255 {
+                if whoByte != 255, isValidTransportTarget(room: master.roomLink, object: master.objectLink) {
                     var bounds = QDRect(x: 0, y: 0, width: 76, height: 48)
                     bounds.offset(dh: -8, dv: 0)
                     bounds.offset(dh: Int(topLeft.h), dv: Int(topLeft.v))
@@ -376,14 +406,14 @@ extension GamePlay {
                 bounds.offset(dh: Int(topLeft.h), dv: Int(topLeft.v))
                 hotSpotNumber = addActiveRect(bounds, action: GC.ignoreLeftWall, who: who, isOn: true, doScrutinize: false)
             case ObjectWhat.invisTrans:
-                if whoByte != 255 {
+                if whoByte != 255, isValidTransportTarget(room: master.roomLink, object: master.objectLink) {
                     var bounds = QDRect(x: Int(topLeft.h), y: Int(topLeft.v), width: 64, height: 32)
-                    bounds.bottom = Int16(Int(bounds.top) + Int(tall))
-                    bounds.right = Int16(Int(bounds.right) + Int(wide))
+                    bounds.bottom = Int16(clamping: Int(bounds.top) + Int(tall))
+                    bounds.right = Int16(clamping: Int(bounds.right) + Int(wide))
                     hotSpotNumber = addActiveRect(bounds, action: GC.transportIt, who: who, isOn: true, doScrutinize: false)
                 }
             case ObjectWhat.deluxeTrans:
-                if whoByte != 255 {
+                if whoByte != 255, isValidTransportTarget(room: master.roomLink, object: master.objectLink) {
                     let w = (Int(tall) & 0xFF00) >> 8
                     let t = Int(tall) & 0x00FF
                     let bounds = QDRect(x: Int(topLeft.h), y: Int(topLeft.v), width: w * 4, height: t * 4)
@@ -536,11 +566,21 @@ extension GamePlay {
                 let (new, didChange) = applyAction(state != 0)
                 newState = new
                 changed = didChange
+                let stateByte: UInt8
+                if new {
+                    stateByte = 1
+                } else {
+                    stateByte = 0
+                }
                 obj.data = .blower(topLeft: topLeft, distance: distance, initial: initial,
-                                   state: new ? 1 : 0, vector: vector, tall: tall)
+                                   state: stateByte, vector: vector, tall: tall)
                 if changed, local != -1 {
                     masterObjects[local].theObject = obj
-                    playSound(new ? Snd.blowerOn : Snd.blowerOff, 701)
+                    if new {
+                        playSound(Snd.blowerOn, 701)
+                    } else if !isGlider4Era {
+                        playSound(Snd.blowerOff, 701)
+                    }
                     if masterObjects[local].hotNum != -1 {
                         hotSpots[masterObjects[local].hotNum].isOn = new
                     }
@@ -561,7 +601,13 @@ extension GamePlay {
             let (new, didChange) = applyAction(current)
             newState = new
             changed = didChange
-            let newWide = UInt8((Int(wide) & 0xF0) + (new ? 1 : 0))
+            let lowNibble: Int
+            if new {
+                lowNibble = 1
+            } else {
+                lowNibble = 0
+            }
+            let newWide = UInt8((Int(wide) & 0xF0) + lowNibble)
             obj.data = .transport(topLeft: topLeft, tall: tall, where_: where_, who: who, wide: newWide)
             if changed, local != -1 {
                 masterObjects[local].theObject = obj
@@ -573,21 +619,46 @@ extension GamePlay {
             let (new, didChange) = applyAction(state != 0)
             newState = new
             changed = didChange
+            let stateByte: UInt8
+            if new {
+                stateByte = 1
+            } else {
+                stateByte = 0
+            }
             obj.data = .light(topLeft: topLeft, length: length, byte0: byte0, byte1: byte1,
-                              initial: initial, state: new ? 1 : 0)
+                              initial: initial, state: stateByte)
             if changed, local != -1 {
                 masterObjects[local].theObject = obj
             }
         case let .appliance(topLeft, height, byte0, delay, initial, state):
             switch obj.what {
+            case ObjectWhat.stereo:
+                let (new, _) = applyAction(isMusicPlaying)
+                isMusicPlaying = new
+                newState = new
+                changed = true
+                let stateByte: UInt8
+                if new {
+                    stateByte = 1
+                } else {
+                    stateByte = 0
+                }
+                obj.data = .appliance(topLeft: topLeft, height: height, byte0: byte0, delay: delay,
+                                      initial: initial, state: stateByte)
+                syncStereoObjects(isOn: new)
             case ObjectWhat.shredder, ObjectWhat.toaster, ObjectWhat.macPlus, ObjectWhat.tv,
-                 ObjectWhat.coffee, ObjectWhat.outlet, ObjectWhat.vcr, ObjectWhat.microwave,
-                 ObjectWhat.stereo:
+                 ObjectWhat.coffee, ObjectWhat.outlet, ObjectWhat.vcr, ObjectWhat.microwave:
                 let (new, didChange) = applyAction(state != 0)
                 newState = new
-                changed = obj.what == ObjectWhat.stereo ? true : didChange
+                changed = didChange
+                let stateByte: UInt8
+                if new {
+                    stateByte = 1
+                } else {
+                    stateByte = 0
+                }
                 obj.data = .appliance(topLeft: topLeft, height: height, byte0: byte0, delay: delay,
-                                      initial: initial, state: new ? 1 : 0)
+                                      initial: initial, state: stateByte)
                 if changed, local != -1 {
                     masterObjects[local].theObject = obj
                     if room == thisRoomNumber, obj.what == ObjectWhat.shredder,
@@ -605,8 +676,14 @@ extension GamePlay {
                 let (new, didChange) = applyAction(state != 0)
                 newState = new
                 changed = didChange
+                let stateByte: UInt8
+                if new {
+                    stateByte = 1
+                } else {
+                    stateByte = 0
+                }
                 obj.data = .enemy(topLeft: topLeft, length: length, delay: delay, byte0: byte0,
-                                  initial: initial, state: new ? 1 : 0)
+                                  initial: initial, state: stateByte)
                 if changed, local != -1 {
                     masterObjects[local].theObject = obj
                 }

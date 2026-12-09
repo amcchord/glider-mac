@@ -78,12 +78,14 @@ enum HouseFileError: Error, CustomStringConvertible {
     case truncated
     case badVersion(Int16)
     case badObjectKind(Int16)
+    case corruptHeader(String)
 
     var description: String {
         switch self {
         case .truncated: return "House file is truncated"
         case .badVersion(let v): return "Unsupported house version \(String(v, radix: 16))"
         case .badObjectKind(let k): return "Unknown object kind \(String(k, radix: 16))"
+        case .corruptHeader(let reason): return "Corrupt house header: \(reason)"
         }
     }
 }

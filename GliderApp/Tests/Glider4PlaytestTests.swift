@@ -246,13 +246,13 @@ final class Glider4PlaytestTests: XCTestCase {
         play.theGlider.dest = QDRect(x: 400, y: 300, width: GC.gliderWide, height: GC.gliderHigh)
         play.offAMortal(play.theGlider)
         XCTAssertEqual(Int(play.theGlider.dest.left), 0)
-        XCTAssertEqual(Int(play.theGlider.dest.top), 40)
+        XCTAssertEqual(Int(play.theGlider.dest.top), 40 + Glider4Importer.vShift)
 
         play.g4EnteredLeft = false
         play.theGlider.dest = QDRect(x: 100, y: 300, width: GC.gliderWide, height: GC.gliderHigh)
         play.offAMortal(play.theGlider)
         XCTAssertEqual(Int(play.theGlider.dest.left), GC.roomWide - GC.gliderWide)
-        XCTAssertEqual(Int(play.theGlider.dest.top), 40)
+        XCTAssertEqual(Int(play.theGlider.dest.top), 40 + Glider4Importer.vShift)
     }
 
     func testPracticeContinueRestartsCurrentRoomWithFreshGliders() throws {
@@ -281,7 +281,48 @@ final class Glider4PlaytestTests: XCTestCase {
         XCTAssertEqual(play.mortals, GC.glider4InitialGliders)
         XCTAssertEqual(play.theGlider.mode, GC.gliderFadingIn)
         XCTAssertEqual(Int(play.theGlider.dest.left), GC.roomWide - GC.gliderWide)
-        XCTAssertEqual(Int(play.theGlider.dest.top), 40)
+        XCTAssertEqual(Int(play.theGlider.dest.top), 40 + Glider4Importer.vShift)
+    }
+
+    func testGlider4InitialSpawnAndSoundFidelity() throws {
+        let play = try makePlay("The House")
+        var sounds: [Int] = []
+        play.playSound = { snd, _ in sounds.append(snd) }
+        play.newGame()
+        XCTAssertEqual(Int(play.theGlider.dest.left), 0)
+        XCTAssertEqual(Int(play.theGlider.dest.top), 27, "G4 initial spawn must be shifted (40 + vShift = 27)")
+
+        // PRO telephone must never ring in Glider 4 houses.
+        sounds.removeAll()
+        play.phoneNextRing = 0
+        play.phoneDelay = 0
+        play.phoneRings = 3
+        play.handleTelephone()
+        XCTAssertFalse(sounds.contains(Snd.phoneRing), "PRO phoneRing must never fire in Glider 4")
+
+        // Emptying the battery while energizing must not play PRO's fizzle sound.
+        play.flagGliderNormal(play.theGlider)
+        play.theGlider.dest = QDRect(x: 200, y: 150, width: GC.gliderWide, height: GC.gliderHigh)
+        play.theGlider.whole = play.theGlider.dest
+        play.batteryTotal = 1
+        play.input.batteryHeld = true
+        sounds.removeAll()
+        play.stepFrame()
+        play.stepFrame()
+        XCTAssertEqual(play.batteryTotal, 0)
+        XCTAssertFalse(sounds.contains(Snd.fizzle), "PRO fizzle sound must not play when G4 battery runs dry")
+
+        // Converted bundle sound overrides must cover thrust and fish splash slots.
+        if let house = AssetStore.bundledGlider4Houses.first(where: { $0.name == "The House" }) {
+            let bundle = try Glider4Bundle.makeBundle(from: house.url, name: house.name)
+            let soundsDir = bundle.url.appendingPathComponent("sounds")
+            for proSnd in [Snd.thrust, Snd.fishOut, Snd.fishIn] {
+                XCTAssertTrue(
+                    FileManager.default.fileExists(atPath: soundsDir.appendingPathComponent("\(1000 + proSnd).wav").path),
+                    "Expected Glider 4 sound override for slot \(1000 + proSnd)"
+                )
+            }
+        }
     }
 
     // MARK: - Hazards

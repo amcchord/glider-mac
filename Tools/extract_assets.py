@@ -224,13 +224,24 @@ def compose_glider4_pro_art() -> None:
 
     def paste_scaled(dest, art, box):
         l, t, r, b = box
-        piece = art.resize((r - l, b - t), Image.LANCZOS)
+        target_size = (r - l, b - t)
+        if art.size == target_size:
+            piece = art
+        else:
+            piece = art.resize(target_size, Image.NEAREST)
         dest.paste(piece, (l, t))
 
     def widen(img, width, fill):
         if img.width >= width:
             return img
         canvas = Image.new("RGBA", (width, img.height), fill)
+        canvas.paste(img, (0, 0))
+        return canvas
+
+    def match_height(img, height, fill):
+        if img.height >= height:
+            return img
+        canvas = Image.new("RGBA", (img.width, height), fill)
         canvas.paste(img, (0, 0))
         return canvas
 
@@ -241,6 +252,8 @@ def compose_glider4_pro_art() -> None:
         base_mask = None
         if os.path.exists(base_mask_path):
             base_mask = Image.open(base_mask_path).convert("RGBA")
+            if base_mask.height < base.height:
+                base_mask = match_height(base_mask, base.height, (255, 255, 255, 255))
         if canvas_width:
             base = widen(base, canvas_width, (0, 0, 0, 255))
             if base_mask is not None:
@@ -253,22 +266,41 @@ def compose_glider4_pro_art() -> None:
         if base_mask is not None:
             base_mask.save(os.path.join(prodir, f"{pro_id + 1000}.png"))
 
-    # Blower sheet: vents, ducts, fans, candle, flames. The Glider 4 candle
-    # art (32x21) is pasted unscaled; the engine uses a 32x21 rect override
-    # for it in imported houses.
+    def compose_fresh(pro_id, size, pastes):
+        """Build a clean native-size Glider 4 sheet and 1-bit mask pair."""
+        base = Image.new("RGBA", size, (255, 255, 255, 255))
+        base_mask = Image.new("RGBA", size, (255, 255, 255, 255))
+        for g4box, probox in pastes:
+            paste_scaled(base, crop(sheet, *g4box), probox)
+            paste_scaled(base_mask, crop(masks, *g4box), probox)
+        base.save(os.path.join(prodir, f"{pro_id}.png"))
+        base_mask.save(os.path.join(prodir, f"{pro_id + 1000}.png"))
+
+    # Blower sheet: keep PRO-slot NEAREST pastes for compatibility and place
+    # native unscaled Glider 4 vents, ducts, fans, and 16x12 candle flames in
+    # the added column (x=48..96) referenced by applyGlider4Overrides.
     compose(4000, [
-        ((0, 111, 48, 124), (0, 0, 48, 11)),      # floor vent
-        ((0, 84, 48, 96), (0, 11, 48, 22)),        # ceiling vent
-        ((0, 97, 48, 110), (0, 37, 48, 52)),       # ceiling duct -> ceiling blower
-        ((0, 206, 35, 261), (0, 69, 40, 124)),     # left fan
-        ((0, 262, 35, 316), (0, 124, 40, 179)),    # right fan
+        ((0, 111, 48, 124), (0, 0, 48, 11)),      # floor vent (legacy slot)
+        ((0, 84, 48, 96), (0, 11, 48, 22)),        # ceiling vent (legacy slot)
+        ((0, 97, 48, 110), (0, 37, 48, 52)),       # ceiling duct (legacy slot)
+        ((0, 206, 35, 261), (0, 69, 40, 124)),     # left fan (legacy slot)
+        ((0, 262, 35, 316), (0, 124, 40, 179)),    # right fan (legacy slot)
         ((112, 30, 144, 51), (0, 179, 32, 200)),   # candle (unscaled 32x21)
-        ((144, 189, 160, 201), (32, 179, 48, 194)),   # flame 1
-        ((144, 202, 160, 214), (32, 194, 48, 209)),   # flame 2
-        ((144, 215, 160, 227), (32, 209, 48, 224)),   # flame 3
-        ((144, 189, 160, 201), (32, 224, 48, 239)),   # flame 4 (repeat)
-        ((144, 202, 160, 214), (32, 239, 48, 254)),   # flame 5 (repeat)
-    ])
+        ((144, 189, 160, 201), (32, 179, 48, 194)),   # flame 1 (legacy slot)
+        ((144, 202, 160, 214), (32, 194, 48, 209)),   # flame 2 (legacy slot)
+        ((144, 215, 160, 227), (32, 209, 48, 224)),   # flame 3 (legacy slot)
+        ((144, 189, 160, 201), (32, 224, 48, 239)),   # flame 4 (legacy slot)
+        ((144, 202, 160, 214), (32, 239, 48, 254)),   # flame 5 (legacy slot)
+        # Native unscaled column (x=48..96)
+        ((0, 111, 48, 124), (48, 0, 96, 13)),      # floor vent (48x13)
+        ((0, 84, 48, 96), (48, 13, 96, 25)),       # ceiling vent (48x12)
+        ((0, 97, 48, 110), (48, 25, 96, 38)),      # ceiling duct (48x13)
+        ((0, 206, 35, 261), (48, 38, 83, 93)),     # left fan (35x55)
+        ((0, 262, 35, 316), (48, 93, 83, 147)),    # right fan (35x54)
+        ((144, 189, 160, 201), (48, 147, 64, 159)),  # flame 1 (16x12)
+        ((144, 202, 160, 214), (48, 159, 64, 171)),  # flame 2 (16x12)
+        ((144, 215, 160, 227), (48, 171, 64, 183)),  # flame 3 (16x12)
+    ], canvas_width=96)
 
     # Furniture sheet: table top base, shelf bracket, waste basket.
     compose(4001, [
@@ -278,71 +310,114 @@ def compose_glider4_pro_art() -> None:
     ])
 
     # Bonus sheet: clock, paper, battery, bands, grease (right-facing).
-    # The Glider 4 alarm clock takes an enlarged yellow-clock slot (32x28,
-    # nearly its native 32x29) - the engine's rect override matches, and
-    # clock-hand overlays are skipped for imported houses.
+    # Native unscaled clock (32x29), battery (16x26), bands (32x23), and
+    # grease (32x29 x 3) sit in the added column (x=88..120).
     compose(4002, [
-        ((112, 0, 144, 29), (0, 42, 32, 70)),       # alarm clock -> yellow clock
-        ((0, 125, 48, 146), (0, 127, 48, 148)),     # paper
-        ((144, 55, 160, 81), (32, 0, 48, 25)),      # battery
-        ((112, 52, 144, 75), (20, 70, 48, 93)),     # rubber bands
+        ((112, 0, 144, 29), (0, 42, 32, 70)),       # alarm clock (legacy slot)
+        ((0, 125, 48, 146), (0, 127, 48, 148)),     # paper (unscaled 48x21)
+        ((144, 55, 160, 81), (32, 0, 48, 25)),      # battery (legacy slot)
+        ((112, 52, 144, 75), (20, 70, 48, 93)),     # rubber bands (legacy slot)
         ((112, 139, 144, 168), (0, 243, 32, 270)),  # grease standing
         ((112, 169, 144, 198), (0, 270, 32, 297)),  # grease falling 1
         ((112, 169, 144, 198), (0, 297, 32, 324)),  # grease falling 2
         ((112, 199, 144, 228), (32, 297, 64, 324)),  # grease fallen
-        # Preserve G4's native 32x29 grease frames in an added column. The
-        # engine uses these for imported houses instead of PRO's 32x27,
-        # horizontally-shifted spill animation.
-        ((112, 139, 144, 168), (88, 0, 120, 29)),   # standing
-        ((112, 169, 144, 198), (88, 29, 120, 58)),  # falling
-        ((112, 199, 144, 228), (88, 58, 120, 87)),  # fallen
+        # Native unscaled column (x=88..120)
+        ((112, 139, 144, 168), (88, 0, 120, 29)),    # grease standing (32x29)
+        ((112, 169, 144, 198), (88, 29, 120, 58)),   # grease falling (32x29)
+        ((112, 199, 144, 228), (88, 58, 120, 87)),   # grease fallen (32x29)
+        ((112, 0, 144, 29), (88, 87, 120, 116)),     # alarm clock (32x29)
+        ((144, 55, 160, 81), (88, 116, 104, 142)),   # battery (16x26)
+        ((112, 52, 144, 75), (88, 142, 120, 165)),   # rubber bands (32x23)
     ], canvas_width=120)
 
-    # Appliance sheet: shredder, toaster, the outlet frames at native
-    # 32x25 size, and the tea kettle (41x30, takes over the coffee slot via
-    # a rect override) and Mac (45x58, macTsh srcRect 256,209,301,267) in an
-    # added column. Canvas widens from 80 to 128.
+    # Appliance sheet: native unscaled outlet (32x25 x 4), tea kettle (41x30),
+    # Mac (45x58), shredder (64x24), and toaster (38x27) in x=80..144.
     compose(4005, [
-        ((48, 46, 112, 70), (0, 0, 73, 22)),        # shredder
-        ((0, 147, 38, 174), (0, 22, 48, 49)),       # toaster
-        ((160, 264, 192, 289), (80, 22, 112, 47)),  # outlet
-        ((160, 290, 192, 315), (80, 47, 112, 72)),  # outlet spark 1
-        ((160, 316, 192, 341), (80, 72, 112, 97)),  # outlet spark 2
-        ((160, 290, 192, 315), (80, 97, 112, 122)),  # outlet spark 3
-        ((0, 175, 41, 205), (80, 122, 121, 152)),   # tea kettle
-        ((256, 209, 301, 267), (80, 152, 125, 210)),  # Mac (unscaled 45x58)
-    ], canvas_width=128)
+        ((48, 46, 112, 70), (0, 0, 73, 22)),          # shredder (legacy slot)
+        ((0, 147, 38, 174), (0, 22, 48, 49)),         # toaster (legacy slot)
+        ((160, 264, 192, 289), (80, 22, 112, 47)),    # outlet (32x25)
+        ((160, 290, 192, 315), (80, 47, 112, 72)),    # outlet spark 1
+        ((160, 316, 192, 341), (80, 72, 112, 97)),    # outlet spark 2
+        ((160, 290, 192, 315), (80, 97, 112, 122)),   # outlet spark 3
+        ((0, 175, 41, 205), (80, 122, 121, 152)),     # tea kettle (41x30)
+        ((256, 209, 301, 267), (80, 152, 125, 210)),  # Mac (45x58)
+        ((48, 46, 112, 70), (80, 210, 144, 234)),     # shredder (64x24)
+        ((0, 147, 38, 174), (80, 234, 118, 261)),     # toaster (38x27)
+    ], canvas_width=144)
+
+    # Rubber band projectile frames (G-Initialize.p bandRct[0..2], native 16x7).
+    compose_fresh(4007, (16, 21), [
+        ((192, 155, 208, 162), (0, 0, 16, 7)),
+        ((192, 163, 208, 170), (0, 7, 16, 14)),
+        ((192, 171, 208, 178), (0, 14, 16, 21)),
+    ])
 
     # Transport sheet: the ceiling-transport slot carries the Glider 4
     # ceiling duct art (off ducts import as suction transports).
     compose(4008, [
-        ((0, 97, 48, 110), (0, 16, 48, 29)),  # ceiling duct
+        ((0, 97, 48, 110), (0, 16, 48, 29)),  # ceiling duct (unscaled 48x13)
     ])
 
-    # Toast frames.
-    compose(4009, [((304, 84 + i * 32, 336, 115 + i * 32), (0, i * 29, 32, (i + 1) * 29)) for i in range(6)])
+    # Toast frames (native 32x31 x 6 = 32x186).
+    compose_fresh(4009, (32, 186), [
+        ((304, 84 + i * 32, 336, 115 + i * 32), (0, i * 31, 32, (i + 1) * 31))
+        for i in range(6)
+    ])
 
-    # Ball (two frames from the one Glider 4 basketball).
+    # Native Glider 4 animated hazards (G-Initialize.p:1448-1480).
+    # Balloons (4011/5011): 8 bobbing frames animateRct[2, 0..7] + popped [-1].
+    balloon_boxes = [
+        (112, 229, 144, 261), (112, 229, 144, 261),
+        (112, 262, 144, 294), (112, 262, 144, 294),
+        (112, 295, 144, 327), (112, 295, 144, 327),
+        (112, 262, 144, 294), (112, 262, 144, 294),
+        (304, 309, 336, 341),  # popped
+    ]
+    compose_fresh(4011, (32, 32 * len(balloon_boxes)), [
+        (box, (0, i * 32, 32, (i + 1) * 32))
+        for i, box in enumerate(balloon_boxes)
+    ])
+
+    # Copters (4012/5012): 8 spinning frames animateRct[1, 0..7] + crushed [-1].
+    copter_boxes = [(160, i * 33, 192, i * 33 + 32) for i in range(8)] + [
+        (304, 276, 336, 308),  # crushed
+    ]
+    compose_fresh(4012, (32, 32 * len(copter_boxes)), [
+        (box, (0, i * 32, 32, (i + 1) * 32))
+        for i, box in enumerate(copter_boxes)
+    ])
+
+    # Darts (4013/5013): flying animateRct[0, 0] + crushed animateRct[0, -1].
+    compose_fresh(4013, (64, 44), [
+        ((48, 0, 112, 22), (0, 0, 64, 22)),
+        ((304, 0, 368, 22), (0, 22, 64, 44)),
+    ])
+
+    # Ball (two frames from the one Glider 4 basketball, native 32x32).
     compose(4014, [
         ((112, 76, 144, 108), (0, 0, 32, 32)),
         ((112, 76, 144, 108), (0, 32, 32, 64)),
     ])
 
-    # Drip frames (5 in Glider 4; repeat the last).
-    compose(4015, [((192, 14 * i if i < 4 else 56, 208, 14 * i + 13 if i < 4 else 70), (0, i * 12, 16, (i + 1) * 12)) for i in range(6)])
+    # Drip frames (native G4 srcRect[53..57]: 4 x 16x13 + falling 16x14 = 16x70).
+    compose_fresh(4015, (16, 70), [
+        ((192, 0, 208, 13), (0, 0, 16, 13)),
+        ((192, 14, 208, 27), (0, 14, 16, 27)),
+        ((192, 28, 208, 41), (0, 28, 16, 41)),
+        ((192, 42, 208, 55), (0, 42, 16, 55)),
+        ((192, 56, 208, 70), (0, 56, 16, 70)),
+    ])
 
-    # Fish bowl (static) and leaping fish frames.
-    compose(4016, [((112, 109, 144, 138), (0, 0, 36, 33))])
+    # Fish bowl (native 32x29) and leaping fish frames (native 16x16).
+    compose_fresh(4016, (32, 29), [((112, 109, 144, 138), (0, 0, 32, 29))])
     compose(4017, [((144, 109 + 17 * (i % 4), 160, 125 + 17 * (i % 4)), (0, i * 16, 16, (i + 1) * 16)) for i in range(8)])
 
-    # Named picts: guitar (with real mask), books, painting, stairs.
-    guitar = crop(sheet, 48, 127, 112, 297).resize((64, 172), Image.LANCZOS)
-    guitar.save(os.path.join(prodir, "3991.png"))
-    crop(masks, 48, 127, 112, 297).resize((64, 172), Image.LANCZOS).save(os.path.join(prodir, "3911.png"))
+    # Named picts: guitar (native 64x170 with real mask), books (native 64x55), painting, stairs.
+    crop(sheet, 48, 127, 112, 297).save(os.path.join(prodir, "3991.png"))
+    crop(masks, 48, 127, 112, 297).save(os.path.join(prodir, "3911.png"))
 
-    books = crop(sheet, 48, 71, 112, 126).resize((64, 51), Image.LANCZOS)
-    books.save(os.path.join(prodir, "3964.png"))
-    crop(masks, 48, 71, 112, 126).resize((64, 51), Image.LANCZOS).save(os.path.join(prodir, "3922.png"))
+    crop(sheet, 48, 71, 112, 126).save(os.path.join(prodir, "3964.png"))
+    crop(masks, 48, 71, 112, 126).save(os.path.join(prodir, "3922.png"))
 
     def masked_rgba(box):
         """Crop art and bake the 1-bit mask into its alpha channel."""
@@ -368,7 +443,9 @@ def compose_glider4_pro_art() -> None:
     painting = crop(sheet, 408, 53, 510, 146).convert("RGBA")
     painting.putalpha(255)
     painting.save(os.path.join(prodir, "3100.png"))
-    masked_rgba((112, 0, 144, 29)).save(os.path.join(prodir, "3101.png"))    # alarm clock
+    orphan_clock = os.path.join(prodir, "3101.png")
+    if os.path.exists(orphan_clock):
+        os.remove(orphan_clock)
     # Stairs as standalone custom picts (161 x 254, from PICTs 198/199).
     up_full = Image.open(os.path.join(g4dir, "images", "198.png")).convert("RGBA")
     down_full = Image.open(os.path.join(g4dir, "images", "199.png")).convert("RGBA")

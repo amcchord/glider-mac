@@ -45,7 +45,7 @@ extension GamePlay {
         guard isGlider4Era, rt.glider4Rooms.indices.contains(master.roomNum),
               let original = rt.glider4Rooms[master.roomNum].objects[master.objectNum],
               let object = master.theObject else { return nil }
-        var bounds = original.bounds.offsetBy(dh: 0, dv: Glider4Importer.vShift)
+        var bounds = original.bounds.offsetBy(dh: 0, dv: Glider4Importer.vShift).normalized
         var action = GC.ignoreIt
         var enabled = true
         switch object.data {
@@ -63,26 +63,58 @@ extension GamePlay {
             action = GC.transportIt
         case 8:
             enabled = !g4AirOut
-            bounds = QDRect(top: Int16(far), left: Int16(middle - 8),
-                            bottom: Int16(325 + Glider4Importer.vShift), right: Int16(middle + 8))
+            bounds = QDRect(
+                top: Int16(clamping: far),
+                left: Int16(clamping: middle - 8),
+                bottom: Int16(clamping: 325 + Glider4Importer.vShift),
+                right: Int16(clamping: middle + 8)
+            ).normalized
             action = GC.liftIt
         case 9, 10:
             if original.objectIs == 10, !original.isOn {
-                bounds.bottom = bounds.top + 8
+                bounds.bottom = Int16(clamping: Int(bounds.top) + 8)
                 action = GC.ductItUp
             } else {
                 enabled = !g4AirOut
-                bounds = QDRect(top: Int16(24 + Glider4Importer.vShift), left: Int16(middle - 8),
-                                bottom: Int16(far), right: Int16(middle + 8))
+                bounds = QDRect(
+                    top: Int16(clamping: 24 + Glider4Importer.vShift),
+                    left: Int16(clamping: middle - 8),
+                    bottom: Int16(clamping: far),
+                    right: Int16(clamping: middle + 8)
+                ).normalized
                 action = GC.dropIt
             }
+        case 11:
+            // G-PlayUtils.p:1608-1609 FrameCandle: 16 px wide column
+            // (mid - 12, amount, mid + 4, boundRect.top); burn threshold is
+            // boundRect.bottom - 48 (= top - 27 for 21 px candle); NO static body.
+            let column = QDRect(
+                top: Int16(clamping: far),
+                left: Int16(clamping: middle - 12),
+                bottom: bounds.top,
+                right: Int16(clamping: middle + 4)
+            ).normalized
+            _ = addActiveRect(column, action: GC.liftIt, who: who, isOn: true, doScrutinize: false)
+            let burnIndex = addActiveRect(column, action: GC.burnIt, who: who, isOn: true, doScrutinize: false)
+            if burnIndex >= 0, burnIndex < hotSpots.count {
+                hotSpots[burnIndex].g4BurnThreshold = Int(bounds.bottom) - 48
+            }
+            return burnIndex
         case 12:
-            bounds = QDRect(top: bounds.top + 10, left: Int16(original.amount),
-                            bottom: bounds.top + 30, right: bounds.left)
+            bounds = QDRect(
+                top: Int16(clamping: Int(bounds.top) + 10),
+                left: Int16(clamping: original.amount),
+                bottom: Int16(clamping: Int(bounds.top) + 30),
+                right: bounds.left
+            ).normalized
             action = GC.pushItLeft
         case 13:
-            bounds = QDRect(top: bounds.top + 10, left: bounds.right,
-                            bottom: bounds.top + 30, right: Int16(original.amount))
+            bounds = QDRect(
+                top: Int16(clamping: Int(bounds.top) + 10),
+                left: bounds.right,
+                bottom: Int16(clamping: Int(bounds.top) + 30),
+                right: Int16(clamping: original.amount)
+            ).normalized
             action = GC.pushItRight
         case 16, 17, 20, 21:
             action = GC.rewardIt
@@ -95,27 +127,264 @@ extension GamePlay {
             }
             action = GC.switchIt
         case 27:
-            bounds.top -= 4
-            bounds.bottom -= 12
+            bounds.top = Int16(clamping: Int(bounds.top) - 4)
+            bounds.bottom = Int16(clamping: Int(bounds.bottom) - 12)
+            bounds = bounds.normalized
             action = GC.shredIt
         case 29:
-            bounds = QDRect(top: bounds.top + 24, left: bounds.left + 36,
-                            bottom: bounds.bottom - 56, right: bounds.left + 38)
+            bounds = QDRect(
+                top: Int16(clamping: Int(bounds.top) + 24),
+                left: Int16(clamping: Int(bounds.left) + 36),
+                bottom: Int16(clamping: Int(bounds.bottom) - 56),
+                right: Int16(clamping: Int(bounds.left) + 38)
+            ).normalized
             action = GC.strumIt
+        case 32, 33, 34, 35, 36:
+            // G-PlayUtils.p:1637-1739, 1973-1974, 2080: drip, toaster, ball,
+            // fishbowl, and tea kettle have NO lethal static base hotspots;
+            // moving projectiles and kettle steam are handled natively.
+            return -1
         case 44, 45:
             guard object.what == ObjectWhat.invisTrans else { return -1 }
-            bounds.left += 32
-            bounds.right -= 32
+            bounds.left = Int16(clamping: Int(bounds.left) + 32)
+            bounds.right = Int16(clamping: Int(bounds.right) - 32)
             if original.objectIs == 44 {
-                bounds.bottom = bounds.top + 8
+                bounds.bottom = Int16(clamping: Int(bounds.top) + 8)
             } else {
-                bounds.top = bounds.bottom - 8
+                bounds.top = Int16(clamping: Int(bounds.bottom) - 8)
             }
+            bounds = bounds.normalized
             action = GC.transportIt
         default:
             return nil
         }
         return addActiveRect(bounds, action: action, who: who, isOn: enabled, doScrutinize: false)
+    }
+
+    // MARK: - Native Glider 4 cycle objects (drip, toaster, ball, fish)
+
+    private func g4ComputeLaunchVelocity(apexAmount: Int, resetFixed: Int, accel: Int) -> Int {
+        // G-PlayUtils.p: tempInt := (amount + 32) * 32; velocity := 0;
+        // repeat velocity += accel; tempInt += velocity until tempInt > reset;
+        // velocity := -velocity
+        var temp = (apexAmount + Glider4Importer.vShift + 32) * 32
+        var velocity = 0
+        var safety = 0
+        repeat {
+            velocity += accel
+            temp += velocity
+            safety += 1
+        } while temp <= resetFixed && safety < 2000
+        return -velocity
+    }
+
+    func configureGlider4Dynamic(_ d: inout Dinah, what: Int16, rect: QDRect, room: Int, index: Int) {
+        guard rt.glider4Rooms.indices.contains(room),
+              let original = rt.glider4Rooms[room].objects[index] else { return }
+        let bounds = original.bounds.offsetBy(dh: 0, dv: Glider4Importer.vShift).normalized
+        switch what {
+        case ObjectWhat.toaster where original.objectIs == 33:
+            // ReadyToast (G-PlayUtils.p:1653-1681): launches immediately on room
+            // entry, accel = 8 (0.25 px/f^2), waits extra ticks between launches.
+            let toastLeft = Int(bounds.left) + 3
+            let baseBottom = Int(bounds.bottom) - 3
+            d.dest = QDRect(x: toastLeft, y: baseBottom - 31, width: 32, height: 31)
+            d.whole = d.dest
+            d.hVel = Int(bounds.top)  // clip bottom against toaster top
+            d.g4Reset = baseBottom * 32
+            d.g4Position = d.g4Reset
+            d.g4Velocity = g4ComputeLaunchVelocity(apexAmount: original.amount, resetFixed: d.g4Reset, accel: 8)
+            d.g4DelayFrames = max(0, original.extra) / 2
+            d.g4Phase = 60
+            d.frame = 0
+            d.timer = 0
+            d.moving = true
+            d.isG4Native = true
+        case ObjectWhat.ball where original.objectIs == 34:
+            // FrameBall (G-PlayUtils.p:1693-1713): accel = 8, bounces continuously.
+            let baseBottom = Int(bounds.bottom)
+            d.dest = QDRect(x: Int(bounds.left), y: baseBottom - 32, width: 32, height: 32)
+            d.whole = d.dest
+            d.g4Reset = baseBottom * 32
+            d.g4Position = d.g4Reset
+            d.g4Velocity = g4ComputeLaunchVelocity(apexAmount: original.amount, resetFixed: d.g4Reset, accel: 8)
+            d.frame = 0
+            d.moving = true
+            d.isG4Native = true
+        case ObjectWhat.fish where original.objectIs == 35:
+            // ReadyFish (G-PlayUtils.p:1717-1739): launches immediately on room
+            // entry, accel = 8, waits extra ticks between leaps.
+            let fishLeft = Int(bounds.left) + 8
+            let baseBottom = Int(bounds.top) + 24
+            d.dest = QDRect(x: fishLeft, y: baseBottom - 16, width: 16, height: 16)
+            d.whole = d.dest
+            d.g4Reset = baseBottom * 32
+            d.g4Position = d.g4Reset
+            d.g4Velocity = g4ComputeLaunchVelocity(apexAmount: original.amount, resetFixed: d.g4Reset, accel: 8)
+            d.g4DelayFrames = max(0, original.extra) / 2
+            d.g4Phase = 69
+            d.frame = 3
+            d.timer = 0
+            d.moving = true
+            d.isG4Native = true
+        case ObjectWhat.drip where original.objectIs == 32:
+            // FrameDrip (G-PlayUtils.p:1637-1648): 8-frame swell, +5 px release,
+            // accel = 12 (0.375 px/f^2), landing-only drop sound.
+            let holdRect = QDRect(x: Int(bounds.left), y: Int(bounds.top), width: 16, height: 13)
+            d.g4HoldRect = holdRect
+            d.dest = holdRect
+            d.whole = holdRect
+            d.g4Position = Int(holdRect.bottom) * 32
+            d.g4Reset = (original.amount + Glider4Importer.vShift) * 32
+            d.g4Velocity = 0
+            d.g4Phase = 53
+            d.frame = 0
+            d.moving = false
+            d.isG4Native = true
+        default:
+            break
+        }
+    }
+
+    func handleGlider4Dynamic(_ who: Int) {
+        switch dinahs[who].type {
+        case ObjectWhat.toaster:
+            handleGlider4Toast(who)
+        case ObjectWhat.ball:
+            handleGlider4Ball(who)
+        case ObjectWhat.fish:
+            handleGlider4Fish(who)
+        case ObjectWhat.drip:
+            handleGlider4Drip(who)
+        default:
+            break
+        }
+    }
+
+    private func handleGlider4Toast(_ who: Int) {
+        if dinahs[who].moving {
+            if !evenFrame {
+                dinahs[who].frame = (dinahs[who].frame + 1) % GC.numBreadPicts
+            }
+            dinahs[who].g4Velocity += 8
+            dinahs[who].g4Position += dinahs[who].g4Velocity
+            if dinahs[who].g4Position > dinahs[who].g4Reset {
+                playSound(Snd.toastLand, 305)
+                dinahs[who].g4Velocity = -dinahs[who].g4Velocity
+                dinahs[who].g4Position = dinahs[who].g4Reset
+                dinahs[who].timer = dinahs[who].g4DelayFrames
+                dinahs[who].moving = false
+                dinahs[who].g4Phase = 0
+            }
+            let newBottom = dinahs[who].g4Position >> 5
+            let diff = newBottom - Int(dinahs[who].dest.bottom)
+            dinahs[who].dest.offset(dh: 0, dv: diff)
+            dinahs[who].whole = dinahs[who].dest
+            if dinahs[who].moving {
+                checkDynamicCollision(who, theGlider)
+            }
+        } else {
+            if dinahs[who].timer <= 0 {
+                playSound(Snd.toastLaunch, 304)
+                dinahs[who].moving = true
+                dinahs[who].g4Phase = 60
+                dinahs[who].frame = 0
+            } else {
+                dinahs[who].timer -= 1
+            }
+        }
+    }
+
+    private func handleGlider4Ball(_ who: Int) {
+        checkDynamicCollision(who, theGlider)
+        dinahs[who].g4Velocity += 8
+        dinahs[who].g4Position += dinahs[who].g4Velocity
+        if dinahs[who].g4Position > dinahs[who].g4Reset {
+            playSound(Snd.bounce, 307)
+            dinahs[who].g4Velocity = -dinahs[who].g4Velocity
+            dinahs[who].g4Position = dinahs[who].g4Reset
+        }
+        let newBottom = dinahs[who].g4Position >> 5
+        let diff = newBottom - Int(dinahs[who].dest.bottom)
+        dinahs[who].dest.offset(dh: 0, dv: diff)
+        dinahs[who].whole = dinahs[who].dest
+    }
+
+    private func handleGlider4Fish(_ who: Int) {
+        if dinahs[who].moving {
+            let v = dinahs[who].g4Velocity
+            if v > -16 && v < 16 {
+                dinahs[who].frame = 3
+            } else if v < 0 {
+                dinahs[who].frame = 0
+            } else {
+                dinahs[who].frame = 2
+            }
+            dinahs[who].g4Velocity += 8
+            dinahs[who].g4Position += dinahs[who].g4Velocity
+            if dinahs[who].g4Position > dinahs[who].g4Reset {
+                playSound(Snd.drop, 309)
+                dinahs[who].g4Velocity = -dinahs[who].g4Velocity
+                dinahs[who].g4Position = dinahs[who].g4Reset
+                dinahs[who].timer = dinahs[who].g4DelayFrames
+                dinahs[who].moving = false
+                dinahs[who].frame = 3
+            }
+            let newBottom = dinahs[who].g4Position >> 5
+            let diff = newBottom - Int(dinahs[who].dest.bottom)
+            dinahs[who].dest.offset(dh: 0, dv: diff)
+            dinahs[who].whole = dinahs[who].dest
+            if dinahs[who].moving {
+                checkDynamicCollision(who, theGlider)
+            }
+        } else {
+            dinahs[who].frame = 3
+            if dinahs[who].timer <= 0 {
+                playSound(Snd.drop, 309)
+                dinahs[who].moving = true
+                dinahs[who].frame = 0
+            } else {
+                dinahs[who].timer -= 1
+            }
+        }
+    }
+
+    private func handleGlider4Drip(_ who: Int) {
+        if dinahs[who].g4Phase < 57 {
+            if evenFrame {
+                dinahs[who].g4Phase += 1
+                if dinahs[who].g4Phase == 57 {
+                    dinahs[who].g4Position += 160  // +5 px release offset
+                    dinahs[who].moving = true
+                    let dropBottom = dinahs[who].g4Position >> 5
+                    dinahs[who].dest = QDRect(
+                        x: Int(dinahs[who].g4HoldRect.left),
+                        y: dropBottom - 14, width: 16, height: 14)
+                    dinahs[who].frame = 4
+                } else {
+                    dinahs[who].frame = dinahs[who].g4Phase - 53
+                }
+            }
+            dinahs[who].whole = dinahs[who].dest
+        } else {
+            checkDynamicCollision(who, theGlider)
+            dinahs[who].g4Velocity += 12
+            dinahs[who].g4Position += dinahs[who].g4Velocity
+            if dinahs[who].g4Position > dinahs[who].g4Reset {
+                playSound(Snd.drop, 309)
+                dinahs[who].g4Velocity = 0
+                dinahs[who].g4Position = Int(dinahs[who].g4HoldRect.bottom) * 32
+                dinahs[who].dest = dinahs[who].g4HoldRect
+                dinahs[who].g4Phase = 53
+                dinahs[who].frame = 0
+                dinahs[who].moving = false
+            } else {
+                let newBottom = dinahs[who].g4Position >> 5
+                let diff = newBottom - Int(dinahs[who].dest.bottom)
+                dinahs[who].dest.offset(dh: 0, dv: diff)
+            }
+            dinahs[who].whole = dinahs[who].dest
+        }
     }
 
     func isGlider4RoomEnemy(_ type: Int16) -> Bool {
@@ -140,6 +409,11 @@ extension GamePlay {
             addDynamicObject(what: type, where: .zero, who: object,
                              room: thisRoomNumber, index: -1, isOn: true)
         }
+    }
+
+    private var hasNativeG4Balloons: Bool {
+        guard let sheet = sprites.image(GC.balloonPictID) else { return false }
+        return sheet.width == 32 && sheet.height >= 288
     }
 
     /// ResetAnimate starts completely outside the room and randomizes the
@@ -170,8 +444,11 @@ extension GamePlay {
             enemy.dest = QDRect(x: randomInt(400) + 50, y: 342 + Glider4Importer.vShift, width: 32, height: 32)
             enemy.hVel = 0
             enemy.vVel = -3
-            // The converted PRO sheet contains six flying balloon frames.
-            enemy.frame = randomInt(6)
+            if hasNativeG4Balloons {
+                enemy.frame = randomInt(8)
+            } else {
+                enemy.frame = randomInt(6)
+            }
         }
         enemy.whole = enemy.dest
         enemy.moving = false
@@ -190,7 +467,11 @@ extension GamePlay {
             if dinahs[who].type == ObjectWhat.copterLf {
                 dinahs[who].frame = (dinahs[who].frame + 1) % 8
             } else if dinahs[who].type == ObjectWhat.balloon {
-                dinahs[who].frame = (dinahs[who].frame + 1) % 6
+                if hasNativeG4Balloons {
+                    dinahs[who].frame = (dinahs[who].frame + 1) % 8
+                } else {
+                    dinahs[who].frame = (dinahs[who].frame + 1) % 6
+                }
             }
         }
         let old = dinahs[who].dest
@@ -221,7 +502,11 @@ extension GamePlay {
                 frame = 8
             } else if dinahs[i].type == ObjectWhat.balloon {
                 points = 100
-                frame = 6
+                if hasNativeG4Balloons {
+                    frame = 8
+                } else {
+                    frame = 6
+                }
             }
             dinahs[i].frame = frame
             dinahs[i].hVel = 0

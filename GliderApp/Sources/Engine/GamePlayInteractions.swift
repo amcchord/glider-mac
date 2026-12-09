@@ -76,8 +76,9 @@ extension GamePlay {
             if foilTotal <= 0 {
                 startGliderFoilLosing(glider)
             }
-            glideBounds.left = Int16(Int(glideBounds.left) + glider.wasHVel)
-            glideBounds.right = Int16(Int(glideBounds.right) + glider.wasHVel)
+            onScoreChanged()
+            glideBounds.left = Int16(clamping: Int(glideBounds.left) + glider.wasHVel)
+            glideBounds.right = Int16(clamping: Int(glideBounds.right) + glider.wasHVel)
             let offset: Int
             if glider.hVel > 0 {
                 offset = 2 + Int(glideBounds.right) - Int(rect.left)
@@ -338,10 +339,23 @@ extension GamePlay {
     /// The points field of a bonus object (imported Glider 4 papers,
     /// batteries and band boxes carry their amounts here; 0 otherwise).
     private func bonusPoints(_ object: HouseObject) -> Int {
+        guard isGlider4Era else { return 0 }
         if case let .bonus(_, _, points, _, _) = object.data {
             return Int(points)
         }
         return 0
+    }
+
+    /// Dispatch a custom soundTrigger WAV (resource ID in switchObj.where_)
+    /// via playCustomSound, falling back to Snd.trigger if unset.
+    func triggerSoundObject(_ object: HouseObject) {
+        if case let .switchObj(_, _, where_, _, _) = object.data, where_ > 0 {
+            if let playCustomSound {
+                playCustomSound(Int(where_), 999)
+                return
+            }
+        }
+        playSound(Snd.trigger, 999)
     }
 
     func handleRewards(_ glider: Glider, _ hotIndex: Int) {
@@ -577,7 +591,14 @@ extension GamePlay {
             switchType = Int16(type)
         }
 
-        if setObjectState(room: roomLinked, object: objectLinked, action: switchType, local: linkIndex) {
+        var linkedIsSoundTrigger = false
+        if linkIndex != -1, let linkedObj = masterObjects[linkIndex].theObject,
+           linkedObj.what == ObjectWhat.soundTrigger {
+            linkedIsSoundTrigger = true
+            newState = true
+        }
+        if setObjectState(room: roomLinked, object: objectLinked, action: switchType, local: linkIndex)
+            || linkedIsSoundTrigger {
             var newRect = hotSpots[hotIndex].bounds
             if isGlider4Era {
                 newRect = rt.objectRect(switchObject, customPictSize: customPictRect)
@@ -607,8 +628,13 @@ extension GamePlay {
 
             if linkIndex != -1, let linkedObj = masterObjects[linkIndex].theObject {
                 switch linkedObj.what {
-                case ObjectWhat.leftFan, ObjectWhat.rightFan:
-                    if isGlider4Era, showAirflow { redrawRoomAppearance() }
+                case ObjectWhat.floorVent, ObjectWhat.ceilingVent, ObjectWhat.floorBlower,
+                     ObjectWhat.ceilingBlower, ObjectWhat.sewerGrate, ObjectWhat.leftFan,
+                     ObjectWhat.rightFan, ObjectWhat.invisBlower, ObjectWhat.grecoVent,
+                     ObjectWhat.sewerBlower, ObjectWhat.liftArea:
+                    if showAirflow {
+                        redrawRoomAppearance()
+                    }
                 case ObjectWhat.redClock, ObjectWhat.blueClock, ObjectWhat.yellowClock,
                      ObjectWhat.paper, ObjectWhat.battery, ObjectWhat.bands,
                      ObjectWhat.foil, ObjectWhat.star, ObjectWhat.helium:
@@ -619,7 +645,7 @@ extension GamePlay {
                 case ObjectWhat.greaseRt, ObjectWhat.greaseLf:
                     spillGrease(who: masterObjects[linkIndex].dynaNum, index: masterObjects[linkIndex].hotNum)
                 case ObjectWhat.soundTrigger:
-                    playSound(Snd.trigger, 999)
+                    triggerSoundObject(linkedObj)
                 case ObjectWhat.ceilingLight, ObjectWhat.lightBulb, ObjectWhat.tableLamp,
                      ObjectWhat.hipLamp, ObjectWhat.decoLamp, ObjectWhat.flourescent,
                      ObjectWhat.trackLight, ObjectWhat.invisLight:
@@ -695,6 +721,7 @@ extension GamePlay {
                 foilTotal = 0
                 killed = true
                 startGliderFoilLosing(glider)
+                onScoreChanged()
             }
         }
         if killed {
@@ -751,6 +778,7 @@ extension GamePlay {
                             if foilTotal <= 0 {
                                 startGliderFoilLosing(glider)
                             }
+                            onScoreChanged()
                         }
                     }
                 } else {
@@ -787,6 +815,7 @@ extension GamePlay {
                         if foilTotal <= 0 {
                             startGliderFoilLosing(glider)
                         }
+                        onScoreChanged()
                     }
                 } else {
                     flagGliderShredding(glider, bounds: bounds)
@@ -807,7 +836,16 @@ extension GamePlay {
         case GC.triggerIt:
             armTrigger(hotIndex)
         case GC.burnIt:
-            if glider.mode != GC.gliderBurning, glider.mode != GC.gliderFadingOut {
+            if isGlider4Era {
+                // G-PlayActive.p:202-215: burnIt ALWAYS applies liftAmount := -7,
+                // even on ignition and while already burning, and burns only
+                // when dest.bottom > boundRect.bottom - 48 (top - 27).
+                let threshold = hotSpots[hotIndex].g4BurnThreshold ?? (Int(bounds.bottom) - 27)
+                if glider.mode == GC.gliderNormal, Int(glider.dest.bottom) > threshold {
+                    flagGliderBurning(glider)
+                }
+                glider.vDesiredVel = -7
+            } else if glider.mode != GC.gliderBurning, glider.mode != GC.gliderFadingOut {
                 if foilTotal > 0 || glider.mode == GC.gliderLosingFoil {
                     glider.vDesiredVel = Self.kFloorVentLift
                     if foilTotal > 0 {
@@ -816,6 +854,7 @@ extension GamePlay {
                         if foilTotal <= 0 {
                             startGliderFoilLosing(glider)
                         }
+                        onScoreChanged()
                     }
                 } else {
                     flagGliderBurning(glider)
@@ -832,11 +871,12 @@ extension GamePlay {
                 glider.vVel = Int(bounds.top) - Int(glider.dest.bottom)
             }
         case GC.transportIt:
-            if glider.mode == GC.gliderBurning {
+            if !isGlider4Era && glider.mode == GC.gliderBurning {
                 burnOut()
             } else {
                 // Glider 4's moveIt (exit rects, stairs) fires on touch
-                // overlap; PRO transports require full containment.
+                // overlap and lets a burning glider escape; PRO transports
+                // require full containment and kill burning gliders.
                 var triggered = gliderInRect(glider, bounds)
                 if isGlider4Era {
                     triggered = sectGlider(glider, bounds, true)
@@ -884,7 +924,7 @@ extension GamePlay {
         case GC.ductItUp:
             var touched = gliderInRect(glider, bounds)
             if isGlider4Era { touched = sectGlider(glider, bounds, true) }
-            if glider.mode == GC.gliderBurning {
+            if !isGlider4Era && glider.mode == GC.gliderBurning {
                 burnOut()
             } else if touched,
                       glider.mode != GC.gliderDuctingUp,
@@ -915,7 +955,13 @@ extension GamePlay {
             }
         case GC.soundIt:
             if !hotSpots[hotIndex].stillOver {
-                playSound(Snd.trigger, 999)
+                let whoLinked = hotSpots[hotIndex].who
+                if whoLinked >= 0, whoLinked < masterObjects.count,
+                   let obj = masterObjects[whoLinked].theObject {
+                    triggerSoundObject(obj)
+                } else {
+                    playSound(Snd.trigger, 999)
+                }
                 hotSpots[hotIndex].stillOver = true
             }
         default:
@@ -950,10 +996,23 @@ extension GamePlay {
             checkGliderInRoom(theGlider)
             guard thisRoomNumber == previousRoom, !gameOver else { return }
             checkForHotSpots()
+            applyGlider4KettleSteam()
             return
         }
         checkForHotSpots()
         checkGliderInRoom(theGlider)
+    }
+
+    /// Glider 4 steamIt (G-PlayActive.p:561-565): runs inside the SearchRects
+    /// flight-mode window after getInput so Energize composes additively with
+    /// kettle steam (-7 horizontal, -7 vertical) and non-flight modes are unaffected.
+    private func applyGlider4KettleSteam() {
+        for dinah in dinahs where dinah.type == ObjectWhat.coffee && dinah.position > 0 {
+            if sectGlider(theGlider, dinah.dest, false) {
+                theGlider.vDesiredVel = -7
+                g4FanShift = -7
+            }
+        }
     }
 
     func webGlider(_ glider: Glider, _ webBounds: QDRect) {

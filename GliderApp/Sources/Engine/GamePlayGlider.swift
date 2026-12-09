@@ -87,18 +87,18 @@ extension GamePlay {
     }
 
     func startGliderMailingIn(_ glider: Glider, bounds: QDRect, who: HotSpot) {
-        playSound(Snd.transOut, 906)
         let whoLinked = who.who
-        transRoom = masterObjects[whoLinked].roomLink
+        let targetRoom = masterObjects[whoLinked].roomLink
         let objLinked = masterObjects[whoLinked].objectLink
+        guard isValidTransportTarget(room: targetRoom, object: objLinked),
+              let obj = rt.house.rooms[targetRoom].objects[objLinked] else { return }
+        playSound(Snd.transOut, 906)
+        transRoom = targetRoom
         linkedToWhat = rt.whatAreWeLinkedTo(room: transRoom, object: objLinked)
-        if transRoom >= 0, objLinked >= 0, objLinked < GC.maxRoomObs,
-           let obj = rt.house.rooms[transRoom].objects[objLinked] {
-            transRect = rt.objectRect(obj, customPictSize: customPictRect)
-        }
+        transRect = rt.objectRect(obj, customPictSize: customPictRect)
         glider.frame = 0
         glider.clip = bounds
-        glider.clip.top = Int16(Int(bounds.bottom) - glider.dest.height)
+        glider.clip.top = Int16(clamping: Int(bounds.bottom) - glider.dest.height)
     }
 
     func startGliderMailingOut(_ glider: Glider) {
@@ -125,52 +125,60 @@ extension GamePlay {
     }
 
     func startGliderDuctingDown(_ glider: Glider, bounds: QDRect, who: HotSpot) {
+        let whoLinked = who.who
+        let targetRoom = masterObjects[whoLinked].roomLink
+        let objLinked = masterObjects[whoLinked].objectLink
+        guard isValidTransportTarget(room: targetRoom, object: objLinked),
+              let obj = rt.house.rooms[targetRoom].objects[objLinked] else { return }
         playSound(Snd.transOut, 906)
         if glider.mode == GC.gliderGoingFoil {
             deckGliderInFoil(glider)
         } else if glider.mode == GC.gliderLosingFoil {
             removeFoilFromGlider(glider)
         }
-        let whoLinked = who.who
-        transRoom = masterObjects[whoLinked].roomLink
-        let objLinked = masterObjects[whoLinked].objectLink
+        transRoom = targetRoom
         linkedToWhat = rt.whatAreWeLinkedTo(room: transRoom, object: objLinked)
-        if transRoom >= 0, objLinked >= 0, objLinked < GC.maxRoomObs,
-           let obj = rt.house.rooms[transRoom].objects[objLinked] {
-            transRect = rt.objectRect(obj, customPictSize: customPictRect)
-        }
+        transRect = rt.objectRect(obj, customPictSize: customPictRect)
         glider.frame = 0
         glider.clip = bounds
-        glider.clip.left = Int16(Int(bounds.left) + (bounds.width - GC.gliderWide) / 2)
+        glider.clip.left = Int16(clamping: Int(bounds.left) + (bounds.width - GC.gliderWide) / 2)
         glider.mode = GC.gliderDuctingDown
     }
 
     func startGliderDuctingUp(_ glider: Glider, bounds: QDRect, who: HotSpot) {
+        let whoLinked = who.who
+        let targetRoom = masterObjects[whoLinked].roomLink
+        let objLinked = masterObjects[whoLinked].objectLink
+        // Imported Glider 4 ducts with an out-of-range destination exit
+        // (win) the house, like out-of-range exit rects and stairs.
+        if objLinked == Int(Glider4Importer.exitHouseWho) {
+            if isGlider4Era {
+                playSound(Snd.dontExit, 906)
+            } else {
+                playSound(Snd.transOut, 906)
+            }
+            glider4RoomExit(side: 0)
+            glider.dontDraw = true
+            flagGameOver(.wonHouse)
+            return
+        }
+        guard isValidTransportTarget(room: targetRoom, object: objLinked) else { return }
         if isGlider4Era {
             // Glider 4 moveIt plays the "Hey!" sound (DoTheSound(16)).
             playSound(Snd.dontExit, 906)
         } else {
             playSound(Snd.transOut, 906)
         }
-        // Imported Glider 4 ducts with an out-of-range destination exit
-        // (win) the house, like out-of-range exit rects and stairs.
-        if masterObjects[who.who].objectLink == Int(Glider4Importer.exitHouseWho) {
-            glider4RoomExit(side: 0)
-            glider.dontDraw = true
-            flagGameOver(.wonHouse)
-            return
-        }
         if glider.mode == GC.gliderGoingFoil {
             deckGliderInFoil(glider)
         } else if glider.mode == GC.gliderLosingFoil {
             removeFoilFromGlider(glider)
         }
-        let whoLinked = who.who
-        transRoom = masterObjects[whoLinked].roomLink
-        let objLinked = masterObjects[whoLinked].objectLink
+        transRoom = targetRoom
         linkedToWhat = rt.whatAreWeLinkedTo(room: transRoom, object: objLinked)
-        if transRoom >= 0, objLinked >= 0, objLinked < GC.maxRoomObs,
-           let obj = rt.house.rooms[transRoom].objects[objLinked] {
+        if isGlider4Era && objLinked == Int(Glider4Importer.defaultArrivalWho) {
+            transRect = QDRect(x: 232, y: 24 + Glider4Importer.vShift, width: GC.gliderWide, height: GC.gliderHigh)
+        } else if let obj = rt.house.rooms[transRoom].objects[objLinked] {
             transRect = rt.objectRect(obj, customPictSize: customPictRect)
         }
         if isGlider4Era {
@@ -185,7 +193,7 @@ extension GamePlay {
         }
         glider.frame = 0
         glider.clip = bounds
-        glider.clip.left = Int16(Int(bounds.left) + (bounds.width - GC.gliderWide) / 2)
+        glider.clip.left = Int16(clamping: Int(bounds.left) + (bounds.width - GC.gliderWide) / 2)
         glider.mode = GC.gliderDuctingUp
     }
 
@@ -197,11 +205,38 @@ extension GamePlay {
 
     func startGliderTransporting(_ glider: Glider, who: HotSpot) {
         let whoLinked = who.who
+        let targetRoom = masterObjects[whoLinked].roomLink
+        let objLinked = masterObjects[whoLinked].objectLink
         var stairDirection = 0
         if isGlider4Era {
             stairDirection = glider4StairDirection(
                 room: masterObjects[whoLinked].roomNum,
                 slot: masterObjects[whoLinked].objectNum)
+        }
+        // Imported Glider 4 houses mark "leave the house" transports with a
+        // sentinel object link; reaching one wins the house (the final room
+        // still pays its room score and time bonus first).
+        if objLinked == Int(Glider4Importer.exitHouseWho) {
+            if isGlider4Era {
+                if stairDirection == 0 {
+                    playSound(Snd.dontExit, 906)
+                }
+            } else {
+                playSound(Snd.transOut, 906)
+            }
+            if stairDirection == 1 {
+                glider4RoomExit(side: 1)
+            } else if stairDirection == 2 {
+                glider4RoomExit(side: 2)
+            } else {
+                glider4RoomExit(side: 0)
+            }
+            glider.dontDraw = true
+            flagGameOver(.wonHouse)
+            return
+        }
+        guard isValidTransportTarget(room: targetRoom, object: objLinked) else { return }
+        if isGlider4Era {
             // Glider 4's moveIt (exit rects, ducts) plays the "Hey!" sound;
             // stair trips (ascendIt/descendIt) are silent.
             if stairDirection == 0 {
@@ -210,31 +245,22 @@ extension GamePlay {
         } else {
             playSound(Snd.transOut, 906)
         }
-        // Imported Glider 4 houses mark "leave the house" transports with a
-        // sentinel object link; reaching one wins the house (the final room
-        // still pays its room score and time bonus first).
-        if masterObjects[whoLinked].objectLink == Int(Glider4Importer.exitHouseWho) {
-            glider4RoomExit(side: 0)
-            glider.dontDraw = true
-            flagGameOver(.wonHouse)
-            return
-        }
         if glider.mode == GC.gliderGoingFoil {
             deckGliderInFoil(glider)
         } else if glider.mode == GC.gliderLosingFoil {
             removeFoilFromGlider(glider)
         }
-        transRoom = masterObjects[whoLinked].roomLink
-        let objLinked = masterObjects[whoLinked].objectLink
+        transRoom = targetRoom
         linkedToWhat = rt.whatAreWeLinkedTo(room: transRoom, object: objLinked)
-        if transRoom >= 0, objLinked >= 0, objLinked < GC.maxRoomObs,
-           let obj = rt.house.rooms[transRoom].objects[objLinked] {
+        if isGlider4Era && objLinked == Int(Glider4Importer.defaultArrivalWho) {
+            transRect = QDRect(x: 232, y: 24 + Glider4Importer.vShift, width: GC.gliderWide, height: GC.gliderHigh)
+        } else if let obj = rt.house.rooms[transRoom].objects[objLinked] {
             transRect = rt.objectRect(obj, customPictSize: customPictRect)
         }
-        glider.dest.right = Int16(Int(glider.dest.left) + GC.gliderWide)
-        glider.dest.bottom = Int16(Int(glider.dest.top) + GC.gliderHigh)
-        glider.destShadow.right = Int16(Int(glider.destShadow.left) + GC.gliderWide)
-        glider.destShadow.bottom = Int16(Int(glider.destShadow.top) + GC.shadowHigh)
+        glider.dest.right = Int16(clamping: Int(glider.dest.left) + GC.gliderWide)
+        glider.dest.bottom = Int16(clamping: Int(glider.dest.top) + GC.gliderHigh)
+        glider.destShadow.right = Int16(clamping: Int(glider.destShadow.left) + GC.gliderWide)
+        glider.destShadow.bottom = Int16(clamping: Int(glider.destShadow.top) + GC.shadowHigh)
         glider.mode = GC.gliderTransporting
         glider.whole = glider.dest
         if isGlider4Era {
@@ -245,7 +271,12 @@ extension GamePlay {
             return
         }
         glider.frame = GC.lastFadeSequence - 1
-        let offset = glider.facingRight ? 0 : GC.leftFadeOffset
+        let offset: Int
+        if glider.facingRight {
+            offset = 0
+        } else {
+            offset = GC.leftFadeOffset
+        }
         setGliderFrame(glider, GC.fadeInSequence[glider.frame] + offset)
     }
 
@@ -1150,10 +1181,14 @@ extension GamePlay {
             glider.dest = glider.enteredRect
             if isGlider4Era {
                 // ResetGlider always re-forms the glider high in the corner
-                // it entered the room from, not wherever it came in.
+                // it entered the room from (y=40 in G4 coords -> y=27 shifted).
+                var respawnX = 0
+                if !g4EnteredLeft {
+                    respawnX = GC.roomWide - GC.gliderWide
+                }
                 glider.dest = QDRect(
-                    x: g4EnteredLeft ? 0 : GC.roomWide - GC.gliderWide,
-                    y: 40, width: GC.gliderWide, height: GC.gliderHigh)
+                    x: respawnX,
+                    y: 40 + Glider4Importer.vShift, width: GC.gliderWide, height: GC.gliderHigh)
             }
             glider.whole = glider.dest
             glider.destShadow.left = glider.dest.left
@@ -1263,7 +1298,9 @@ extension GamePlay {
         }
         batteryTotal -= 1
         if batteryTotal == 0 {
-            playSound(Snd.fizzle, 703)
+            if !isGlider4Era {
+                playSound(Snd.fizzle, 703)
+            }
             onScoreChanged()
         } else {
             if !batteryWasEngaged {

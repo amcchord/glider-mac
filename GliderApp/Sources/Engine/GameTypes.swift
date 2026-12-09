@@ -40,6 +40,8 @@ struct HotSpot {
     var isOn = false
     var stillOver = false
     var doScrutinize = false
+    /// Glider 4 candle burn threshold (shifted boundRect.bottom - 48).
+    var g4BurnThreshold: Int? = nil
 }
 
 /// objDataType: one entry in the master object list for the current locale.
@@ -69,6 +71,14 @@ struct Dinah {
     var byte0 = 0
     var moving = false
     var active = false
+    // Glider 4 1/32-px fixed-point cycle state (G-PlayUtils / G-PlayActive).
+    var isG4Native = false
+    var g4Position = 0
+    var g4Velocity = 0
+    var g4Reset = 0
+    var g4DelayFrames = 0
+    var g4Phase = 0
+    var g4HoldRect = QDRect.zero
 }
 
 /// savedType: a captured swatch of background behind a removable object.
@@ -84,6 +94,8 @@ struct FlameState {
     var src = QDRect.zero
     var mode = 0
     var who = 0  // saved-map index
+    var frameHeight = 15
+    var numFrames = GC.numCandleFlames
 }
 
 struct PendulumState {

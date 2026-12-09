@@ -15,6 +15,8 @@ final class GamePlay {
     let rt: HouseRuntime
     let sprites: SpriteStore
     var playSound: (_ soundIndex: Int, _ priority: Int) -> Void = { _, _ in }
+    /// Custom house sound trigger hook (resource ID, priority) for soundTrigger WAVs.
+    var playCustomSound: ((Int, Int) -> Void)?
     var onGameOver: (_ outcome: GameOutcome, _ score: Int) -> Void = { _, _ in }
     var onScoreChanged: () -> Void = {}
     /// Room transition hook for the music sequencer: `kick` for stairs,
@@ -23,6 +25,47 @@ final class GamePlay {
     var onRoomTransition: (_ kick: Bool) -> Void = { _ in }
     /// A stereo object was switched, toggling the game music.
     var onStereoToggled: (_ isOn: Bool) -> Void = { _ in }
+
+    /// When true, skips rendering the 20 px PRO bitmap scoreboard strip
+    /// (used on iOS where the native scoreboard replaces it).
+    var skipScoreboardRender: Bool = false {
+        didSet {
+            if oldValue != skipScoreboardRender {
+                scoreboardSignature = nil
+            }
+        }
+    }
+
+    /// True when the most recent room transition stayed in the same room
+    /// (so GameSession can skip restarting Glider 4's room-entry theme).
+    private(set) var lastTransitionWasSameRoom: Bool = false
+
+    struct ScoreboardSignature: Equatable {
+        var roomName: String
+        var mortals: Int
+        var displayedScore: Int
+        var foilActive: Bool
+        var bandsActive: Bool
+        var batteryMode: Int
+    }
+    var scoreboardSignature: ScoreboardSignature?
+
+    /// Synchronized global music state for PRO stereo objects.
+    var isMusicPlaying = false
+
+    /// False while dying, burning, shredding, losing foil, or already game over.
+    var isSafeToSave: Bool {
+        if gameOver {
+            return false
+        }
+        switch theGlider.mode {
+        case GC.gliderBurning, GC.gliderShredding, GC.gliderFadingOut,
+             GC.gliderLosingFoil, GC.gliderInLimbo:
+            return false
+        default:
+            return true
+        }
+    }
 
     // Offscreen maps (backSrcMap / workSrcMap in the original)
     let backMap = PixelMap(width: GC.roomWide, height: GC.tileHigh)
@@ -110,10 +153,10 @@ final class GamePlay {
     var g4WindowOpen = false
 
     // Telephone / chimes ambience
-    private var phoneNextRing = 0
-    private var phoneRings = 0
-    private var phoneDelay = 0
-    private var chimesNextRing = 0
+    var phoneNextRing = 0
+    var phoneRings = 0
+    var phoneDelay = 0
+    var chimesNextRing = 0
 
     var input = GameInput()
 
@@ -134,6 +177,7 @@ final class GamePlay {
     var g4EnteredLeft = true
     var g4BonusPauseFrames = 0
     var g4BonusText = ""
+    var g4RoomsPassed = 0
 
     // Pending Glider 4 stair trip: 0 none, 1 ascending, 2 descending. Set
     // when a stair transport fires, consumed on arrival in the next room.
@@ -182,21 +226,27 @@ final class GamePlay {
 
     // MARK: - Game setup (NewGame)
 
-    func newGame() {
+    func newGame(isMusicEnabled: Bool = false) {
         gameOver = false
-        rt.setObjectsToDefaults(isPlayMusicGame: false)
+        countDown = 0
+        outcome = .died
+        isMusicPlaying = isMusicEnabled
+        rt.setObjectsToDefaults(isPlayMusicGame: isMusicEnabled)
         let firstRoom = rt.firstRoomNumber()
         guard firstRoom >= 0 else { return }
         forceThisRoom(firstRoom)
         determineRoomOpenings()
         nilSavedMaps()
 
+        scoreboardSignature = nil
+        lastTransitionWasSameRoom = false
         gameFrame = 0
         bands.removeAll()
         g4LoopsThruRoom = 0
         g4EntranceSide = 0
         g4EnteredLeft = true
         g4BonusPauseFrames = 0
+        g4RoomsPassed = 0
 
         initGlider()
         drawLocale()
@@ -205,6 +255,145 @@ final class GamePlay {
         initTelephone()
         playing = true
         renderFrame()
+    }
+
+    /// Restores a saved flight cleanly, matching Play.c kResumeGameMode:
+    /// preserves room/object states, normalizes glider dest to 48x20, sets
+    /// showFoil from foil count, aligns destShadow/wholeShadow horizontally,
+    /// syncs stereo music state, and snaps displayedScore.
+    func resumeSavedGame(
+        house: House,
+        roomNumber: Int,
+        gliderDest: QDRect,
+        facingLeft: Bool,
+        mortals: Int,
+        score: Int,
+        bands: Int,
+        battery: Int,
+        foil: Int,
+        isMusicEnabled: Bool = false
+    ) {
+        gameOver = false
+        countDown = 0
+        outcome = .died
+        isMusicPlaying = isMusicEnabled
+        rt.house = house
+        syncStereoObjects(isOn: isMusicEnabled)
+
+        var targetRoom = roomNumber
+        if !rt.house.rooms.indices.contains(targetRoom)
+            || Int(rt.house.rooms[targetRoom].suite) == GC.roomIsEmpty {
+            targetRoom = rt.firstRoomNumber()
+        }
+        guard targetRoom >= 0 else { return }
+
+        forceThisRoom(targetRoom)
+        determineRoomOpenings()
+        nilSavedMaps()
+
+        scoreboardSignature = nil
+        lastTransitionWasSameRoom = false
+        gameFrame = 0
+        self.bands.removeAll()
+        g4LoopsThruRoom = 0
+        g4EntranceSide = 0
+        g4EnteredLeft = !facingLeft
+        g4BonusPauseFrames = 0
+        g4RoomsPassed = targetRoom
+
+        numStarsRemaining = rt.countStars()
+        theScore = score
+        displayedScore = score
+        self.mortals = mortals
+        batteryTotal = battery
+        bandsTotal = bands
+        foilTotal = foil
+        showFoil = foil > 0
+
+        let normalizedTop: Int
+        if gliderDest.height > GC.gliderHigh {
+            normalizedTop = Int(gliderDest.bottom) - GC.gliderHigh
+        } else {
+            normalizedTop = Int(gliderDest.top)
+        }
+        let normalizedDest = QDRect(
+            x: Int(gliderDest.left),
+            y: normalizedTop,
+            width: GC.gliderWide,
+            height: GC.gliderHigh
+        )
+
+        theGlider.dest = normalizedDest
+        theGlider.whole = normalizedDest
+        theGlider.facingRight = !facingLeft
+        theGlider.mode = GC.gliderNormal
+        let idleFrame: Int
+        if theGlider.facingRight {
+            idleFrame = 0
+        } else {
+            idleFrame = 2
+        }
+        setGliderFrame(theGlider, idleFrame)
+        theGlider.destShadow = QDRect(
+            x: Int(normalizedDest.left),
+            y: GC.shadowTop,
+            width: GC.gliderWide,
+            height: GC.shadowHigh
+        )
+        theGlider.wholeShadow = theGlider.destShadow
+        theGlider.hVel = 0
+        theGlider.vVel = 0
+        theGlider.hDesiredVel = 0
+        theGlider.vDesiredVel = 0
+        theGlider.tipped = false
+        theGlider.sliding = false
+        theGlider.dontDraw = false
+        theGlider.ignoreLeft = false
+        theGlider.ignoreRight = false
+        theGlider.ignoreGround = false
+        theGlider.enteredRect = normalizedDest
+
+        drawLocale()
+        initGarbageRects()
+        startGliderFadingIn(theGlider)
+        initTelephone()
+        playing = true
+        renderFrame()
+        onScoreChanged()
+    }
+
+    /// Keep all stereo objects across the house synchronized with music state.
+    func syncStereoObjects(isOn: Bool) {
+        let stateByte: UInt8
+        if isOn {
+            stateByte = 1
+        } else {
+            stateByte = 0
+        }
+        for r in rt.house.rooms.indices {
+            for i in rt.house.rooms[r].objects.indices {
+                guard var obj = rt.house.rooms[r].objects[i],
+                      obj.what == ObjectWhat.stereo,
+                      case let .appliance(topLeft, height, byte0, delay, initial, _) = obj.data else {
+                    continue
+                }
+                obj.data = .appliance(
+                    topLeft: topLeft, height: height, byte0: byte0,
+                    delay: delay, initial: initial, state: stateByte)
+                rt.house.rooms[r].objects[i] = obj
+            }
+        }
+        for m in masterObjects.indices {
+            guard var obj = masterObjects[m].theObject,
+                  obj.what == ObjectWhat.stereo,
+                  case let .appliance(topLeft, height, byte0, delay, initial, _) = obj.data else {
+                continue
+            }
+            obj.data = .appliance(
+                topLeft: topLeft, height: height, byte0: byte0,
+                delay: delay, initial: initial, state: stateByte)
+            masterObjects[m].theObject = obj
+        }
     }
 
     private func initGlider() {
@@ -273,9 +462,12 @@ final class GamePlay {
     @discardableResult
     func stepFrame() -> Bool {
         guard playing else { return false }
-        // The Glider 4 time-bonus box freezes the game for half a second.
+        // The Glider 4 time-bonus box freezes the outgoing room for half a second.
         if g4BonusPauseFrames > 0 {
             g4BonusPauseFrames -= 1
+            if g4BonusPauseFrames == 0 {
+                renderFrame()
+            }
             return true
         }
         gameFrame += 1
@@ -316,6 +508,10 @@ final class GamePlay {
         gameOver = true
         outcome = result
         countDown = 16
+        if displayedScore != theScore {
+            displayedScore = theScore
+            onScoreChanged()
+        }
     }
 
     /// Grants a fresh set of gliders and reforms in the current room after
@@ -348,7 +544,7 @@ final class GamePlay {
             }
             theGlider.dest = QDRect(
                 x: startX,
-                y: 40, width: GC.gliderWide, height: GC.gliderHigh)
+                y: 40 + Glider4Importer.vShift, width: GC.gliderWide, height: GC.gliderHigh)
         } else {
             theGlider.dest = theGlider.enteredRect
         }
@@ -363,21 +559,25 @@ final class GamePlay {
         onScoreChanged()
     }
 
-    private func handleTelephone() {
-        if phoneNextRing == 0 {
-            if phoneDelay == 0 {
-                phoneDelay = 90
-                playSound(Snd.phoneRing, 500)
-                phoneRings -= 1
-                if phoneRings == 0 {
-                    phoneNextRing = randomInt(25000) + 5000
-                    phoneRings = randomInt(3) + 3
+    func handleTelephone() {
+        // HouseIO.c:417 phoneBitSet = (flags & 0x02) != 0 disables the phone;
+        // Glider 4 houses have no PRO telephone ring.
+        if !isGlider4Era && (rt.house.flags & 0x0000_0002) == 0 {
+            if phoneNextRing == 0 {
+                if phoneDelay == 0 {
+                    phoneDelay = 90
+                    playSound(Snd.phoneRing, 500)
+                    phoneRings -= 1
+                    if phoneRings == 0 {
+                        phoneNextRing = randomInt(25000) + 5000
+                        phoneRings = randomInt(3) + 3
+                    }
+                } else {
+                    phoneDelay -= 1
                 }
             } else {
-                phoneDelay -= 1
+                phoneNextRing -= 1
             }
-        } else {
-            phoneNextRing -= 1
         }
 
         if numChimes > 0 {
@@ -451,7 +651,7 @@ final class GamePlay {
     /// Glider 4 SetRoomState / CheckForTimeBonus: leaving a room through a
     /// side other than the one entered marks it visited and pays the room
     /// score plus a time bonus for crossing it in under 256 frames. The
-    /// "Time Bonus = N" box then freezes the game for half a second.
+    /// "Time Bonus = N" box then freezes on the outgoing room for half a second.
     func glider4RoomExit(side exitSide: Int) {
         guard isGlider4Era else { return }
         let didntExitEntrance = exitSide == 0 || g4EntranceSide != exitSide
@@ -460,21 +660,40 @@ final class GamePlay {
         guard didntExitEntrance, thisRoom.visited == 0 else { return }
         rt.house.rooms[thisRoomNumber].visited = 1
 
-        // CalcRoomScore: 500 points per room, +500 every ten rooms in.
-        let roomNumber = Int(thisRoom.suite) + 1
-        theScore += 500 * (roomNumber / 10 + 1)
+        // G-GlobalUtils.p CalcRoomScore & G-PlaySetUp.p CheckForTimeBonus use
+        // the per-file room number (1...40) so multipliers stay within 1...9
+        // across multi-file sequels instead of growing unboundedly.
+        let localRoom: Int
+        if rt.glider4Rooms.indices.contains(thisRoomNumber),
+           let stored = rt.glider4Rooms[thisRoomNumber].localRoomNumber,
+           stored >= 1, stored <= 40 {
+            localRoom = stored
+        } else {
+            localRoom = (Int(thisRoom.suite) % 40) + 1
+        }
+        let fileTier = max(0, g4RoomsPassed / 41)
+        theScore += 500 * (localRoom / 10 + 1) + fileTier * 2000
 
         var timeBonus = 0
         if loops < 256 {
-            timeBonus = (256 - loops) * (roomNumber / 5 + 1)
+            timeBonus = (256 - loops) * (localRoom / 5 + 1)
         }
         theScore += timeBonus
+        displayedScore = theScore
+        onScoreChanged()
         g4BonusText = "Time Bonus = \(timeBonus)"
         g4BonusPauseFrames = 16
+        // Stamp the time-bonus overlay onto the outgoing room currently in finalMap.
+        drawGlider4TimeBonus()
     }
 
     /// MoveRoomToRoom.
     func moveRoomToRoom(_ glider: Glider, where direction: Int) {
+        let previousRoom = thisRoomNumber
+        if displayedScore != theScore {
+            displayedScore = theScore
+            onScoreChanged()
+        }
         if isGlider4Era {
             switch direction {
             case GC.toRight:
@@ -497,12 +716,6 @@ final class GamePlay {
             }
         } else {
             handleRoomVisitation()
-        }
-        switch direction {
-        case GC.toRight, GC.toLeft:
-            onRoomTransition(false)  // kProdGameScoreMode
-        default:
-            onRoomTransition(true)  // kKickGameScoreMode
         }
         switch direction {
         case GC.toRight:
@@ -538,31 +751,72 @@ final class GamePlay {
         default:
             break
         }
+        if isGlider4Era {
+            g4RoomsPassed = max(0, g4RoomsPassed + (thisRoomNumber - previousRoom))
+        }
+        lastTransitionWasSameRoom = thisRoomNumber == previousRoom
+        switch direction {
+        case GC.toRight, GC.toLeft:
+            onRoomTransition(false)  // kProdGameScoreMode
+        default:
+            onRoomTransition(true)  // kKickGameScoreMode
+        }
         readyLevel()
-        renderFrame()
+        if !isGlider4Era || g4BonusPauseFrames == 0 {
+            renderFrame()
+        }
     }
 
     func transportRoomToRoom(_ glider: Glider) {
+        guard transRoom >= 0, transRoom < rt.numberOfRooms else {
+            flagGliderNormal(glider)
+            return
+        }
+        if displayedScore != theScore {
+            displayedScore = theScore
+            onScoreChanged()
+        }
+        let previousRoom = thisRoomNumber
+        let sameRoom = transRoom == thisRoomNumber
+        let isStairTrip = isGlider4Era && (g4StairArrival == 1 || g4StairArrival == 2)
         if isGlider4Era {
-            // Glider 4 JumpAcross: any duct / stair / exit-rect trip to a
-            // different room counts as completing the room.
-            if transRoom != thisRoomNumber {
+            if isStairTrip {
+                // UpAFlight / DownAFlight (G-PlaySetUp.p:1245-1333) always
+                // check entrance-side anti-farm and run SetRoomState/ReadyRoom
+                // even when a staircase loops back to the same room.
+                if g4StairArrival == 1 {
+                    glider4RoomExit(side: 1)
+                    g4EntranceSide = 2
+                } else {
+                    glider4RoomExit(side: 2)
+                    g4EntranceSide = 1
+                }
+            } else if !sameRoom {
+                // Transport (G-PlaySetUp.p:1345-1387) pays room completion
+                // only when moving to a different room.
                 glider4RoomExit(side: 0)
                 g4EntranceSide = 0
             }
         } else {
             handleRoomVisitation()
         }
-        onRoomTransition(true)  // kKickGameScoreMode
-        let sameRoom = transRoom == thisRoomNumber
+        lastTransitionWasSameRoom = sameRoom
+        if !isGlider4Era || !sameRoom {
+            onRoomTransition(true)  // kKickGameScoreMode
+        }
         if !sameRoom {
             forceThisRoom(transRoom)
+            if isGlider4Era {
+                g4RoomsPassed = max(0, g4RoomsPassed + (thisRoomNumber - previousRoom))
+            }
         }
         readyGliderFromTransit(glider, toWhat: linkedToWhat)
-        if !sameRoom {
+        if !sameRoom || isStairTrip {
             readyLevel()
         }
-        renderFrame()
+        if !isGlider4Era || g4BonusPauseFrames == 0 {
+            renderFrame()
+        }
     }
 
     func moveDuctToDuct(_ glider: Glider) {
@@ -713,16 +967,18 @@ final class GamePlay {
         glider.enteredRect = glider.dest
     }
 
-    /// The x corner Glider 4 spawns stair arrivals at: 64 px into the
-    /// matching staircase art in the current room, or 232 without one.
+    /// The x corner Glider 4 spawns stair arrivals at: 64 px into the LAST
+    /// matching staircase art in the current room (matching Pascal ScrollUp /
+    /// ScrollDown looping 1...16 without early exit), or 232 without one.
     private func glider4StairCorner(pictID: Int16) -> Int {
+        var corner = 232
         for objOpt in thisRoom.objects {
             guard let obj = objOpt, obj.what == ObjectWhat.customPict,
                   case let .appliance(topLeft, height, _, _, _, _) = obj.data,
                   height == pictID else { continue }
-            return Int(topLeft.h) + 64
+            corner = Int(topLeft.h) + 64
         }
-        return 232
+        return corner
     }
 
     /// Is the object in `slot` a stair transport in an imported Glider 4

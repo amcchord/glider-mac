@@ -31,6 +31,7 @@ extension GamePlay {
     // MARK: - DrawLocale (single-room view)
 
     func drawLocale() {
+        scoreboardSignature = nil
         zeroFlamesAndTheLike()
         zeroDinahs()
         killAllBands()
@@ -132,7 +133,13 @@ extension GamePlay {
             return
         }
         for i in 0..<GC.numTiles {
-            let tile = Int(room.tiles[i])
+            let rawTile: Int
+            if i < room.tiles.count {
+                rawTile = Int(room.tiles[i])
+            } else {
+                rawTile = i
+            }
+            let tile = max(0, min(GC.numTiles - 1, rawTile))
             let src = QDRect(x: tile * GC.tileWide, y: 0, width: GC.tileWide, height: GC.tileHigh)
             let dest = QDRect(x: i * GC.tileWide, y: 0, width: GC.tileWide, height: GC.tileHigh)
             backMap.copyBits(from: bg, srcRect: src, destRect: dest)
@@ -193,12 +200,20 @@ extension GamePlay {
                     if isLit {
                         drawSimpleBlowers(what, itsRect)
                     }
-                    // Glider 4's flame sits just above the candle's top.
-                    let flameV = Int(itsRect.top) + (isGlider4Era ? 2 : 7)
+                    // Glider 4's FrameCandle places the 16x12 flame at (left + 5, top - 12).
+                    let flameH: Int
+                    let flameV: Int
+                    if isGlider4Era {
+                        flameH = Int(itsRect.left) + 13
+                        flameV = Int(itsRect.top)
+                    } else {
+                        flameH = Int(itsRect.left) + 14
+                        flameV = Int(itsRect.top) + 7
+                    }
                     if redraw {
                         reBackUpFlames(where_: roomNum, who: i)
                     } else {
-                        addCandleFlame(where_: roomNum, who: i, h: Int(itsRect.left) + 14, v: flameV)
+                        addCandleFlame(where_: roomNum, who: i, h: flameH, v: flameV)
                     }
                 case ObjectWhat.stubby:
                     if isLit {
@@ -375,6 +390,9 @@ extension GamePlay {
                     break
                 case ObjectWhat.lightSwitch, ObjectWhat.machineSwitch, ObjectWhat.thermostat,
                      ObjectWhat.powerSwitch, ObjectWhat.knifeSwitch:
+                    if masterIndex < masterObjects.count {
+                        dynamicNum = masterObjects[masterIndex].hotNum
+                    }
                     var linkedState = true
                     if case let .switchObj(_, _, where_, whoByte, _) = obj.data, where_ != -1 {
                         let (floor, suite) = rt.extractFloorSuite(Int(where_))
@@ -391,7 +409,11 @@ extension GamePlay {
                     case ObjectWhat.knifeSwitch where !g4Dark: drawKnifeSwitch(itsRect, state: linkedState)
                     default: break
                     }
-                case ObjectWhat.invisSwitch, ObjectWhat.trigger, ObjectWhat.lgTrigger, ObjectWhat.soundTrigger:
+                case ObjectWhat.invisSwitch:
+                    if masterIndex < masterObjects.count {
+                        dynamicNum = masterObjects[masterIndex].hotNum
+                    }
+                case ObjectWhat.trigger, ObjectWhat.lgTrigger, ObjectWhat.soundTrigger:
                     break
                 case ObjectWhat.ceilingLight, ObjectWhat.lightBulb, ObjectWhat.tableLamp:
                     if isLit {
@@ -423,7 +445,10 @@ extension GamePlay {
                         drawSimpleAppliance(what, itsRect)
                     }
                 case ObjectWhat.toaster:
-                    drawSimpleAppliance(what, itsRect)
+                    // PRO intentionally draws toasters in dark rooms; Glider 4 hides them.
+                    if !g4Dark {
+                        drawSimpleAppliance(what, itsRect)
+                    }
                     if !redraw {
                         var state = false
                         if case let .appliance(_, _, _, _, _, s) = obj.data {
@@ -506,7 +531,10 @@ extension GamePlay {
                         dynamicNum = addDynamicObject(what: what, where: itsRect, who: obj, room: roomNum, index: i, isOn: state)
                     }
                 case ObjectWhat.drip:
-                    drawDrip(itsRect)
+                    // PRO intentionally draws drips in dark rooms; Glider 4 hides them.
+                    if !g4Dark {
+                        drawDrip(itsRect)
+                    }
                     if !redraw {
                         var state = false
                         if case let .enemy(_, _, _, _, _, s) = obj.data {
@@ -515,7 +543,10 @@ extension GamePlay {
                         dynamicNum = addDynamicObject(what: ObjectWhat.drip, where: itsRect, who: obj, room: roomNum, index: i, isOn: state)
                     }
                 case ObjectWhat.fish:
-                    drawFish(what, itsRect)
+                    // PRO intentionally draws fish bowls in dark rooms; Glider 4 hides them.
+                    if !g4Dark {
+                        drawFish(what, itsRect)
+                    }
                     if !redraw {
                         var state = false
                         if case let .enemy(_, _, _, _, _, s) = obj.data {
@@ -531,7 +562,13 @@ extension GamePlay {
                     if isLit {
                         drawMirror(itsRect)
                     }
-                    mirrorRects.append(itsRect.insetBy(dh: 4, dv: 4))
+                    let mirrorInset: Int
+                    if isGlider4Era {
+                        mirrorInset = 5
+                    } else {
+                        mirrorInset = 4
+                    }
+                    mirrorRects.append(itsRect.insetBy(dh: mirrorInset, dv: mirrorInset))
                 case ObjectWhat.mousehole, ObjectWhat.faucet:
                     if isLit {
                         drawSimpleClutter(what, itsRect)
@@ -606,7 +643,13 @@ extension GamePlay {
         for (i, saved) in savedMaps.enumerated() where saved.where_ == where_ && saved.who == who {
             for flame in flames where flame.who == i {
                 var src = flame.dest
-                bakeFlameFrames(savedIndex: i, sheetID: GC.blowerPictID, frames: SrcRects.flame, frameSize: (16, 15), src: &src)
+                let frames: [QDRect]
+                if flame.frameHeight == 12 {
+                    frames = SrcRects.g4Flame
+                } else {
+                    frames = SrcRects.flame
+                }
+                bakeFlameFrames(savedIndex: i, sheetID: GC.blowerPictID, frames: frames, frameSize: (16, flame.frameHeight), src: &src)
                 return
             }
         }
@@ -654,6 +697,10 @@ extension GamePlay {
 
     func reBackUpGrease(where_: Int, who: Int) -> Int {
         for (i, g) in grease.enumerated() where g.where_ == where_ && g.who == who {
+            if g.mode == 0 || g.mode == 1 {
+                var src = g.dest
+                backupGrease(&src, index: g.mapNum, isRight: g.isRight, frameHeight: 27)
+            }
             return i
         }
         return -1
@@ -1146,6 +1193,12 @@ extension GamePlay {
         (0, 6), (-3, 5), (-5, 3), (-6, 0), (-5, -3), (-3, -5),
     ]
 
+    /// Exact large big-hand vectors from ObjectDraw.c DrawLargeClockHands.
+    private static let largeHandVectors: [(Int, Int)] = [
+        (0, -10), (5, -9), (9, -5), (10, 0), (9, 5), (5, 9),
+        (0, 10), (-5, 9), (-9, 5), (-10, 0), (-9, -5), (-5, -9),
+    ]
+
     private func drawClockHands(_ h: Int, _ v: Int, big: Int, little: Int, scaleBig: Double, scaleLittle: Double, colorIndex: Int) {
         let bigVec = Self.handVectors[big % 12]
         let littleVec = Self.handVectors[little % 12]
@@ -1171,7 +1224,12 @@ extension GamePlay {
         drawMasked(GC.bonusPictID, srcRect(ObjectWhat.cuckoo), rect)
         guard !isGlider4Era else { return }
         let (hour, minute) = currentTime()
-        drawClockHands(Int(rect.left) + 19, Int(rect.top) + 31, big: ((minute + 2) / 5) % 12, little: hour % 12, scaleBig: 10.0 / 6.0, scaleLittle: 1, colorIndex: 0)
+        let h = Int(rect.left) + 19
+        let v = Int(rect.top) + 31
+        let bigVec = Self.largeHandVectors[((minute + 2) / 5) % 12]
+        let littleVec = Self.handVectors[hour % 12]
+        backMap.colorLine(h, v, h + bigVec.0, v + bigVec.1, 0)
+        backMap.colorLine(h, v, h + littleVec.0, v + littleVec.1, 0)
     }
 
     func drawSimplePrizes(_ what: Int16, _ rect: QDRect) {
@@ -1186,8 +1244,8 @@ extension GamePlay {
             } else {
                 drawMasked(GC.bonusPictID, SrcRects.glider4GreaseSrc[3], dest)
                 let spill = QDRect(
-                    top: Int16(Int(dest.bottom) - 2), left: dest.right,
-                    bottom: dest.bottom, right: Int16(Int(dest.right) + distance))
+                    top: Int16(clamping: Int(dest.bottom) - 2), left: dest.right,
+                    bottom: dest.bottom, right: Int16(clamping: Int(dest.right) + distance))
                 backMap.paintRect(spill)
             }
             return
@@ -1197,7 +1255,7 @@ extension GamePlay {
         } else {
             dest.offset(dh: 6, dv: 0)
             drawMasked(GC.bonusPictID, SrcRects.greaseSrcRt[3], dest)
-            var spill = QDRect(top: -2, left: 0, bottom: 0, right: Int16(distance - 5))
+            var spill = QDRect(top: -2, left: 0, bottom: 0, right: Int16(clamping: distance - 5))
             spill.offset(dh: Int(dest.right) - 1, dv: Int(dest.bottom))
             backMap.paintRect(spill)
         }
@@ -1210,7 +1268,7 @@ extension GamePlay {
         } else {
             dest.offset(dh: -6, dv: 0)
             drawMasked(GC.bonusPictID, SrcRects.greaseSrcLf[3], dest)
-            var spill = QDRect(top: -2, left: Int16(-distance + 5), bottom: 0, right: 0)
+            var spill = QDRect(top: -2, left: Int16(clamping: -distance + 5), bottom: 0, right: 0)
             spill.offset(dh: Int(dest.left) + 1, dv: Int(dest.bottom))
             backMap.paintRect(spill)
         }
@@ -1524,6 +1582,10 @@ extension GamePlay {
     }
 
     func drawDrip(_ rect: QDRect) {
+        if isGlider4Era, let sheet = sprites.maskedSheet(GC.dripPictID), sheet.height >= 70 {
+            backMap.copyBits(from: sheet, srcRect: SrcRects.g4DripSrc[3], destRect: rect)
+            return
+        }
         drawMasked(GC.dripPictID, SrcRects.dripSrc[3], rect)
     }
 
@@ -1858,12 +1920,13 @@ extension GamePlay {
     func renderFlames() {
         guard !flames.isEmpty || !tikiFlames.isEmpty || !bbqCoals.isEmpty else { return }
         for i in flames.indices {
+            let h = flames[i].frameHeight
             flames[i].mode += 1
-            flames[i].src.offset(dh: 0, dv: 15)
-            if flames[i].mode >= GC.numCandleFlames {
+            flames[i].src.offset(dh: 0, dv: h)
+            if flames[i].mode >= flames[i].numFrames {
                 flames[i].mode = 0
                 flames[i].src.top = 0
-                flames[i].src.bottom = 15
+                flames[i].src.bottom = Int16(h)
             }
             if let map = savedMaps[safe: flames[i].who]?.map {
                 workMap.copyBits(from: map, srcRect: flames[i].src, destRect: flames[i].dest)
@@ -1996,12 +2059,12 @@ extension GamePlay {
     }
 
     /// DrawReflection: the glider's image in wall mirrors, clipped to the
-    /// mirror glass. Glider 4 offsets the reflection up-left by (16, 32);
-    /// PRO by (20, 16).
+    /// mirror glass. Glider 4 color path offsets the reflection up-left by
+    /// (32, 32) (G-PlayActive UpdateScreen); PRO by (20, 16).
     func drawReflection(_ glider: Glider) {
         guard !glider.dontDraw else { return }
         if isGlider4Era, let image = sprites.glider4Frame(Glider4FlightArt.player(glider)) {
-            let dest = glider.dest.offsetBy(dh: -16, dv: -32)
+            let dest = glider.dest.offsetBy(dh: -32, dv: -32)
             workMap.withClip(mirrorRects) {
                 workMap.copyBits(from: image, srcRect: QDRect(x: 0, y: 0, width: image.width, height: image.height),
                                  destRect: dest)
@@ -2009,11 +2072,16 @@ extension GamePlay {
             addBackRect(dest)
             return
         }
-        let sheetID = showFoil ? GC.gliderFoilPictID : GC.gliderPictID
+        let sheetID: Int
+        if showFoil {
+            sheetID = GC.gliderFoilPictID
+        } else {
+            sheetID = GC.gliderPictID
+        }
         guard let sheet = sprites.maskedSheet(sheetID, maskID: GC.gliderPictID + 1000) else { return }
         var dest = glider.dest
         if isGlider4Era {
-            dest.offset(dh: -16, dv: -32)
+            dest.offset(dh: -32, dv: -32)
         } else {
             dest.offset(dh: -20, dv: -16)
         }
@@ -2058,8 +2126,16 @@ extension GamePlay {
 
     func renderBands() {
         guard !bands.isEmpty, let sheet = sprites.maskedSheet(GC.rubberBandsPictID) else { return }
+        let useG4 = isGlider4Era && sheet.height >= 21
         for band in bands {
-            workMap.copyBits(from: sheet, srcRect: SrcRects.bandRects[band.mode], destRect: band.dest)
+            let idx = max(0, min(2, band.mode))
+            let src: QDRect
+            if useG4 {
+                src = SrcRects.g4BandRects[idx]
+            } else {
+                src = SrcRects.bandRects[idx]
+            }
+            workMap.copyBits(from: sheet, srcRect: src, destRect: band.dest)
             addBackRect(band.dest)
         }
     }
@@ -2097,45 +2173,105 @@ extension GamePlay {
             switch dinahs[i].type {
             case ObjectWhat.toaster:
                 if dinahs[i].moving, let sheet = sprites.maskedSheet(GC.toastPictID) {
-                    var src = SrcRects.breadSrc[dinahs[i].frame]
+                    let frames: [QDRect]
+                    if isGlider4Era && sheet.height >= 186 {
+                        frames = SrcRects.g4BreadSrc
+                    } else {
+                        frames = SrcRects.breadSrc
+                    }
+                    var src = frames[max(0, min(frames.count - 1, dinahs[i].frame))]
                     var dest = dinahs[i].dest
                     let vClip = Int(dinahs[i].dest.bottom) - dinahs[i].hVel
                     if vClip > 0 {
-                        src.bottom = Int16(Int(src.bottom) - vClip)
-                        dest.bottom = Int16(Int(dest.bottom) - vClip)
+                        src.bottom = Int16(clamping: Int(src.bottom) - vClip)
+                        dest.bottom = Int16(clamping: Int(dest.bottom) - vClip)
                     }
-                    workMap.copyBits(from: sheet, srcRect: src, destRect: dest)
-                    addBackRect(dest)
+                    if src.height > 0 && dest.height > 0 {
+                        workMap.copyBits(from: sheet, srcRect: src, destRect: dest)
+                        addBackRect(dest)
+                    }
                 }
             case ObjectWhat.balloon:
                 if dinahs[i].moving, let sheet = sprites.maskedSheet(GC.balloonPictID) {
-                    workMap.copyBits(from: sheet, srcRect: SrcRects.balloonSrc[dinahs[i].frame], destRect: dinahs[i].dest)
+                    let frames: [QDRect]
+                    if isGlider4Era && sheet.width == 32 && sheet.height >= 288 {
+                        frames = SrcRects.g4BalloonSrc
+                    } else {
+                        frames = SrcRects.balloonSrc
+                    }
+                    let frameIdx = max(0, min(frames.count - 1, dinahs[i].frame))
+                    workMap.copyBits(from: sheet, srcRect: frames[frameIdx], destRect: dinahs[i].dest)
                     addBackRect(dinahs[i].dest)
                 }
             case ObjectWhat.copterLf, ObjectWhat.copterRt:
                 if dinahs[i].moving, let sheet = sprites.maskedSheet(GC.copterPictID) {
-                    workMap.copyBits(from: sheet, srcRect: SrcRects.copterSrc[dinahs[i].frame], destRect: dinahs[i].dest)
+                    let frames: [QDRect]
+                    if isGlider4Era && sheet.height >= 288 {
+                        frames = SrcRects.g4CopterSrc
+                    } else {
+                        frames = SrcRects.copterSrc
+                    }
+                    let frameIdx = max(0, min(frames.count - 1, dinahs[i].frame))
+                    workMap.copyBits(from: sheet, srcRect: frames[frameIdx], destRect: dinahs[i].dest)
                     addBackRect(dinahs[i].dest)
                 }
             case ObjectWhat.dartLf, ObjectWhat.dartRt:
                 if dinahs[i].moving, let sheet = sprites.maskedSheet(GC.dartPictID) {
-                    workMap.copyBits(from: sheet, srcRect: SrcRects.dartSrc[dinahs[i].frame], destRect: dinahs[i].dest)
+                    let frames: [QDRect]
+                    if isGlider4Era && sheet.height >= 44 {
+                        frames = SrcRects.g4DartSrc
+                    } else {
+                        frames = SrcRects.dartSrc
+                    }
+                    let frameIdx = max(0, min(frames.count - 1, dinahs[i].frame))
+                    workMap.copyBits(from: sheet, srcRect: frames[frameIdx], destRect: dinahs[i].dest)
                     addBackRect(dinahs[i].dest)
                 }
             case ObjectWhat.ball:
                 if let sheet = sprites.maskedSheet(GC.ballPictID) {
-                    workMap.copyBits(from: sheet, srcRect: SrcRects.ballSrc[dinahs[i].frame], destRect: dinahs[i].dest)
+                    let frameIdx = max(0, min(SrcRects.ballSrc.count - 1, dinahs[i].frame))
+                    workMap.copyBits(from: sheet, srcRect: SrcRects.ballSrc[frameIdx], destRect: dinahs[i].dest)
                     addBackRect(dinahs[i].dest)
                 }
             case ObjectWhat.drip:
+                if isGlider4Era && numLights == 0 && !dinahs[i].moving {
+                    break
+                }
                 if let sheet = sprites.maskedSheet(GC.dripPictID) {
-                    workMap.copyBits(from: sheet, srcRect: SrcRects.dripSrc[min(dinahs[i].frame, GC.numDripFrames - 1)], destRect: dinahs[i].dest)
+                    let frames: [QDRect]
+                    if isGlider4Era && sheet.height >= 70 {
+                        frames = SrcRects.g4DripSrc
+                    } else {
+                        frames = SrcRects.dripSrc
+                    }
+                    let frameIdx = max(0, min(frames.count - 1, dinahs[i].frame))
+                    workMap.copyBits(from: sheet, srcRect: frames[frameIdx], destRect: dinahs[i].dest)
                     addBackRect(dinahs[i].dest)
                 }
             case ObjectWhat.fish:
-                if let sheet = sprites.maskedSheet(GC.fishPictID) {
-                    workMap.copyBits(from: sheet, srcRect: SrcRects.fishSrc[min(dinahs[i].frame, GC.numFishFrames - 1)], destRect: dinahs[i].dest)
-                    addBackRect(dinahs[i].dest)
+                if isGlider4Era {
+                    if numLights == 0 && !dinahs[i].moving {
+                        break
+                    }
+                    if let sheet = sprites.maskedSheet(GC.fishPictID) {
+                        let frameIdx = max(0, min(GC.numFishFrames - 1, dinahs[i].frame))
+                        workMap.copyBits(from: sheet, srcRect: SrcRects.fishSrc[frameIdx], destRect: dinahs[i].dest)
+                        addBackRect(dinahs[i].dest)
+                    }
+                } else {
+                    // Dynamics.c:278-280 draws idle fish (frames 0..3) opaque,
+                    // leaping fish (frames 4..7) masked.
+                    let sheet: CGImage?
+                    if dinahs[i].moving {
+                        sheet = sprites.maskedSheet(GC.fishPictID)
+                    } else {
+                        sheet = sprites.image(GC.fishPictID)
+                    }
+                    if let sheet {
+                        let frameIdx = max(0, min(GC.numFishFrames - 1, dinahs[i].frame))
+                        workMap.copyBits(from: sheet, srcRect: SrcRects.fishSrc[frameIdx], destRect: dinahs[i].dest)
+                        addBackRect(dinahs[i].dest)
+                    }
                 }
             default:
                 break
@@ -2182,7 +2318,7 @@ extension GamePlay {
     /// The Glider 4 "Time Bonus = N" box (CheckForTimeBonus): a black box
     /// with an inset white frame and yellow text, shown frozen for half a
     /// second when a room is first completed.
-    private func drawGlider4TimeBonus() {
+    func drawGlider4TimeBonus() {
         // (190,100)-(312,117) in Glider 4 screen coordinates; imported
         // rooms are cropped 13 px off the top (Glider4Importer.vShift).
         var box = QDRect(top: 100, left: 190, bottom: 117, right: 312)
@@ -2201,12 +2337,72 @@ extension GamePlay {
 
     // MARK: - Scoreboard
 
+    private enum CachedFonts {
+        static let helveticaBold12 = CTFontCreateWithName("Helvetica-Bold" as CFString, 12, nil)
+        static let helvetica12 = CTFontCreateWithName("Helvetica" as CFString, 12, nil)
+        static let helveticaBold9 = CTFontCreateWithName("Helvetica-Bold" as CFString, 9, nil)
+
+        static func font(size: CGFloat, bold: Bool) -> CTFont {
+            if size == 12 {
+                if bold {
+                    return helveticaBold12
+                }
+                return helvetica12
+            }
+            if size == 9 && bold {
+                return helveticaBold9
+            }
+            let fontName: CFString
+            if bold {
+                fontName = "Helvetica-Bold" as CFString
+            } else {
+                fontName = "Helvetica" as CFString
+            }
+            return CTFontCreateWithName(fontName, size, nil)
+        }
+    }
+
     private func drawScoreboard() {
+        if skipScoreboardRender {
+            return
+        }
+        let roomName: String
+        if rt.house.rooms.indices.contains(thisRoomNumber) {
+            roomName = thisRoom.name.string
+        } else {
+            roomName = ""
+        }
+        let batteryMode: Int
+        if batteryTotal < 0 {
+            batteryMode = -1
+        } else if batteryTotal > 0 {
+            batteryMode = 1
+        } else {
+            batteryMode = 0
+        }
+        let signature = ScoreboardSignature(
+            roomName: roomName,
+            mortals: max(0, mortals),
+            displayedScore: displayedScore,
+            foilActive: foilTotal > 0,
+            bandsActive: bandsTotal > 0,
+            batteryMode: batteryMode
+        )
+        if scoreboardSignature == signature {
+            return
+        }
+        scoreboardSignature = signature
+
         let board = QDRect(x: 0, y: 0, width: GC.roomWide, height: GC.scoreboardTall)
         if let pict = sprites.image(GC.scoreboardPictID) {
             // The original draws the wide scoreboard art offset by -576 on a
             // 512-wide screen; replicate by slicing from x = 576.
-            let srcX = pict.width >= 640 ? 576 : 0
+            let srcX: Int
+            if pict.width >= 640 {
+                srcX = 576
+            } else {
+                srcX = 0
+            }
             finalMap.copyBits(
                 from: pict,
                 srcRect: QDRect(x: srcX, y: 0, width: GC.roomWide, height: GC.scoreboardTall),
@@ -2217,19 +2413,28 @@ extension GamePlay {
 
         let hOffset = -128  // (512 - 640) / 2 clamped as in the original
         // Gray text plates (boardT/boardG/boardP maps in the original).
-        finalMap.colorRect(QDRect(x: 137 + hOffset, y: 5, width: 256, height: 12), 251)
-        finalMap.colorRect(QDRect(x: 526 + hOffset, y: 5, width: 20, height: 10), 251)
-        finalMap.colorRect(QDRect(x: 570 + hOffset, y: 5, width: 64, height: 10), 251)
-        drawShadowedText(thisRoom.name.string, x: 137 + hOffset, y: 14)
-        drawShadowedText("\(max(0, mortals))", x: 526 + hOffset, y: 14)
-        drawShadowedText("\(displayedScore)", x: 570 + hOffset, y: 14)
+        let namePlate = QDRect(x: 137 + hOffset, y: 5, width: 256, height: 12)
+        let mortalsPlate = QDRect(x: 526 + hOffset, y: 5, width: 20, height: 10)
+        let scorePlate = QDRect(x: 570 + hOffset, y: 5, width: 64, height: 10)
+        finalMap.colorRect(namePlate, 251)
+        finalMap.colorRect(mortalsPlate, 251)
+        finalMap.colorRect(scorePlate, 251)
+        drawShadowedText(roomName, x: 137 + hOffset, y: 14, clipRect: namePlate)
+        drawShadowedText("\(max(0, mortals))", x: 526 + hOffset, y: 14, clipRect: mortalsPlate)
+        drawShadowedText("\(displayedScore)", x: 570 + hOffset, y: 14, clipRect: scorePlate)
 
         // Badges (foil, bands, battery/helium)
         if let badges = sprites.image(GC.badgePictID) {
             let blankX = 0
             let badgeX = 16
             func blit(_ srcY: Int, _ h: Int, _ destX: Int, _ destY: Int, active: Bool) {
-                let srcRect = QDRect(x: active ? badgeX : blankX, y: srcY, width: 16, height: h)
+                let srcX: Int
+                if active {
+                    srcX = badgeX
+                } else {
+                    srcX = blankX
+                }
+                let srcRect = QDRect(x: srcX, y: srcY, width: 16, height: h)
                 let dest = QDRect(x: destX, y: destY, width: 16, height: h)
                 finalMap.copyBits(from: badges, srcRect: srcRect, destRect: dest)
             }
@@ -2243,16 +2448,17 @@ extension GamePlay {
         }
     }
 
-    private func drawShadowedText(_ text: String, x: Int, y: Int) {
-        drawText(finalMap, text, x: x + 1, y: y + 1, colorIndex: 255, size: 12, bold: true, centered: false)
-        drawText(finalMap, text, x: x, y: y, colorIndex: 0, size: 12, bold: true, centered: false)
+    private func drawShadowedText(_ text: String, x: Int, y: Int, clipRect: QDRect) {
+        finalMap.withClip([clipRect]) {
+            drawText(finalMap, text, x: x + 1, y: y + 1, colorIndex: 255, size: 12, bold: true, centered: false)
+            drawText(finalMap, text, x: x, y: y, colorIndex: 0, size: 12, bold: true, centered: false)
+        }
     }
 
     func drawText(_ map: PixelMap, _ text: String, x: Int, y: Int, colorIndex: Int, size: CGFloat, bold: Bool, centered: Bool) {
         let ctx = map.context
         ctx.saveGState()
-        let fontName = bold ? "Helvetica-Bold" : "Helvetica"
-        let font = CTFontCreateWithName(fontName as CFString, size, nil)
+        let font = CachedFonts.font(size: size, bold: bold)
         let attrs: [NSAttributedString.Key: Any] = [
             NSAttributedString.Key(kCTFontAttributeName as String): font,
             NSAttributedString.Key(kCTForegroundColorAttributeName as String): MacPalette.cgColor(colorIndex),

@@ -131,20 +131,34 @@ extension GamePlay {
     }
 
     func addCandleFlame(where_: Int, who: Int, h: Int, v: Int) {
-        guard flames.count < GC.maxCandles, h >= 16, v >= 15 else { return }
-        let src = QDRect(x: h - 8, y: v - 15, width: 16, height: 15)
-        let bounds = QDRect(x: 0, y: 0, width: 16, height: 15 * GC.numCandleFlames)
+        guard flames.count < GC.maxCandles else { return }
+        let useG4Flame = isGlider4Era && ((sprites.image(GC.blowerPictID)?.width ?? 0) >= 64)
+        let flameHeight: Int
+        let frames: [QDRect]
+        if useG4Flame {
+            flameHeight = 12
+            frames = SrcRects.g4Flame
+        } else {
+            flameHeight = 15
+            frames = SrcRects.flame
+        }
+        if !isGlider4Era {
+            guard h >= 16, v >= 15 else { return }
+        }
+        let src = QDRect(x: h - 8, y: v - flameHeight, width: 16, height: flameHeight)
+        let bounds = QDRect(x: 0, y: 0, width: 16, height: flameHeight * frames.count)
         let savedNum = backUpToSavedMap(bounds, where_: where_, who: who)
         if savedNum != -1 {
-            bakeFrames(savedIndex: savedNum, sheetID: GC.blowerPictID, frames: SrcRects.flame, frameSize: (16, 15), src: src)
+            bakeFrames(savedIndex: savedNum, sheetID: GC.blowerPictID, frames: frames, frameSize: (16, flameHeight), src: src)
             var flame = FlameState()
             flame.dest = src
-            flame.mode = randomInt(GC.numCandleFlames)
-            flame.src = QDRect(x: 0, y: flame.mode * 15, width: 16, height: 15)
+            flame.frameHeight = flameHeight
+            flame.numFrames = frames.count
+            flame.mode = randomInt(frames.count)
+            flame.src = QDRect(x: 0, y: flame.mode * flameHeight, width: 16, height: flameHeight)
             flame.who = savedNum
             flames.append(flame)
         }
-        _ = src
     }
 
     func addTikiFlame(where_: Int, who: Int, h: Int, v: Int) {
@@ -235,7 +249,7 @@ extension GamePlay {
     }
 
     func addAShreddedGlider(_ bounds: QDRect) {
-        guard shreds.count <= GC.maxShredded else { return }
+        guard shreds.count < GC.maxShredded else { return }
         var shred = ShredState()
         shred.bounds.left = bounds.left + 4
         shred.bounds.right = Int16(Int(shred.bounds.left) + 40)
@@ -322,7 +336,8 @@ extension GamePlay {
                 // Glider 4 tea kettle (ReadyTea): the steam pushes the
                 // glider inside a 128x128 zone up and left of the spout.
                 var zone = QDRect(
-                    top: rect.top - 128, left: rect.left - 128,
+                    top: Int16(clamping: Int(rect.top) - 128),
+                    left: Int16(clamping: Int(rect.left) - 128),
                     bottom: rect.top, right: rect.left)
                 if zone.top < 11 {  // kCeilingVert shifted into PRO space
                     zone.top = 11
@@ -332,7 +347,14 @@ extension GamePlay {
                 }
                 d.dest = zone
                 d.whole = d.dest
-                d.count = (delayValue() * 6) / Self.kTicksPerFrame
+                let delayTicks: Int
+                if rt.glider4Rooms.indices.contains(room),
+                   let original = rt.glider4Rooms[room].objects[index] {
+                    delayTicks = max(1, original.amount)
+                } else {
+                    delayTicks = max(1, delayValue() * 6)
+                }
+                d.count = max(1, delayTicks / Self.kTicksPerFrame)
                 d.timer = d.count + randomInt(60)
                 d.position = 0
             } else {
@@ -472,6 +494,8 @@ extension GamePlay {
 
         if isGlider4RoomEnemy(what) {
             resetGlider4Enemy(&d, firstAppearance: true)
+        } else if isGlider4Era {
+            configureGlider4Dynamic(&d, what: what, rect: rect, room: room, index: index)
         }
         dinahs.append(d)
         return dinahs.count - 1
@@ -491,19 +515,23 @@ extension GamePlay {
     func toggleMacPlus(_ who: Int) {
         guard who >= 0, who < dinahs.count else { return }
         dinahs[who].active.toggle()
-        dinahs[who].timer = 32
+        if dinahs[who].active {
+            dinahs[who].timer = 40
+        } else {
+            dinahs[who].timer = 10
+        }
     }
 
     func toggleTV(_ who: Int) {
         guard who >= 0, who < dinahs.count else { return }
         dinahs[who].active.toggle()
-        dinahs[who].timer = 2
+        dinahs[who].timer = 4
     }
 
     func toggleCoffee(_ who: Int) {
         guard who >= 0, who < dinahs.count else { return }
         dinahs[who].active.toggle()
-        dinahs[who].timer = 2
+        dinahs[who].timer = 4
     }
 
     func toggleOutlet(_ who: Int) {
@@ -513,38 +541,70 @@ extension GamePlay {
     func toggleVCR(_ who: Int) {
         guard who >= 0, who < dinahs.count else { return }
         dinahs[who].active.toggle()
-        dinahs[who].timer = 2
+        dinahs[who].timer = 4
     }
 
     func toggleStereos(_ who: Int) {
         guard who >= 0, who < dinahs.count else { return }
-        dinahs[who].active.toggle()
-        dinahs[who].timer = 2
+        if dinahs[who].timer == 0 {
+            dinahs[who].active = isMusicPlaying
+            dinahs[who].timer = 4
+        }
     }
 
     func toggleMicrowave(_ who: Int) {
         guard who >= 0, who < dinahs.count else { return }
         dinahs[who].active.toggle()
-        dinahs[who].timer = 2
+        dinahs[who].timer = 4
     }
 
     func triggerSwitch(_ who: Int) {
-        // Handled through handleSwitches path; unused for now.
+        guard hotSpots.indices.contains(who) else { return }
+        hotSpots[who].stillOver = false
+        handleSwitches(who)
     }
 
     func triggerToast(_ who: Int) {
         guard who >= 0, who < dinahs.count else { return }
         if !dinahs[who].moving {
-            dinahs[who].frame = 0
-            dinahs[who].active = true
+            if dinahs[who].active {
+                dinahs[who].vVel = -dinahs[who].count
+                dinahs[who].frame = 0
+                dinahs[who].moving = true
+                playSound(Snd.toastLaunch, 304)
+            } else {
+                dinahs[who].frame = dinahs[who].timer
+            }
         }
     }
 
     func triggerOutlet(_ who: Int) {
         guard who >= 0, who < dinahs.count else { return }
         if dinahs[who].position == 0 {
-            dinahs[who].timer = 0
-            dinahs[who].active = true
+            if dinahs[who].active {
+                dinahs[who].position = 1
+                dinahs[who].timer = Self.kLengthOfZap
+                playSound(Snd.zap, 406)
+            } else {
+                dinahs[who].timer = dinahs[who].count
+            }
+        }
+    }
+
+    func triggerDrip(_ who: Int) {
+        guard who >= 0, who < dinahs.count else { return }
+        if !dinahs[who].moving, dinahs[who].timer > 7 {
+            dinahs[who].timer = 7
+        }
+    }
+
+    func triggerFish(_ who: Int) {
+        guard who >= 0, who < dinahs.count else { return }
+        if dinahs[who].active, !dinahs[who].moving {
+            dinahs[who].whole = dinahs[who].dest
+            dinahs[who].moving = true
+            dinahs[who].frame = 4
+            playSound(Snd.fishOut, 411)
         }
     }
 
@@ -552,7 +612,6 @@ extension GamePlay {
         guard who >= 0, who < dinahs.count else { return }
         if !dinahs[who].moving {
             dinahs[who].timer = Self.kStartSparkle + 1
-            dinahs[who].active = true
         }
     }
 
@@ -565,7 +624,9 @@ extension GamePlay {
                 || glider.mode == GC.gliderFaceRight || glider.mode == GC.gliderBurning
                 || glider.mode == GC.gliderGoingFoil || glider.mode == GC.gliderLosingFoil {
                 if foilTotal > 0 || glider.mode == GC.gliderLosingFoil {
-                    if Int(dinahRect.left) < Int(glider.dest.left) {
+                    // RectUtils.c IsRectLeftOfRect
+                    let offset = dinahRect.width - glider.dest.width / 2
+                    if Int(dinahRect.left) < Int(glider.dest.left) + offset {
                         glider.hDesiredVel = Self.kShoveVelocity
                     } else {
                         glider.hDesiredVel = -Self.kShoveVelocity
@@ -579,10 +640,15 @@ extension GamePlay {
                         if foilTotal <= 0 {
                             startGliderFoilLosing(glider)
                         }
+                        onScoreChanged()
                     }
                 } else {
                     startGliderFadingOut(glider)
-                    playSound(Snd.fadeOut, 901)
+                    if isGlider4Era && dinahs[who].type == ObjectWhat.outlet {
+                        playSound(Snd.zap, 901)
+                    } else {
+                        playSound(Snd.fadeOut, 901)
+                    }
                 }
             }
         }
@@ -596,15 +662,6 @@ extension GamePlay {
             if band.dest.top > dinahRect.bottom { continue }
             if band.dest.right < dinahRect.left { continue }
             if band.dest.left > dinahRect.right { continue }
-            if isGlider4Era {
-                // Glider 4's HandleBand retires the band on the hit
-                // (phase := -1), so one band can only down one hazard.
-                // Removed here rather than flagged: handleDynamics runs
-                // before handleBands, which would tick a flagged mode back
-                // into the live 0...2 range before the sweep sees it.
-                addWorkRect(bands[i].dest)
-                bands.remove(at: i)
-            }
             return true
         }
         return false
@@ -614,6 +671,10 @@ extension GamePlay {
         for i in dinahs.indices {
             if isGlider4RoomEnemy(dinahs[i].type) {
                 handleGlider4Enemy(i)
+                continue
+            }
+            if dinahs[i].isG4Native {
+                handleGlider4Dynamic(i)
                 continue
             }
             switch dinahs[i].type {
@@ -698,7 +759,9 @@ extension GamePlay {
         if dinahs[who].active {
             if dinahs[who].timer == 1 {
                 playSound(Snd.macBeep, 403)
-                backMap.copyBits(from: sprites.image(GC.appliancePictID)!, srcRect: SrcRects.plusScreen2, destRect: dinahs[who].dest)
+                if let sheet = sprites.image(GC.appliancePictID) {
+                    backMap.copyBits(from: sheet, srcRect: SrcRects.plusScreen2, destRect: dinahs[who].dest)
+                }
                 addBackRect(dinahs[who].dest)
             } else if dinahs[who].timer == 30 {
                 playSound(Snd.macOn, 401)
@@ -706,7 +769,9 @@ extension GamePlay {
         } else {
             if dinahs[who].timer == 1 {
                 playSound(Snd.macOff, 402)
-                backMap.copyBits(from: sprites.image(GC.appliancePictID)!, srcRect: SrcRects.plusScreen1, destRect: dinahs[who].dest)
+                if let sheet = sprites.image(GC.appliancePictID) {
+                    backMap.copyBits(from: sheet, srcRect: SrcRects.plusScreen1, destRect: dinahs[who].dest)
+                }
                 addBackRect(dinahs[who].dest)
             }
         }
@@ -718,27 +783,26 @@ extension GamePlay {
         if dinahs[who].timer == 1 {
             if dinahs[who].active {
                 playSound(Snd.tvOn, 404)
-                backMap.copyBits(from: sprites.image(GC.appliancePictID)!, srcRect: SrcRects.tvScreen2, destRect: dinahs[who].dest)
+                if let sheet = sprites.image(GC.appliancePictID) {
+                    backMap.copyBits(from: sheet, srcRect: SrcRects.tvScreen2, destRect: dinahs[who].dest)
+                }
             } else {
                 playSound(Snd.tvOff, 405)
-                backMap.copyBits(from: sprites.image(GC.appliancePictID)!, srcRect: SrcRects.tvScreen1, destRect: dinahs[who].dest)
+                if let sheet = sprites.image(GC.appliancePictID) {
+                    backMap.copyBits(from: sheet, srcRect: SrcRects.tvScreen1, destRect: dinahs[who].dest)
+                }
             }
             addBackRect(dinahs[who].dest)
         }
     }
 
-    /// Glider 4 tea kettle: periodic ten-frame bursts of steam (with a
-    /// hiss) that shove the glider up and to the left within the zone
-    /// up-left of the spout (steamIt in G-PlayActive).
+    /// Glider 4 tea kettle: periodic exact 10-frame bursts of steam (with a
+    /// hiss) matching G-PlayActive.p:2654-2667. Steam physics (-7, -7) are
+    /// applied in handleInteraction() so Energize composes additively and
+    /// non-flight modes are never pushed.
     private func handleGlider4Kettle(_ who: Int) {
         if dinahs[who].position > 0 {
             dinahs[who].position -= 1
-            if sectGlider(theGlider, dinahs[who].dest, false) {
-                // steamIt: liftAmount -7 (so -6 after the frame's gravity)
-                // and shiftAmount -7, the same strength as a fan.
-                theGlider.vDesiredVel = -6
-                theGlider.hDesiredVel -= 7
-            }
             if dinahs[who].position <= 0 {
                 dinahs[who].timer = max(1, dinahs[who].count)
             }
@@ -763,7 +827,9 @@ extension GamePlay {
                 dinahs[who].timer = 200 + randomInt(200)
             } else if dinahs[who].timer == 1 {
                 playSound(Snd.macOn, 401)
-                backMap.copyBits(from: sprites.image(GC.appliancePictID)!, srcRect: SrcRects.coffeeLight2, destRect: dinahs[who].dest)
+                if let sheet = sprites.image(GC.appliancePictID) {
+                    backMap.copyBits(from: sheet, srcRect: SrcRects.coffeeLight2, destRect: dinahs[who].dest)
+                }
                 addBackRect(dinahs[who].dest)
             } else if dinahs[who].timer == 100 {
                 playSound(Snd.coffee, 306)
@@ -772,7 +838,9 @@ extension GamePlay {
         } else {
             if dinahs[who].timer == 1 {
                 playSound(Snd.macOff, 402)
-                backMap.copyBits(from: sprites.image(GC.appliancePictID)!, srcRect: SrcRects.coffeeLight1, destRect: dinahs[who].dest)
+                if let sheet = sprites.image(GC.appliancePictID) {
+                    backMap.copyBits(from: sheet, srcRect: SrcRects.coffeeLight1, destRect: dinahs[who].dest)
+                }
                 addBackRect(dinahs[who].dest)
             }
         }
@@ -837,20 +905,31 @@ extension GamePlay {
                 playSound(Snd.macOn, 401)
             } else if dinahs[who].timer == 1 {
                 playSound(Snd.vcr, 303)
-                backMap.copyBits(from: sprites.image(GC.appliancePictID)!, srcRect: SrcRects.vcrTime2, destRect: dinahs[who].dest)
+                if let sheet = sprites.image(GC.appliancePictID) {
+                    backMap.copyBits(from: sheet, srcRect: SrcRects.vcrTime2, destRect: dinahs[who].dest)
+                }
                 addBackRect(dinahs[who].dest)
             } else if dinahs[who].timer == 100 {
                 dinahs[who].timer = 115
                 dinahs[who].frame = 1 - dinahs[who].frame
             } else if dinahs[who].timer == 101 {
-                let src = dinahs[who].frame == 0 ? SrcRects.vcrTime2 : SrcRects.vcrTime1
-                backMap.copyBits(from: sprites.image(GC.appliancePictID)!, srcRect: src, destRect: dinahs[who].dest)
+                let src: QDRect
+                if dinahs[who].frame == 0 {
+                    src = SrcRects.vcrTime2
+                } else {
+                    src = SrcRects.vcrTime1
+                }
+                if let sheet = sprites.image(GC.appliancePictID) {
+                    backMap.copyBits(from: sheet, srcRect: src, destRect: dinahs[who].dest)
+                }
                 addBackRect(dinahs[who].dest)
             }
         } else {
             if dinahs[who].timer == 1 {
                 playSound(Snd.macOff, 402)
-                backMap.copyBits(from: sprites.image(GC.appliancePictID)!, srcRect: SrcRects.vcrTime1, destRect: dinahs[who].dest)
+                if let sheet = sprites.image(GC.appliancePictID) {
+                    backMap.copyBits(from: sheet, srcRect: SrcRects.vcrTime1, destRect: dinahs[who].dest)
+                }
                 addBackRect(dinahs[who].dest)
             }
         }
@@ -865,10 +944,14 @@ extension GamePlay {
         if dinahs[who].timer == 1 {
             if dinahs[who].active {
                 playSound(Snd.macOn, 401)
-                backMap.copyBits(from: sprites.image(GC.appliancePictID)!, srcRect: SrcRects.stereoLight2, destRect: dinahs[who].dest)
+                if let sheet = sprites.image(GC.appliancePictID) {
+                    backMap.copyBits(from: sheet, srcRect: SrcRects.stereoLight2, destRect: dinahs[who].dest)
+                }
             } else {
                 playSound(Snd.macOff, 402)
-                backMap.copyBits(from: sprites.image(GC.appliancePictID)!, srcRect: SrcRects.stereoLight1, destRect: dinahs[who].dest)
+                if let sheet = sprites.image(GC.appliancePictID) {
+                    backMap.copyBits(from: sheet, srcRect: SrcRects.stereoLight1, destRect: dinahs[who].dest)
+                }
             }
             addBackRect(dinahs[who].dest)
         }
@@ -878,13 +961,23 @@ extension GamePlay {
         guard dinahs[who].timer > 0 else { return }
         dinahs[who].timer -= 1
         if dinahs[who].timer == 1 {
-            let src = dinahs[who].active ? SrcRects.microOn : SrcRects.microOff
-            playSound(dinahs[who].active ? Snd.macOn : Snd.macOff, 401)
-            var dest = dinahs[who].dest
-            dest.right = Int16(Int(dest.left) + 16)
-            for _ in 0..<3 {
-                backMap.copyBits(from: sprites.image(GC.appliancePictID)!, srcRect: src, destRect: dest)
-                dest.offset(dh: 16, dv: 0)
+            let src: QDRect
+            let snd: Int
+            if dinahs[who].active {
+                src = SrcRects.microOn
+                snd = Snd.macOn
+            } else {
+                src = SrcRects.microOff
+                snd = Snd.macOff
+            }
+            playSound(snd, 401)
+            if let sheet = sprites.image(GC.appliancePictID) {
+                var dest = dinahs[who].dest
+                dest.right = Int16(clamping: Int(dest.left) + 16)
+                for _ in 0..<3 {
+                    backMap.copyBits(from: sheet, srcRect: src, destRect: dest)
+                    dest.offset(dh: 16, dv: 0)
+                }
             }
             addBackRect(dinahs[who].dest)
         }
@@ -1505,7 +1598,7 @@ extension GamePlay {
         return grease.count - 1
     }
 
-    private func backupGrease(_ src: inout QDRect, index: Int, isRight: Bool, frameHeight: Int) {
+    func backupGrease(_ src: inout QDRect, index: Int, isRight: Bool, frameHeight: Int) {
         guard let map = savedMaps[safe: index]?.map,
               let bonusSheet = sprites.maskedSheet(GC.bonusPictID) else { return }
         var dest = QDRect(x: 0, y: 0, width: 32, height: frameHeight)
@@ -1695,15 +1788,36 @@ extension GamePlay {
         let triggerIs = triggers[index].index
         guard triggerIs >= 0, triggerIs < masterObjects.count else { return }
         let triggeredIs = masterObjects[triggerIs].localLink
-        guard triggeredIs != -1, let obj = masterObjects[triggeredIs].theObject else { return }
+        if triggeredIs == -1 {
+            // Remote-room trigger (Triggers.c:174-193): safely handle remote
+            // grease without indexing masterObjects[-1] or calling spillGrease.
+            let targetRoom = triggers[index].room
+            let targetObject = triggers[index].object
+            guard targetRoom >= 0, targetRoom < rt.numberOfRooms,
+                  targetObject >= 0, targetObject < GC.maxRoomObs,
+                  let remoteObj = rt.house.rooms[targetRoom].objects[targetObject] else { return }
+            if remoteObj.what == ObjectWhat.greaseRt || remoteObj.what == ObjectWhat.greaseLf {
+                setObjectState(room: targetRoom, object: targetObject, action: GC.forceOn, local: -1)
+            }
+            return
+        }
+        guard triggeredIs >= 0, triggeredIs < masterObjects.count,
+              let obj = masterObjects[triggeredIs].theObject else { return }
 
         switch obj.what {
         case ObjectWhat.greaseRt, ObjectWhat.greaseLf:
             if setObjectState(room: triggers[index].room, object: triggers[index].object, action: GC.forceOn, local: triggeredIs) {
                 spillGrease(who: masterObjects[triggeredIs].dynaNum, index: masterObjects[triggeredIs].hotNum)
             }
+        case ObjectWhat.lightSwitch, ObjectWhat.machineSwitch, ObjectWhat.thermostat,
+             ObjectWhat.powerSwitch, ObjectWhat.knifeSwitch, ObjectWhat.invisSwitch:
+            triggerSwitch(masterObjects[triggeredIs].dynaNum)
         case ObjectWhat.soundTrigger:
-            playSound(Snd.chord, 302)
+            if playCustomSound != nil {
+                triggerSoundObject(obj)
+            } else {
+                playSound(Snd.chord, 302)
+            }
         case ObjectWhat.toaster:
             triggerToast(masterObjects[triggeredIs].dynaNum)
         case ObjectWhat.guitar:
@@ -1712,8 +1826,12 @@ extension GamePlay {
             playSound(Snd.coffee, 306)
         case ObjectWhat.outlet:
             triggerOutlet(masterObjects[triggeredIs].dynaNum)
+        case ObjectWhat.drip:
+            triggerDrip(masterObjects[triggeredIs].dynaNum)
+        case ObjectWhat.fish:
+            triggerFish(masterObjects[triggeredIs].dynaNum)
         case ObjectWhat.balloon, ObjectWhat.copterLf, ObjectWhat.copterRt,
-             ObjectWhat.dartLf, ObjectWhat.dartRt, ObjectWhat.drip, ObjectWhat.fish:
+             ObjectWhat.dartLf, ObjectWhat.dartRt:
             triggerDinah(masterObjects[triggeredIs].dynaNum)
         default:
             break
