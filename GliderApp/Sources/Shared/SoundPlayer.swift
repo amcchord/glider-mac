@@ -28,6 +28,7 @@ final class SoundPlayer {
     private var connected = false
     private var isStartingEngine = false
     private var isInterrupted = false
+    private var engineGeneration: UInt64 = 0
     private var pendingPlays: [PendingPlay] = []
     private var playSequence: UInt64 = 0
     private var engineObserver: NSObjectProtocol?
@@ -143,6 +144,7 @@ final class SoundPlayer {
     }
 
     private func handleMediaServicesReset() {
+        engineGeneration &+= 1
         isInterrupted = false
         isStartingEngine = false
         pendingPlays.removeAll()
@@ -203,13 +205,15 @@ final class SoundPlayer {
         pendingPlays.append(PendingPlay(resourceID: resourceID, priority: priority))
         guard !isStartingEngine else { return }
         isStartingEngine = true
+        let startGeneration = engineGeneration
         let musicActive = MusicPlayer.shared.isPlaying && MusicPlayer.shared.isEnabled
         AudioSessionSetup.configureAsync(musicActive: musicActive) { [weak self] ok in
             guard let self else { return }
+            guard self.engineGeneration == startGeneration else { return }
             self.isStartingEngine = false
             let queued = self.pendingPlays
             self.pendingPlays.removeAll()
-            guard ok, !self.isMuted, !self.isInterrupted else { return }
+            guard ok, !queued.isEmpty, !self.isMuted, !self.isInterrupted else { return }
             guard self.startEngineSync() else { return }
             for item in queued {
                 if let queuedBuffer = self.buffer(forResourceID: item.resourceID) {
@@ -271,6 +275,8 @@ final class SoundPlayer {
     }
 
     func stopAll() {
+        engineGeneration &+= 1
+        isStartingEngine = false
         pendingPlays.removeAll()
         for index in voices.indices {
             voices[index].generation &+= 1

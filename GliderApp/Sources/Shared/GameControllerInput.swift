@@ -85,8 +85,8 @@ final class GameControllerInput {
             self.lastMenuDirection = (0, 0)
             self.menuButtonAPressed = false
             self.menuButtonBPressed = false
-            if case .playing = phase { return }
             self.blockedUntilRelease = self.heldZones()
+            if case .playing = phase { return }
             self.showZones?([])
         }
         for controller in controllers() {

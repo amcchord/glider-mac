@@ -4,7 +4,9 @@ import SwiftUI
 /// `MobileGameView`, `TouchControlsView`, and `MobileFlightMenus`.
 final class MobileMenuBridge: ObservableObject {
     @Published var controlsSuspended = false
+    @Published var yieldResponder = false
     var handlePrimaryControl: (() -> Bool)?
+    var handleCancelControl: (() -> Bool)?
     var handleMenuAction: ((GameControllerMenuAction) -> Bool)?
 }
 
@@ -39,7 +41,7 @@ struct MobileGameView: View {
     @ObservedObject private var settings = AppSettings.shared
     @StateObject private var keyboardPresence = KeyboardPresence()
     @StateObject private var touch = TouchControlsModel()
-    @State private var menuBridge = MobileMenuBridge()
+    @StateObject private var menuBridge = MobileMenuBridge()
     @State private var menuVisible = true
 
     private var showTouchPads: Bool {
@@ -65,11 +67,20 @@ struct MobileGameView: View {
                 if showTouchPads {
                     MobilePadsLayer(session: session, touch: touch, layout: layout)
                 }
-                TouchControlsView(session: session, menuBridge: menuBridge, model: touch, layout: layout) {
-                    if menuBridge.handlePrimaryControl?() != true {
-                        session.handlePrimaryControl()
+                TouchControlsView(
+                    session: session,
+                    menuBridge: menuBridge,
+                    model: touch,
+                    layout: layout,
+                    onPrimaryControl: {
+                        if menuBridge.handlePrimaryControl?() != true {
+                            session.handlePrimaryControl()
+                        }
+                    },
+                    onCancelControl: {
+                        menuBridge.handleCancelControl?() ?? false
                     }
-                }
+                )
                 MobileScoreboardView(session: session, stacked: layout.scoreboardHeight > 60,
                                      showsLabels: layout.showsMetricLabels, narrow: layout.scoreboardHeight > 100)
                     .frame(width: layout.scoreboardRect.width, height: layout.scoreboardHeight)

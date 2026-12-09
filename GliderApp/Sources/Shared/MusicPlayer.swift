@@ -293,8 +293,11 @@ final class MusicPlayer {
         playTheme: Bool = true,
         owner: AnyObject? = nil
     ) {
-        stop(owner: owner)
-        guard isEnabled, let theme = cachedGlider4Buffer(for: themeURL) else { return }
+        guard isEnabled, let theme = cachedGlider4Buffer(for: themeURL) else {
+            stop(owner: owner)
+            return
+        }
+        stop()
         activeOwner = owner
         g4Theme = theme
         if let bassURL {
@@ -470,7 +473,11 @@ final class MusicPlayer {
                     return
                 }
                 self.node.stop()
-                self.scheduleSegment(self.currentSegment(), generation: activeGen)
+                var firstSegment = self.currentSegment()
+                if firstSegment < 0 {
+                    firstSegment = self.advance()
+                }
+                self.scheduleSegment(firstSegment, generation: activeGen)
                 self.scheduleSegment(self.advance(), generation: activeGen)
                 self.node.play()
             }

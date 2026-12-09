@@ -1027,6 +1027,7 @@ struct InspectorPane: View {
            let obj = room.objects[sel] {
             Text("\(model.objectName(obj)) (#\(sel))").font(.headline)
             ObjectInspector(model: model, index: sel, object: obj)
+                .id("\(model.roomIndex)-\(sel)")
         }
     }
 }

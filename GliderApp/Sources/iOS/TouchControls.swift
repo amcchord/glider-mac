@@ -69,18 +69,42 @@ final class TouchControlsUIView: UIView {
             }
         }
     }
+    var yieldResponder = false {
+        didSet {
+            if yieldResponder {
+                clearKeyboard()
+                if isFirstResponder {
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.yieldResponder, self.isFirstResponder else { return }
+                        self.resignFirstResponder()
+                    }
+                }
+            }
+        }
+    }
     var onZoneDown: ((TouchZone) -> Void)?
     var onPauseTap: (() -> Void)?
     var onStateChanged: ((TouchZoneState) -> Void)?
     var onKeyboardChanged: ((ControlZoneSnapshot) -> Void)?
     var onPrimaryControl: (() -> Void)?
+    var onCancelControl: (() -> Bool)?
     var onGameplayControl: (() -> Void)?
     var onPauseControl: (() -> Void)?
 
-    override var canBecomeFirstResponder: Bool { !hardwareControlsSuspended }
+    override var canBecomeFirstResponder: Bool { !yieldResponder }
 
     override var keyCommands: [UIKeyCommand]? {
-        guard !hardwareControlsSuspended else { return nil }
+        guard !yieldResponder else { return nil }
+        if hardwareControlsSuspended {
+            guard onCancelControl != nil else { return nil }
+            let escape = UIKeyCommand(
+                input: UIKeyCommand.inputEscape,
+                modifierFlags: [],
+                action: #selector(handleEscapeCommand)
+            )
+            escape.wantsPriorityOverSystemBehavior = true
+            return [escape]
+        }
         // SwiftUI's focus system otherwise consumes Return before pressesBegan.
         let start = UIKeyCommand(input: "\r", modifierFlags: [], action: #selector(startOrResume))
         start.wantsPriorityOverSystemBehavior = true
@@ -88,8 +112,37 @@ final class TouchControlsUIView: UIView {
     }
 
     @objc private func startOrResume() {
-        guard !hardwareControlsSuspended else { return }
+        guard !hardwareControlsSuspended, !yieldResponder else { return }
         onPrimaryControl?()
+    }
+
+    @objc private func handleEscapeCommand() {
+        guard hardwareControlsSuspended, !yieldResponder else { return }
+        _ = onCancelControl?()
+    }
+
+    func hasActiveTextInputInWindow() -> Bool {
+        guard let window else { return false }
+        return Self.containsFirstResponderTextInput(in: window)
+    }
+
+    private static func containsFirstResponderTextInput(in view: UIView) -> Bool {
+        if view.isFirstResponder {
+            return view is UITextInput
+        }
+        for child in view.subviews {
+            if containsFirstResponderTextInput(in: child) {
+                return true
+            }
+        }
+        return false
+    }
+
+    func reclaimFirstResponderIfEligible() {
+        guard window != nil, !yieldResponder, !hasActiveTextInputInWindow() else { return }
+        if !isFirstResponder {
+            becomeFirstResponder()
+        }
     }
 
     override init(frame: CGRect) {
@@ -101,10 +154,7 @@ final class TouchControlsUIView: UIView {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            guard let self, self.window != nil, !self.hardwareControlsSuspended else { return }
-            if !self.isFirstResponder {
-                self.becomeFirstResponder()
-            }
+            self?.reclaimFirstResponderIfEligible()
         }
     }
 
@@ -121,8 +171,8 @@ final class TouchControlsUIView: UIView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if window != nil {
-            if !hardwareControlsSuspended {
-                becomeFirstResponder()
+            DispatchQueue.main.async { [weak self] in
+                self?.reclaimFirstResponderIfEligible()
             }
         } else {
             clearKeyboard()
@@ -207,6 +257,23 @@ final class TouchControlsUIView: UIView {
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         if hardwareControlsSuspended {
+            if !yieldResponder {
+                let systemModifiers: UIKeyModifierFlags = [.command, .control, .alternate]
+                var unhandled = Set<UIPress>()
+                for press in presses {
+                    if let key = press.key,
+                       key.modifierFlags.intersection(systemModifiers).isEmpty,
+                       key.keyCode == .keyboardEscape,
+                       onCancelControl?() == true {
+                        continue
+                    }
+                    unhandled.insert(press)
+                }
+                if !unhandled.isEmpty {
+                    super.pressesBegan(unhandled, with: event)
+                }
+                return
+            }
             super.pressesBegan(presses, with: event)
             return
         }
@@ -328,6 +395,7 @@ struct TouchControlsView: UIViewRepresentable {
     let model: TouchControlsModel
     let layout: TouchLayout
     var onPrimaryControl: (() -> Void)? = nil
+    var onCancelControl: (() -> Bool)? = nil
 
     private var controlsSuspended: Bool {
         session.hardwareControlsSuspended || menuBridge.controlsSuspended
@@ -338,6 +406,7 @@ struct TouchControlsView: UIViewRepresentable {
         view.layout = layout
         view.bindings = keyboard.bindings
         view.hardwareControlsSuspended = controlsSuspended
+        view.yieldResponder = menuBridge.yieldResponder
         view.onZoneDown = { zone in
             context.coordinator.zoneDown(zone)
         }
@@ -357,6 +426,9 @@ struct TouchControlsView: UIViewRepresentable {
                 context.coordinator.session.handlePrimaryControl()
             }
         }
+        view.onCancelControl = {
+            context.coordinator.onCancelControl?() ?? false
+        }
         view.onGameplayControl = {
             context.coordinator.session.handleGameplayControl()
         }
@@ -369,25 +441,39 @@ struct TouchControlsView: UIViewRepresentable {
     func updateUIView(_ uiView: TouchControlsUIView, context: Context) {
         context.coordinator.session = session
         context.coordinator.onPrimaryControl = onPrimaryControl
+        context.coordinator.onCancelControl = onCancelControl
         uiView.layout = layout
         uiView.bindings = keyboard.bindings
         let suspended = controlsSuspended
-        uiView.hardwareControlsSuspended = suspended
+        let yield = menuBridge.yieldResponder
+        let isPlaying: Bool
         if case .playing = session.phase {
-            uiView.gameplayEnabled = true
+            isPlaying = true
         } else {
-            uiView.gameplayEnabled = false
+            isPlaying = false
         }
-        // Reclaim the hardware responder whenever menus/sheets/text fields
-        // release focus, across playing, banner, paused, and gameOver phases.
-        if !suspended && !uiView.isFirstResponder {
-            if uiView.window != nil {
-                uiView.becomeFirstResponder()
-            }
+        let exitedYield = context.coordinator.wasYielding && !yield
+        let exitedSuspension = context.coordinator.wasSuspended && !suspended
+        context.coordinator.wasSuspended = suspended
+        context.coordinator.wasYielding = yield
+
+        uiView.hardwareControlsSuspended = suspended
+        uiView.yieldResponder = yield
+        uiView.gameplayEnabled = isPlaying
+
+        // Reclaim first responder asynchronously when returning to play or
+        // after a sheet/modal/text editor finishes yielding focus — never
+        // synchronously during a view update and never over an active text field.
+        let shouldReclaim = !yield && !uiView.isFirstResponder
+            && (isPlaying || exitedYield || exitedSuspension)
+        if shouldReclaim {
             DispatchQueue.main.async { [weak uiView] in
-                guard let uiView, !uiView.hardwareControlsSuspended, uiView.window != nil else { return }
-                if !uiView.isFirstResponder {
-                    uiView.becomeFirstResponder()
+                guard let uiView else { return }
+                uiView.reclaimFirstResponderIfEligible()
+                if exitedYield && !uiView.isFirstResponder {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak uiView] in
+                        uiView?.reclaimFirstResponderIfEligible()
+                    }
                 }
             }
         }
@@ -398,18 +484,32 @@ struct TouchControlsView: UIViewRepresentable {
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(session: session, model: model, onPrimaryControl: onPrimaryControl)
+        Coordinator(
+            session: session,
+            model: model,
+            onPrimaryControl: onPrimaryControl,
+            onCancelControl: onCancelControl
+        )
     }
 
     final class Coordinator {
         var session: GameSession
         let model: TouchControlsModel
         var onPrimaryControl: (() -> Void)?
+        var onCancelControl: (() -> Bool)?
+        var wasSuspended = false
+        var wasYielding = false
 
-        init(session: GameSession, model: TouchControlsModel, onPrimaryControl: (() -> Void)?) {
+        init(
+            session: GameSession,
+            model: TouchControlsModel,
+            onPrimaryControl: (() -> Void)?,
+            onCancelControl: (() -> Bool)?
+        ) {
             self.session = session
             self.model = model
             self.onPrimaryControl = onPrimaryControl
+            self.onCancelControl = onCancelControl
         }
 
         /// Menus require an explicit button, not a resting thumb.
@@ -440,6 +540,9 @@ struct TouchControlsView: UIViewRepresentable {
         func keyboardChanged(_ controls: ControlZoneSnapshot) {
             guard !session.hardwareControlsSuspended else {
                 session.clearInput(.keyboard)
+                DispatchQueue.main.async { [model] in
+                    model.clear(.keyboard)
+                }
                 return
             }
             session.setInput(controls, source: .keyboard)

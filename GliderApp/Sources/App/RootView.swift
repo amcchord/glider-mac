@@ -150,13 +150,15 @@ final class AppModel: ObservableObject {
 
     func finishTryOut() {
         guard editorModel != nil else { return }
+        if let activeSession = session {
+            MusicPlayer.shared.stop(owner: activeSession)
+        }
         session = nil
-        MusicPlayer.shared.stop()
     }
 
     func backToPicker() {
-        if session != nil {
-            MusicPlayer.shared.stop()
+        if let activeSession = session {
+            MusicPlayer.shared.stop(owner: activeSession)
         }
         session = nil
         editorModel = nil
@@ -290,7 +292,7 @@ private struct WindowLifecycleBridge: NSViewRepresentable {
                 }
             } else if let session = model.session {
                 session.handleAppBackgrounded()
-                MusicPlayer.shared.stop()
+                MusicPlayer.shared.stop(owner: session)
             }
             if let previousDelegate, previousDelegate.responds(to: #selector(NSWindowDelegate.windowShouldClose(_:))) {
                 return previousDelegate.windowShouldClose?(sender) ?? true
@@ -753,10 +755,18 @@ struct HousePickerView: View {
            allHouses.contains(where: { $0.id == currentID }) {
             return
         }
+        let fallbackID: URL?
         if let slumberland = houses.first(where: { $0.name == "Slumberland" }) {
-            model.selectedHouseID = slumberland.id
+            fallbackID = slumberland.id
         } else {
-            model.selectedHouseID = allHouses.first?.id
+            fallbackID = allHouses.first?.id
+        }
+        if model.selectedHouseID != fallbackID {
+            DispatchQueue.main.async {
+                if model.selectedHouseID == nil || !allHouses.contains(where: { $0.id == model.selectedHouseID }) {
+                    model.selectedHouseID = fallbackID
+                }
+            }
         }
     }
 

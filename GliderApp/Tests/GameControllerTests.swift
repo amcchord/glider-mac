@@ -147,4 +147,34 @@ final class GameControllerTests: XCTestCase {
         session.togglePause()
         input.detach(session: session)
     }
+
+    @MainActor func testConfirmFromPausedBlocksEnergizeUntilButtonRelease() throws {
+        let controller = GCController.withExtendedGamepad()
+        let pad = try XCTUnwrap(controller.extendedGamepad)
+        let input = GameControllerInput(controllers: { [controller] }, observeConnections: false)
+        let bundle = try XCTUnwrap(AssetStore.bundledHouses.first)
+        let session = try XCTUnwrap(GameSession(bundle: bundle))
+        session.startNewGame()
+        session.beginPlay()
+        session.togglePause()
+        input.attach(session: session)
+
+        // Pressing A while paused resumes play via menu action, then controllerChanged
+        // runs on the same event while A is still held. Energize must stay blocked.
+        pad.buttonA.setValue(1)
+        input.dispatchMenuAction(.confirm)
+        guard case .playing = session.phase else {
+            return XCTFail("Expected confirm on pause to resume play")
+        }
+        input.controllerChanged()
+        XCTAssertFalse(session.play.input.batteryHeld, "Confirm button A must not leak energize into frame 1")
+
+        // Releasing and pressing A again activates energize normally.
+        pad.buttonA.setValue(0)
+        input.controllerChanged()
+        pad.buttonA.setValue(1)
+        input.controllerChanged()
+        XCTAssertTrue(session.play.input.batteryHeld)
+        input.detach(session: session)
+    }
 }

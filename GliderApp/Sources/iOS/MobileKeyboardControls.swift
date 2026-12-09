@@ -154,12 +154,21 @@ private final class KeyCaptureView: UIView {
     }
     override var keyCommands: [UIKeyCommand]? {
         guard active else { return nil }
-        let reserved = UIKeyCommand(input: "\r", modifierFlags: [], action: #selector(reservedReturn))
-        reserved.wantsPriorityOverSystemBehavior = true
-        return [reserved]
+        let reservedReturnCmd = UIKeyCommand(input: "\r", modifierFlags: [], action: #selector(reservedReturn))
+        reservedReturnCmd.wantsPriorityOverSystemBehavior = true
+        let reservedEscapeCmd = UIKeyCommand(
+            input: UIKeyCommand.inputEscape,
+            modifierFlags: [],
+            action: #selector(reservedEscape)
+        )
+        reservedEscapeCmd.wantsPriorityOverSystemBehavior = true
+        return [reservedReturnCmd, reservedEscapeCmd]
     }
     @objc private func reservedReturn() {
         if active { onKey?(MobileKeyboardKey(code: 40, label: "Return")) }
+    }
+    @objc private func reservedEscape() {
+        if active { onKey?(MobileKeyboardKey(code: 41, label: "Escape")) }
     }
 
     func capture() {

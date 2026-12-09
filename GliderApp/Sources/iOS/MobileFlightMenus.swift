@@ -212,7 +212,9 @@ struct MobileFlightMenus: View {
         .onDisappear {
             session.hardwareControlsSuspended = false
             menuBridge.controlsSuspended = false
+            menuBridge.yieldResponder = false
             menuBridge.handlePrimaryControl = nil
+            menuBridge.handleCancelControl = nil
             menuBridge.handleMenuAction = nil
         }
         .fullScreenCover(item: $explorer) { document in
@@ -647,16 +649,20 @@ struct MobileFlightMenus: View {
         }
     }
 
-    private func dismissActiveMenu() {
+    @discardableResult
+    private func dismissActiveMenu() -> Bool {
         switch menu {
         case .keyboardFromHelp:
             menu = .help
+            return true
         case .scores, .practice:
             closeSecondaryToResults()
+            return true
         case .help, .keyboard, .endRun:
             menu = nil
+            return true
         case .results, nil:
-            break
+            return false
         }
     }
 
@@ -683,6 +689,10 @@ struct MobileFlightMenus: View {
     private func wireMenuBridge() {
         menuBridge.handlePrimaryControl = {
             handlePrimaryKey()
+        }
+        menuBridge.handleCancelControl = {
+            if explorer != nil || editingName { return false }
+            return dismissActiveMenu()
         }
         menuBridge.handleMenuAction = { action in
             handleControllerAction(action)
@@ -790,9 +800,11 @@ struct MobileFlightMenus: View {
 
     private func updateHardwareGate() {
         let secondaryMenuOpen = menu != nil && menu != .results
-        let suspended = secondaryMenuOpen || explorer != nil || editingName
+        let yield = explorer != nil || editingName
+        let suspended = secondaryMenuOpen || yield
         session.hardwareControlsSuspended = suspended
         menuBridge.controlsSuspended = suspended
+        menuBridge.yieldResponder = yield
         if suspended { session.clearAllInput() }
     }
 }

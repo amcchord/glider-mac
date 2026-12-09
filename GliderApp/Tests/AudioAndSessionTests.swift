@@ -61,6 +61,33 @@ final class AudioAndSessionTests: XCTestCase {
         XCTAssertFalse(player.isPaused)
     }
 
+    func testMusicPlayerGlider4TakesOwnershipFromPriorPROOwner() throws {
+        let player = makeIsolatedMusicPlayer()
+        let proOwner = NSObject()
+        let g4Owner = NSObject()
+
+        player.play(mode: .gameScore, owner: proOwner)
+        XCTAssertTrue(player.owns(proOwner))
+
+        let g4House = try XCTUnwrap(AssetStore.bundledGlider4Houses.first)
+        let bundle = try Glider4Bundle.makeBundle(from: g4House.url, name: g4House.name)
+        let themeURL = bundle.url.appendingPathComponent("g4music.wav")
+        let bassURL = bundle.url.appendingPathComponent("g4bass.wav")
+        XCTAssertTrue(fm.fileExists(atPath: themeURL.path))
+        player.playGlider4(theme: themeURL, bass: bassURL, owner: g4Owner)
+        XCTAssertTrue(player.owns(g4Owner))
+        XCTAssertFalse(player.owns(proOwner))
+        XCTAssertTrue(player.isPlaying)
+
+        // Prior owner's late stop must not silence the new G4 owner.
+        player.stop(owner: proOwner)
+        XCTAssertTrue(player.isPlaying)
+        XCTAssertTrue(player.owns(g4Owner))
+
+        player.stop(owner: g4Owner)
+        XCTAssertFalse(player.isPlaying)
+    }
+
     func testMusicPlayerGlider4TempoAcceleratesAcrossLoops() {
         let slow = MusicPlayer.glider4BassInterval(forLoops: 0)
         let mid = MusicPlayer.glider4BassInterval(forLoops: 128)
