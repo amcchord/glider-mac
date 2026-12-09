@@ -542,12 +542,30 @@ final class Glider4ImportTests: XCTestCase {
             play.input.rightHeld = false
             play.input.batteryHeld = false
 
-            // Remaining 7 frames finish the exact 10-frame burst.
-            for _ in 0..<7 {
+            // Frames 4..9 advance through the middle of the 10-frame burst without leaving the safe zone.
+            for _ in 0..<6 {
+                play.flagGliderNormal(play.theGlider)
+                play.theGlider.dest = safeSteamRect
+                play.theGlider.whole = safeSteamRect
                 play.stepFrame()
             }
+
+            // Frame 10 is the final active steam frame (position == 1, still pushes -7, -7).
+            play.flagGliderNormal(play.theGlider)
+            play.theGlider.dest = safeSteamRect
+            play.theGlider.whole = safeSteamRect
+            play.stepFrame()
+            XCTAssertEqual(play.dinahs[idx].position, 1, "Frame 10 must be the final active steam frame")
+            XCTAssertEqual(play.theGlider.vVel, -7, "Frame 10 must still apply kettle steam lift")
+            XCTAssertEqual(play.theGlider.hVel, -7, "Frame 10 must still apply kettle steam push")
+
+            // Frame 11 ends the burst (position -> 0) and no longer pushes the glider.
+            play.theGlider.dest = safeSteamRect
+            play.theGlider.whole = safeSteamRect
+            play.stepFrame()
             XCTAssertEqual(play.dinahs[idx].position, 0)
-            XCTAssertFalse(play.dinahs[idx].moving, "Steam burst must end after 10 frames")
+            XCTAssertEqual(play.theGlider.vVel, 3, "Steam burst must stop lifting after 10 frames")
+            XCTAssertEqual(play.theGlider.hVel, 0, "Steam burst must stop pushing horizontally after 10 frames")
         }
         dumpFrame(play, "/tmp/glider4-kettle.png")
     }
@@ -1070,8 +1088,8 @@ final class Glider4ImportTests: XCTestCase {
         writer.s16(16)
         writer.s16(200)
         for i in 0..<8 { writer.s16(Int16(i)) }
+        writer.u8(0)  // leftOpen
         writer.u8(1)  // rightOpen
-        writer.u8(0)
         writer.s16(0) // animateKind = dart
         writer.s16(5) // animateNumber = 5 (must NOT consume PRO object slots)
         writer.s32(60)
@@ -1096,7 +1114,20 @@ final class Glider4ImportTests: XCTestCase {
         fullData.replaceSubrange(1270..<1584, with: writer.data)
         let imported = try Glider4Importer.importHouse(fullData, name: "Packed")
         XCTAssertEqual(imported.rooms[0].bounds & 8, 8, "exitRight must be preserved")
-        let stairTransports = imported.rooms[0].objects.compactMap { $0 }.filter { $0.what == ObjectWhat.invisTrans }
+        let allInvisTrans = imported.rooms[0].objects.compactMap { $0 }.filter { $0.what == ObjectWhat.invisTrans }
+        let exitTransports = allInvisTrans.filter { obj in
+            if case let .transport(_, _, _, who, _) = obj.data {
+                return who == Glider4Importer.exitHouseWho
+            }
+            return false
+        }
+        XCTAssertEqual(exitTransports.count, 1, "exitRight win transport must not be dropped on a full room")
+        let stairTransports = allInvisTrans.filter { obj in
+            if case let .transport(_, _, _, who, _) = obj.data {
+                return who != Glider4Importer.exitHouseWho
+            }
+            return false
+        }
         XCTAssertEqual(stairTransports.count, 7, "All 7 stairs must fit without enemy slot waste")
         for transport in stairTransports {
             if case let .transport(_, _, _, who, _) = transport.data {

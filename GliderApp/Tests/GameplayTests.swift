@@ -184,8 +184,8 @@ final class GameplayTests: XCTestCase {
     }
 
     func testTriggerToInvisSwitchAndRemoteGreaseFireCleanly() throws {
-        let room0Combo = Int16(HouseRuntime.mergeFloorSuite(floor: 0, suite: 0))
-        let room1Combo = Int16(HouseRuntime.mergeFloorSuite(floor: 0, suite: 1))
+        let room0Combo = Int16(HouseRuntime.mergeFloorSuite(floor: GC.numUndergroundFloors, suite: 0))
+        let room1Combo = Int16(HouseRuntime.mergeFloorSuite(floor: GC.numUndergroundFloors, suite: 1))
 
         let room0 = makeEmptyPRORoom(name: "Puzzle", floor: 0, suite: 0, objects: [
             (0, HouseObject(
@@ -324,7 +324,7 @@ final class GameplayTests: XCTestCase {
     }
 
     func testSoundTriggerInvokesCustomSoundDirectlyViaSwitchAndViaTrigger() throws {
-        let room0Combo = Int16(HouseRuntime.mergeFloorSuite(floor: 0, suite: 0))
+        let room0Combo = Int16(HouseRuntime.mergeFloorSuite(floor: GC.numUndergroundFloors, suite: 0))
 
         let room = makeEmptyPRORoom(name: "Audio", floor: 0, suite: 0, objects: [
             (0, HouseObject(
@@ -535,6 +535,7 @@ final class GameplayTests: XCTestCase {
         play.dinahs = [dart]
 
         scoreNotifications = 0
+        play.evenFrame = true
         play.checkDynamicCollision(0, play.theGlider)
         XCTAssertEqual(play.foilTotal, 2)
         XCTAssertGreaterThan(scoreNotifications, 0, "Foil hit must call onScoreChanged")
@@ -546,7 +547,7 @@ final class GameplayTests: XCTestCase {
     }
 
     func testPROSwitchTogglingVentRefreshesShowAirOverlay() throws {
-        let room0Combo = Int16(HouseRuntime.mergeFloorSuite(floor: 0, suite: 0))
+        let room0Combo = Int16(HouseRuntime.mergeFloorSuite(floor: GC.numUndergroundFloors, suite: 0))
         let room = makeEmptyPRORoom(name: "AirRefresh", floor: 0, suite: 0, objects: [
             (0, HouseObject(
                 what: ObjectWhat.floorVent,

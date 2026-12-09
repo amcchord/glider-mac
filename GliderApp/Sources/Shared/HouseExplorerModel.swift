@@ -141,7 +141,32 @@ struct HouseExplorerMap {
                     continue
                 }
 
-                let destinationRoom = runtime.roomLinked(object)
+                let destinationRoom: Int
+                let destinationObject: Int
+                if object.what == ObjectWhat.upStairs {
+                    destinationRoom = runtime.neighborRoomNumber(
+                        of: sourceRoom.id, which: GC.northRoom)
+                    if includedRooms.contains(destinationRoom) {
+                        destinationObject = runtime.house.rooms[destinationRoom].objects.firstIndex(where: {
+                            $0?.what == ObjectWhat.downStairs
+                        }) ?? -1
+                    } else {
+                        destinationObject = -1
+                    }
+                } else if object.what == ObjectWhat.downStairs {
+                    destinationRoom = runtime.neighborRoomNumber(
+                        of: sourceRoom.id, which: GC.southRoom)
+                    if includedRooms.contains(destinationRoom) {
+                        destinationObject = runtime.house.rooms[destinationRoom].objects.firstIndex(where: {
+                            $0?.what == ObjectWhat.upStairs
+                        }) ?? -1
+                    } else {
+                        destinationObject = -1
+                    }
+                } else {
+                    destinationRoom = runtime.roomLinked(object)
+                    destinationObject = runtime.objectLinked(object)
+                }
                 if !includedRooms.contains(destinationRoom) {
                     continue
                 }
@@ -161,7 +186,6 @@ struct HouseExplorerMap {
                         suiteDelta: 0))
                 }
 
-                let destinationObject = runtime.objectLinked(object)
                 let sourceEndpoint = "\(sourceRoom.id)-\(objectIndex)"
                 let destinationEndpoint = "\(destinationRoom)-\(destinationObject)"
                 var firstEndpoint = sourceEndpoint

@@ -172,7 +172,7 @@ time by `Glider4Importer` + `Glider4Bundle`:
   costs a battery unit per frame; rubber bands fly dead flat at 16, one
   at a time, hitting only the room's animated hazards, with no gravity,
   no bounce and no recoil, and auto-repeating while fire is held; the
-  game gives five gliders; a fresh glider re-forms at y=40 in the corner
+  game gives five gliders; a fresh glider re-forms at y=27 (`40 + vShift`) in the corner
   the room was entered from. Hazards run at G4 speeds (dart 8/1, copter
   drift 4, balloon 3) and the Mac Plus is lethal. `Glider4PlaytestTests`
   covers all of this - it is the guard against the PRO behaviours

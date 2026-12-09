@@ -582,26 +582,28 @@ final class Glider4AccuracyTests: XCTestCase {
         play.playSound = { snd, _ in sounds.append(snd) }
         let idx = try XCTUnwrap(play.dinahs.indices.first { play.dinahs[$0].type == ObjectWhat.drip })
         XCTAssertTrue(play.dinahs[idx].isG4Native)
-        // Step through the 8-frame swell phase; no sound should play on swell or release.
+        // Step through the 8-frame swell phase (g4Phase 53 -> 57); no sound should play on swell or release.
+        let holdBottomFixed = Int(play.dinahs[idx].g4HoldRect.bottom) * 32
         var released = false
         for _ in 0..<20 {
             play.stepFrame()
-            if play.dinahs[idx].g4Phase == 2 {
+            if play.dinahs[idx].g4Phase == 57 && play.dinahs[idx].moving {
                 released = true
                 break
             }
         }
         XCTAssertTrue(released, "Drip never transitioned from swell to falling")
+        XCTAssertEqual(play.dinahs[idx].g4Position, holdBottomFixed + 160, "G4 drip must release with +5 px offset")
         XCTAssertTrue(sounds.isEmpty, "G4 drip must not play sound on release")
         let velAtRelease = play.dinahs[idx].g4Velocity
         play.stepFrame()
         XCTAssertEqual(play.dinahs[idx].g4Velocity - velAtRelease, 12, "G4 drip accel must be 12/32")
 
-        // Continue until landing: Snd.drop plays on landing.
+        // Continue until landing: resets g4Phase to 53 and plays Snd.drop once on landing.
         var landed = false
         for _ in 0..<80 {
             play.stepFrame()
-            if play.dinahs[idx].g4Phase == 0 {
+            if play.dinahs[idx].g4Phase == 53 && !play.dinahs[idx].moving {
                 landed = true
                 break
             }

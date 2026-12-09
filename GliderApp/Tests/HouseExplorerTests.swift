@@ -167,20 +167,21 @@ final class HouseExplorerTests: XCTestCase {
     func testPROStairsAndDuctsUseDistinctConnectionKinds() {
         var house = House.empty(name: "Explorer Links")
         let destination = Int16(HouseRuntime.mergeFloorSuite(
-            floor: GC.numUndergroundFloors, suite: 1))
+            floor: 1 + GC.numUndergroundFloors, suite: 0))
         var first = room(name: "First", suite: 0)
         first.objects[0] = HouseObject(
             what: ObjectWhat.upStairs,
             data: .transport(
                 topLeft: QDPoint(v: 40, h: 20), tall: 0,
-                where_: destination, who: 0, wide: 0))
+                where_: -1, who: 255, wide: 0))
         first.objects[1] = HouseObject(
             what: ObjectWhat.floorTrans,
             data: .transport(
                 topLeft: QDPoint(v: 280, h: 220), tall: 0,
                 where_: destination, who: 0, wide: 0))
         first.objectsDidChange()
-        let second = room(name: "Second", suite: 1)
+        var second = room(name: "Second", suite: 0)
+        second.floor = 1
         house.rooms = [first, second]
 
         let map = HouseExplorerMap(
