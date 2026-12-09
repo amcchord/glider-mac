@@ -284,3 +284,31 @@ three Duo interface tests (nine-digit score, keyboard layout, and pause /
 resume) passed. Verified the [running laptop layout](../../evidence/2026-11-17/duo-laptop-fullscreen.png)
 in Device Hub on iOS 27.2. No TestFlight upload or new release; the next
 device check is physical Duo play with the lower scoreboard.
+
+## 2026-12-08 — Glider 1.6 full audit, ergonomics, and release
+
+Completed a full-stack quality audit and parallel implementation pass
+across the Glider PRO and Glider 4 engines, shared audio/persistence/House
+Explorer layers, macOS shell & House Editor, and iPhone/iPad/iPhone Duo
+touch ergonomics (`83622ee..f7e29c9`), followed by the version 1.6 bump (`5bc6560`).
+
+Verified on remote `Mac-Studio` (Xcode 27.2 / `27B52`): **206/206** macOS
+`GliderTests` passed (including byte-exact bundled house round-trips), **17/17**
+active `GliderMobileUITests` passed on both `iPhone 18 Pro` (iOS 27.0) and
+`iPad Pro 11-inch (M5)` (iOS 27.0), and `iPhone Duo` cover layout, 2×2 Pause
+settings, `iPad mini` portrait scaling, and `iPad Pro` dark launch background
+were visually verified across 33 simulator and render captures with 0 compiler
+warnings. See [the 1.6 release notes](../releases/1.6.md).
+
+Mac: built universal (`x86_64` + `arm64`) Release `1.6 (20261209015641)`;
+Apple accepted notarization submission `55b35e04-9b3b-44b7-afe9-e8ce12d2fb75`.
+Verified stapled ticket, `codesign --verify --deep --strict`, and Gatekeeper
+acceptance. Artifact `dist/mac-release-zQ0GifGo/Glider.zip` SHA-256:
+`29c79f2f828761a94baae33fd21e9ed9045eab5fdfe005e74db06ab2d08b5f1e`.
+
+Mobile: archived and uploaded `1.6 (20261209015751)` to App Store Connect
+(`6787770089`). Apple confirmed build `85337b58-77e2-43f0-8df9-9660444c12af`
+as `VALID / IN_BETA_TESTING` for internal TestFlight testers (external state
+remains `READY_FOR_BETA_SUBMISSION`), and `en-US` testing notes were posted
+and verified (`15beaec7-6efb-4fa9-99ea-8981fbbd9c5a`). The pre-existing
+unstaged `Tools/glidertools/__init__.py` edit was preserved untouched.

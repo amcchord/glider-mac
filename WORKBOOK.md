@@ -4,6 +4,19 @@ Native Swift Glider PRO / Glider 4 for macOS, iPhone, and iPad. Engine behavior
 is checked against the original C and Pascal under `Reference/`; build and
 release commands are in `AGENTS.md` and `Tools/testflight.sh`.
 
+## Version 1.6 — 2026-12-08
+
+Full-stack quality audit, engine fidelity fixes, Mac House Editor overhaul,
+and iOS/iPad/iPhone Duo thumb-ergonomics redesign. User-facing changes and
+tester instructions are in [the release notes](docs/releases/1.6.md).
+
+[GitHub release v1.6](https://github.com/amcchord/glider-mac/releases/tag/v1.6)
+contains the signed, notarized universal Mac app (`1.6 (20261209015641)`,
+SHA-256 `29c79f2f828761a94baae33fd21e9ed9045eab5fdfe005e74db06ab2d08b5f1e`).
+Mobile build **1.6 (20261209015751)** (`85337b58-77e2-43f0-8df9-9660444c12af`)
+is `VALID / IN_BETA_TESTING` for internal TestFlight testers. External beta
+review and public App Store submission were not requested.
+
 ## Since 1.5
 
 In iPhone Duo laptop mode, the upper pane is entirely for the room. The
