@@ -619,4 +619,30 @@ final class TouchZoneTests: XCTestCase {
         XCTAssertTrue(mixer.combined.leftHeld)
         XCTAssertFalse(mixer.combined.bandHeld)
     }
+
+    func testPreferredPaneRespectsHorizontalSafeAreaWithoutDoubleSubtractingCornerOcclusion() {
+        // iPhone Duo cover portrait: top-right corner camera occlusion is
+        // trimmed as a top band, so the trailing safe inset must not also shift
+        // dialogs 85pt left.
+        let duoCover = MobileDisplayRegions(
+            size: CGSize(width: 466, height: 643),
+            occlusions: [CGRect(x: 381, y: 0, width: 85, height: 82)]
+        )
+        let duoPane = duoCover.preferredPane(
+            safeEdgeInsets: TouchEdgeInsets(leading: 0, trailing: 85)
+        )
+        XCTAssertEqual(duoPane.minX, 0, accuracy: 0.5)
+        XCTAssertEqual(duoPane.width, 466, accuracy: 0.5)
+        XCTAssertEqual(duoPane.minY, 82, accuracy: 0.5)
+
+        // iPhone 18 Pro landscape: no reserved occlusion, Dynamic Island lives
+        // in horizontal safe areas, so dialogs stay inset from both sides.
+        let landscapePhone = MobileDisplayRegions(size: CGSize(width: 874, height: 381))
+        let phonePane = landscapePhone.preferredPane(
+            safeEdgeInsets: TouchEdgeInsets(leading: 62, trailing: 62)
+        )
+        XCTAssertEqual(phonePane.minX, 62, accuracy: 0.5)
+        XCTAssertEqual(phonePane.width, 750, accuracy: 0.5)
+        XCTAssertEqual(phonePane.minY, 0, accuracy: 0.5)
+    }
 }

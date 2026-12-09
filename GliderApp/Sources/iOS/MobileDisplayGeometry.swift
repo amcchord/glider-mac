@@ -7,6 +7,12 @@ extension GeometryProxy {
 
     var gliderPreferredPane: CGRect { gliderDisplayRegions.preferredPane }
 
+    func gliderPreferredPane(layoutDirection: LayoutDirection) -> CGRect {
+        gliderDisplayRegions.preferredPane(
+            safeEdgeInsets: gliderHorizontalSafeInsets(layoutDirection: layoutDirection)
+        )
+    }
+
     /// Physical left/right horizontal safe-area insets in local coordinates,
     /// invariant to RTL layout direction just like `gliderDivisions`.
     func gliderHorizontalSafeInsets(layoutDirection: LayoutDirection) -> TouchEdgeInsets {

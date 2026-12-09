@@ -23,6 +23,39 @@ struct MobileDisplayRegions {
         return first
     }
 
+    /// Dialog/panel pane that respects horizontal safe areas (such as a
+    /// landscape Dynamic Island) without double-subtracting an edge whose
+    /// corner cutout is already avoided through `occlusions` (such as an
+    /// iPhone Duo cover display camera trimmed as a top band).
+    func preferredPane(safeEdgeInsets: TouchEdgeInsets) -> CGRect {
+        let base = preferredPane
+        guard !base.isEmpty else { return base }
+        let leadingCovered = safeEdgeInsets.leading > 0 && occlusions.contains {
+            !$0.isEmpty && $0.minX < safeEdgeInsets.leading
+        }
+        let trailingCovered = safeEdgeInsets.trailing > 0 && occlusions.contains {
+            !$0.isEmpty && $0.maxX > bounds.width - safeEdgeInsets.trailing
+        }
+        let leftInset: CGFloat
+        if leadingCovered {
+            leftInset = 0
+        } else {
+            leftInset = safeEdgeInsets.leading
+        }
+        let rightInset: CGFloat
+        if trailingCovered {
+            rightInset = 0
+        } else {
+            rightInset = safeEdgeInsets.trailing
+        }
+        let left = max(base.minX, leftInset)
+        let right = min(base.maxX, bounds.width - rightInset)
+        if right <= left {
+            return base
+        }
+        return CGRect(x: left, y: base.minY, width: right - left, height: base.height)
+    }
+
     init(size: CGSize, divisions: [CGRect] = [], occlusions: [CGRect] = []) {
         bounds = CGRect(origin: .zero, size: size)
         self.occlusions = occlusions

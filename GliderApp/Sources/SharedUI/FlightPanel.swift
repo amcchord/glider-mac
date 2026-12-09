@@ -115,12 +115,22 @@ struct FlightDialog<Content: View>: View {
     var onClose: (() -> Void)? = nil
     @ViewBuilder var content: (_ wide: Bool) -> Content
     @Environment(\.dynamicTypeSize) private var typeSize
+    #if os(iOS)
+    @Environment(\.layoutDirection) private var layoutDirection
+    #endif
     @State private var contentHeight: CGFloat?
 
     var body: some View {
+        dialogCanvas
+        #if os(iOS)
+            .ignoresSafeArea(.container, edges: .horizontal)
+        #endif
+    }
+
+    private var dialogCanvas: some View {
         GeometryReader { geo in
             #if os(iOS)
-            let pane = geo.gliderPreferredPane
+            let pane = geo.gliderPreferredPane(layoutDirection: layoutDirection)
             #else
             let pane = CGRect(origin: .zero, size: geo.size)
             #endif

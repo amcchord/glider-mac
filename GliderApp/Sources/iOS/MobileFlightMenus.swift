@@ -152,6 +152,7 @@ private struct CompactFlightSetting: View {
 
 struct MobileFlightMenus: View {
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.layoutDirection) private var layoutDirection
     @EnvironmentObject var model: MobileAppModel
     @ObservedObject var session: GameSession
     let menuBridge: MobileMenuBridge
@@ -291,10 +292,13 @@ struct MobileFlightMenus: View {
         FlightDialog(title: "Flight paused",
                      subtitle: session.bundle.name + " · " + session.play.thisRoom.name.string) { wide in
             let compactWide = wide && !typeSize.isAccessibilitySize
+            let compactPortrait = !wide && !typeSize.isAccessibilitySize
             let pair = pairedButtonsLayout
             let stackSpacing: CGFloat
             if compactWide {
                 stackSpacing = 8
+            } else if compactPortrait {
+                stackSpacing = 10
             } else {
                 stackSpacing = 12
             }
@@ -303,9 +307,18 @@ struct MobileFlightMenus: View {
                     VStack(spacing: 8) {
                         FlightAction(title: "Resume flight", symbol: "play.fill", kind: .primary,
                                      id: "flight.resume") { saveMessage = ""; session.togglePause() }
-                        FlightAction(title: "Save & leave", symbol: "tray.and.arrow.down",
-                                     id: "flight.saveLeave") { save(leave: true) }
-                        FlightAction(title: "Save progress", kind: .quiet, id: "flight.save") { save(leave: false) }
+                        if compactPortrait {
+                            pair {
+                                FlightAction(title: "Save & leave", symbol: "tray.and.arrow.down",
+                                             id: "flight.saveLeave") { save(leave: true) }
+                                FlightAction(title: "Save progress", kind: .quiet,
+                                             id: "flight.save") { save(leave: false) }
+                            }
+                        } else {
+                            FlightAction(title: "Save & leave", symbol: "tray.and.arrow.down",
+                                         id: "flight.saveLeave") { save(leave: true) }
+                            FlightAction(title: "Save progress", kind: .quiet, id: "flight.save") { save(leave: false) }
+                        }
                     }
                 } trailing: {
                     VStack(spacing: 8) {
@@ -313,7 +326,7 @@ struct MobileFlightMenus: View {
                             FlightAction(title: "House map", id: "menu.map", action: showExplorer)
                             FlightAction(title: "High scores", id: "menu.scores") { menu = .scores }
                         }
-                        if compactWide {
+                        if compactWide || compactPortrait {
                             HStack(spacing: 8) {
                                 FlightAction(title: "How to fly", symbol: "questionmark.circle", id: "menu.help") {
                                     menu = .help
@@ -341,13 +354,13 @@ struct MobileFlightMenus: View {
                         .accessibilityIdentifier("save.feedback")
                 }
                 FlightRule()
-                pauseSettings(compactWide: compactWide)
+                pauseSettings(compactWide: compactWide, compactPortrait: compactPortrait)
             }
         }
     }
 
     @ViewBuilder
-    private func pauseSettings(compactWide: Bool) -> some View {
+    private func pauseSettings(compactWide: Bool, compactPortrait: Bool) -> some View {
         if compactWide {
             HStack(spacing: 6) {
                 CompactFlightSetting(title: "Music", accessibilityTitle: "Music", symbol: "music.note",
@@ -358,6 +371,21 @@ struct MobileFlightMenus: View {
                                      id: "setting.haptics", isOn: $settings.hapticsEnabled)
                 CompactFlightSetting(title: "Touch pads", accessibilityTitle: "Always show touch pads", symbol: "hand.tap",
                                      id: "setting.touchPads", isOn: $settings.alwaysShowTouchControls)
+            }
+        } else if compactPortrait {
+            VStack(spacing: 6) {
+                HStack(spacing: 6) {
+                    CompactFlightSetting(title: "Music", accessibilityTitle: "Music", symbol: "music.note",
+                                         id: "setting.music", isOn: $settings.musicEnabled)
+                    CompactFlightSetting(title: "Airflow", accessibilityTitle: "Airflow guide", symbol: "wind",
+                                         id: "setting.airflow", isOn: $settings.showAirflow)
+                }
+                HStack(spacing: 6) {
+                    CompactFlightSetting(title: "Haptics", accessibilityTitle: "Haptics", symbol: "iphone.radiowaves.left.and.right",
+                                         id: "setting.haptics", isOn: $settings.hapticsEnabled)
+                    CompactFlightSetting(title: "Touch pads", accessibilityTitle: "Always show touch pads", symbol: "hand.tap",
+                                         id: "setting.touchPads", isOn: $settings.alwaysShowTouchControls)
+                }
             }
         } else {
             VStack(alignment: .leading, spacing: 4) {
@@ -424,7 +452,7 @@ struct MobileFlightMenus: View {
                         .frame(width: bottom.width, height: bottom.height)
                         .position(x: bottom.midX, y: bottom.midY)
                 } else {
-                    let pane = regions.preferredPane
+                    let pane = geo.gliderPreferredPane(layoutDirection: layoutDirection)
                     VStack(spacing: 0) {
                         classicArtwork(score: score, won: won)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -436,6 +464,7 @@ struct MobileFlightMenus: View {
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
+        .ignoresSafeArea(.container, edges: .horizontal)
     }
 
     @ViewBuilder
