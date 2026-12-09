@@ -93,22 +93,39 @@ final class TouchControlsUIView: UIView {
 
     override var canBecomeFirstResponder: Bool { !yieldResponder }
 
+    private lazy var cachedKeyCommands: [UIKeyCommand] = {
+        // SwiftUI's focus system otherwise consumes Return/Escape before
+        // pressesBegan, and UIKit may cache keyCommands across state changes.
+        // Keep both commands registered and gate them dynamically in
+        // canPerformAction(_:withSender:).
+        let start = UIKeyCommand(
+            input: "\r",
+            modifierFlags: [],
+            action: #selector(startOrResume)
+        )
+        start.wantsPriorityOverSystemBehavior = true
+        let escape = UIKeyCommand(
+            input: UIKeyCommand.inputEscape,
+            modifierFlags: [],
+            action: #selector(handleEscapeCommand)
+        )
+        escape.wantsPriorityOverSystemBehavior = true
+        return [start, escape]
+    }()
+
     override var keyCommands: [UIKeyCommand]? {
         guard !yieldResponder else { return nil }
-        if hardwareControlsSuspended {
-            guard onCancelControl != nil else { return nil }
-            let escape = UIKeyCommand(
-                input: UIKeyCommand.inputEscape,
-                modifierFlags: [],
-                action: #selector(handleEscapeCommand)
-            )
-            escape.wantsPriorityOverSystemBehavior = true
-            return [escape]
+        return cachedKeyCommands
+    }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if action == #selector(startOrResume) {
+            return !hardwareControlsSuspended && !yieldResponder
         }
-        // SwiftUI's focus system otherwise consumes Return before pressesBegan.
-        let start = UIKeyCommand(input: "\r", modifierFlags: [], action: #selector(startOrResume))
-        start.wantsPriorityOverSystemBehavior = true
-        return [start]
+        if action == #selector(handleEscapeCommand) {
+            return !yieldResponder
+        }
+        return super.canPerformAction(action, withSender: sender)
     }
 
     @objc private func startOrResume() {
@@ -117,8 +134,12 @@ final class TouchControlsUIView: UIView {
     }
 
     @objc private func handleEscapeCommand() {
-        guard hardwareControlsSuspended, !yieldResponder else { return }
-        _ = onCancelControl?()
+        guard !yieldResponder else { return }
+        if hardwareControlsSuspended {
+            _ = onCancelControl?()
+        } else {
+            onPauseControl?()
+        }
     }
 
     func hasActiveTextInputInWindow() -> Bool {
@@ -172,7 +193,13 @@ final class TouchControlsUIView: UIView {
         super.didMoveToWindow()
         if window != nil {
             DispatchQueue.main.async { [weak self] in
-                self?.reclaimFirstResponderIfEligible()
+                guard let self else { return }
+                self.reclaimFirstResponderIfEligible()
+                if !self.isFirstResponder {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+                        self?.reclaimFirstResponderIfEligible()
+                    }
+                }
             }
         } else {
             clearKeyboard()
@@ -454,6 +481,11 @@ struct TouchControlsView: UIViewRepresentable {
         }
         let exitedYield = context.coordinator.wasYielding && !yield
         let exitedSuspension = context.coordinator.wasSuspended && !suspended
+        let enteredSecondaryOverlay = !context.coordinator.wasSuspended && suspended && !yield
+        let needsInitialClaim = !context.coordinator.didClaimInitialResponder && !yield
+        if needsInitialClaim {
+            context.coordinator.didClaimInitialResponder = true
+        }
         context.coordinator.wasSuspended = suspended
         context.coordinator.wasYielding = yield
 
@@ -461,18 +493,25 @@ struct TouchControlsView: UIViewRepresentable {
         uiView.yieldResponder = yield
         uiView.gameplayEnabled = isPlaying
 
-        // Reclaim first responder asynchronously when returning to play or
+        // Reclaim first responder asynchronously when returning to play,
+        // opening a secondary overlay dialog (so Escape dismisses it), or
         // after a sheet/modal/text editor finishes yielding focus — never
         // synchronously during a view update and never over an active text field.
         let shouldReclaim = !yield && !uiView.isFirstResponder
-            && (isPlaying || exitedYield || exitedSuspension)
+            && (isPlaying || exitedYield || exitedSuspension || enteredSecondaryOverlay || needsInitialClaim)
         if shouldReclaim {
             DispatchQueue.main.async { [weak uiView] in
                 guard let uiView else { return }
                 uiView.reclaimFirstResponderIfEligible()
                 if exitedYield && !uiView.isFirstResponder {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak uiView] in
-                        uiView?.reclaimFirstResponderIfEligible()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak uiView] in
+                        guard let uiView else { return }
+                        uiView.reclaimFirstResponderIfEligible()
+                        if !uiView.isFirstResponder {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak uiView] in
+                                uiView?.reclaimFirstResponderIfEligible()
+                            }
+                        }
                     }
                 }
             }
@@ -499,6 +538,7 @@ struct TouchControlsView: UIViewRepresentable {
         var onCancelControl: (() -> Bool)?
         var wasSuspended = false
         var wasYielding = false
+        var didClaimInitialResponder = false
 
         init(
             session: GameSession,
