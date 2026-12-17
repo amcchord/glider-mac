@@ -138,6 +138,23 @@ enum HighScoreStore {
         save(board, for: new, defaults: defaults)
     }
 
+    /// A retired alias can have real player runs alongside identical seeded
+    /// rows. The seed UUID includes the former title; compare those rows using
+    /// the new title's deterministic IDs before combining the two boards.
+    static func mergeRetiredBoard(from old: String, into new: String, defaults: UserDefaults) {
+        let previous = entries(for: old, defaults: defaults)
+        guard !previous.isEmpty else { return }
+        var merged = entries(for: new, defaults: defaults)
+        for var entry in previous {
+            if let slot = Int(exactly: entry.recordedAt.timeIntervalSince1970),
+               (0..<maximumEntries).contains(slot), entry.id == seedID(for: old, slot: slot, score: entry.score) {
+                entry.id = seedID(for: new, slot: slot, score: entry.score)
+            }
+            if !merged.contains(where: { $0.id == entry.id }) { merged.append(entry) }
+        }
+        save(Array(ranked(merged).prefix(maximumEntries)), for: new, defaults: defaults)
+    }
+
     /// Seeds the classic built-in `hiScores` rows stored inside a Glider 4
     /// house file when the user has no board yet for that house.
     static func seedGlider4ScoresIfNeeded(
@@ -202,7 +219,7 @@ enum HighScoreStore {
                     }
                 }
                 entries.append(HighScoreEntry(
-                    id: deterministicUUID(for: "glider4-seed-\(houseKey)-\(slot)-\(score)"),
+                    id: seedID(for: houseKey, slot: slot, score: score),
                     playerName: name,
                     score: score,
                     roomsReached: max(0, level),
@@ -221,6 +238,10 @@ enum HighScoreStore {
         let length = min(Int(bytes[0]), min(24, bytes.count - 1))
         guard length > 0 else { return "" }
         return String(bytes: bytes[1...length], encoding: .macOSRoman) ?? ""
+    }
+
+    private static func seedID(for houseKey: String, slot: Int, score: Int) -> UUID {
+        deterministicUUID(for: "glider4-seed-\(houseKey)-\(slot)-\(score)")
     }
 
     private static func deterministicUUID(for seed: String) -> UUID {

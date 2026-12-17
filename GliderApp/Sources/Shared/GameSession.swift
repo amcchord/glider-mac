@@ -593,6 +593,7 @@ final class GameSession: ObservableObject {
             do { try savedGames.save(state, houseName: bundle.storageKey) }
             catch { state.highScoreEligible = false }
         }
+        SavedGameStore.realignContinuation(&state, using: initialHouse, metadata: rt.glider4Rooms)
         let restoredHouse = SavedGameStore.upgradeHouseState(state.house, using: initialHouse)
         play = GamePlay(rt: rt, sprites: sprites)
         wireCallbacks()
