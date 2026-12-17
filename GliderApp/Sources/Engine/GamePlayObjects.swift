@@ -52,12 +52,7 @@ extension GamePlay {
             master.theObject = obj
             let index = masterObjects.count
             masterObjects.append(master)
-            // A saved G4 trick bonus may carry the spent state from an
-            // older conversion. Its authored amount resets on each entry.
-            let isVisitBonus = isGlider4Era && obj?.what == ObjectWhat.invisBonus
-                && rt.glider4Rooms.indices.contains(roomNum)
-                && rt.glider4Rooms[roomNum].objects[n]?.objectIs == 19
-            if which == GC.centralRoom, isVisitBonus || rt.isValid(room: roomNum, index: n) {
+            if which == GC.centralRoom, rt.isValid(room: roomNum, index: n) {
                 masterObjects[index].hotNum = createActiveRects(index)
             }
             if which == GC.centralRoom {
@@ -536,7 +531,7 @@ extension GamePlay {
     /// SetObjectState. `local` is the master-object index of the target
     /// object if it is in the current locale.
     @discardableResult
-    func setObjectState(room: Int, object: Int, action: Int16, local: Int) -> Bool {
+    func setObjectState(room: Int, object: Int, action: Int16, local: Int, playBlowerSound: Bool = true) -> Bool {
         guard room >= 0, room < rt.numberOfRooms,
               object >= 0, object < GC.maxRoomObs,
               var obj = rt.house.rooms[room].objects[object] else {
@@ -576,10 +571,12 @@ extension GamePlay {
                                    state: stateByte, vector: vector, tall: tall)
                 if changed, local != -1 {
                     masterObjects[local].theObject = obj
-                    if new {
-                        playSound(Snd.blowerOn, 701)
-                    } else if !isGlider4Era {
-                        playSound(Snd.blowerOff, 701)
+                    if playBlowerSound {
+                        if new {
+                            playSound(Snd.blowerOn, 701)
+                        } else if !isGlider4Era {
+                            playSound(Snd.blowerOff, 701)
+                        }
                     }
                     if masterObjects[local].hotNum != -1 {
                         hotSpots[masterObjects[local].hotNum].isOn = new

@@ -2282,6 +2282,9 @@ extension GamePlay {
     /// RenderFrame: draw all dynamic layers into the work map, compose the
     /// final frame, then restore the background behind the sprites.
     func renderFrame() {
+        // CheckForTimeBonus pauses *before* ReadyRoom. The next room's
+        // work map may already be prepared, but finalMap must stay frozen.
+        if isGlider4Era, g4BonusPauseFrames > 0 { return }
         if !mirrorRects.isEmpty {
             drawReflection(theGlider)
         }
@@ -2310,15 +2313,13 @@ extension GamePlay {
         drawScoreboard()
         let roomsDest = QDRect(x: 0, y: GC.scoreboardTall, width: GC.roomWide, height: GC.tileHigh)
         finalMap.copyBits(from: workMap, srcRect: workRect, destRect: roomsDest)
-        if isGlider4Era, g4BonusPauseFrames > 0 {
-            drawGlider4TimeBonus()
-        }
     }
 
     /// The Glider 4 "Time Bonus = N" box (CheckForTimeBonus): a black box
     /// with an inset white frame and yellow text, shown frozen for half a
     /// second when a room is first completed.
     func drawGlider4TimeBonus() {
+        drawScoreboard()
         // (190,100)-(312,117) in Glider 4 screen coordinates; imported
         // rooms are cropped 13 px off the top (Glider4Importer.vShift).
         var box = QDRect(top: 100, left: 190, bottom: 117, right: 312)
@@ -2366,12 +2367,7 @@ extension GamePlay {
         if skipScoreboardRender {
             return
         }
-        let roomName: String
-        if rt.house.rooms.indices.contains(thisRoomNumber) {
-            roomName = thisRoom.name.string
-        } else {
-            roomName = ""
-        }
+        let roomName = displayedRoomName
         let batteryMode: Int
         if batteryTotal < 0 {
             batteryMode = -1
