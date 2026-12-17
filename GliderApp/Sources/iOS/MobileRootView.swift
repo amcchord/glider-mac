@@ -516,6 +516,9 @@ struct MobileHousePickerView: View {
                 }
             }
             .listStyle(.plain)
+            // The list is inside an already inset pane. On landscape cover
+            // displays List can otherwise lose its leading margin entirely.
+            .contentMargins(.horizontal, 16, for: .scrollContent)
             .scrollDismissesKeyboard(.interactively)
         }
         .background(PanelTheme.base)
