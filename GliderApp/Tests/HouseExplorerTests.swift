@@ -15,14 +15,24 @@ final class HouseExplorerTests: XCTestCase {
 
     func testRoomSearchMatchesDisplayNumberAndName() {
         var house = House.empty()
-        house.rooms = [room(name: "Front Room", suite: 3), room(name: "Monty Hall", suite: 5)]
+        house.rooms = [room(name: "Front Room 2", suite: 3), room(name: "Monty Hall", suite: 5)]
         let map = HouseExplorerMap(name: "Test", runtime: HouseRuntime(house: house), isGlider4: false)
         XCTAssertEqual(map.rooms(matching: "  monty ").map(\.id), [1])
         XCTAssertEqual(map.rooms(matching: "#2").map(\.id), [1])
+        XCTAssertEqual(map.rooms(matching: "2").map(\.id), [1, 0])
+        XCTAssertEqual(map.rooms(matching: "# 2").map(\.id), [1])
         XCTAssertTrue(map.rooms(matching: "missing").isEmpty)
         XCTAssertEqual(map.roomByID[1]?.name, "Monty Hall")
         XCTAssertEqual(map.floorLeaders.map(\.id), [0])
         XCTAssertEqual(map.extents.maxSuite, 5)
+    }
+
+    func testHouseSearchAcceptsNamesWithAccentsAndPastedWhitespace() {
+        let house = HouseBundle(name: "Café 12", url: URL(fileURLWithPath: "/sample"))
+        XCTAssertTrue(house.matchesHouseSearch("  cafe\n"))
+        XCTAssertTrue(house.matchesHouseSearch("12"))
+        XCTAssertTrue(house.matchesHouseSearch(" "))
+        XCTAssertFalse(house.matchesHouseSearch("14"))
     }
 
     func testEveryBundledHouseBuildsAnExplorerMap() throws {

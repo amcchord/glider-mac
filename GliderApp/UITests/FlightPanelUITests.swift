@@ -244,13 +244,9 @@ final class FlightPanelUITests: XCTestCase {
         XCTAssertTrue(licenses.waitForExistence(timeout: 5))
         licenses.tap()
         capture("picker-licenses")
-        if app.buttons["dialog.close"].waitForExistence(timeout: 3) {
-            app.buttons["dialog.close"].tap()
-        } else if app.buttons["Done"].exists {
-            app.buttons["Done"].tap()
-        } else if app.buttons["Close"].exists {
-            app.buttons["Close"].tap()
-        }
+        XCTAssertTrue(app.staticTexts["Original Games"].waitForExistence(timeout: 5))
+        tap("dialog.close", in: app)
+        XCTAssertTrue(search.isHittable)
     }
 
     func testLandscapePauseFitsAllSettingsWithoutClipping() {
