@@ -1,9 +1,9 @@
 import Foundation
 
-/// A modern saved game: the full house state (object states and visited
-/// flags included) plus the player's progress, stored as JSON per house.
-struct SavedGameState: Codable {
-    var house: House
+/// The picker and full restore decode the same player fields. Only the
+/// house payload differs: a room index for browsing, a full house for play.
+struct SavedFlight<HouseContents: Decodable>: Decodable {
+    var house: HouseContents
     var roomNumber: Int
     var gliderDest: QDRect
     var facingRight: Bool
@@ -23,7 +23,19 @@ struct SavedGameState: Codable {
     var automatic: Bool?
 
     var facingLeft: Bool { !facingRight }
+
+    fileprivate var hasValidProgress: Bool {
+        // Leave room for arithmetic on the next frame. Energy, unlike other
+        // inventory, is negative while the glider is using helium.
+        let counters = [mortals, bands, foil, starsRemaining, g4LoopsThruRoom ?? 0]
+        return counters.allSatisfy { $0 >= 0 && Int32(exactly: $0) != nil }
+            && Int32(exactly: battery) != nil && Int32(exactly: score) != nil
+            && (0...4).contains(g4EntranceSide ?? 0)
+    }
 }
+
+extension SavedFlight: Encodable where HouseContents: Encodable {}
+typealias SavedGameState = SavedFlight<House>
 
 struct SavedGameStore {
     static let standard = Self(directory: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -33,17 +45,21 @@ struct SavedGameStore {
 
     /// Lightweight metadata projection used by `hasSave` so existence and
     /// validity checks avoid decoding thousands of room objects on the main thread.
-    private struct SavedGameHeader: Decodable {
-        let roomNumber: Int
-        let mortals: Int
-        let house: HouseHeader
-
-        struct HouseHeader: Decodable {
-            let rooms: [RoomHeader]
-        }
+    private struct HouseHeader: Decodable {
+        let rooms: [RoomHeader]
 
         struct RoomHeader: Decodable {
             let suite: Int16
+            private enum CodingKeys: CodingKey { case suite, objects, tiles }
+
+            init(from decoder: Decoder) throws {
+                let fields = try decoder.container(keyedBy: CodingKeys.self)
+                suite = try fields.decode(Int16.self, forKey: .suite)
+                guard try fields.nestedUnkeyedContainer(forKey: .tiles).count == Room.numTiles,
+                      try fields.nestedUnkeyedContainer(forKey: .objects).count == Room.maxObjects else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+            }
         }
     }
 
@@ -63,15 +79,32 @@ struct SavedGameStore {
         let path = url(for: houseName)
         guard FileManager.default.fileExists(atPath: path.path),
               let data = try? Data(contentsOf: path, options: .mappedIfSafe),
-              let header = try? JSONDecoder().decode(SavedGameHeader.self, from: data) else {
+              let header = try? JSONDecoder().decode(SavedFlight<HouseHeader>.self, from: data) else {
             return false
         }
-        guard header.mortals >= 0,
+        guard header.hasValidProgress,
               header.house.rooms.indices.contains(header.roomNumber),
               Int(header.house.rooms[header.roomNumber].suite) != GC.roomIsEmpty else {
             return false
         }
         return true
+    }
+
+    /// The preferred flight may have ended, or its house may no longer be
+    /// installed. In that case offer the most recently saved remaining house.
+    func pickerState(for houses: [HouseBundle], defaults: UserDefaults = .standard)
+        -> (savedKeys: Set<String>, continueHouse: HouseBundle?) {
+        let saved = houses.filter { hasSave(for: $0.storageKey) }
+        let keys = Set(saved.map(\.storageKey))
+        if let preferred = defaults.string(forKey: "lastPlayedHouse"),
+           let match = saved.first(where: { $0.storageKey == preferred }) {
+            return (keys, match)
+        }
+        let dated = saved.map { house in
+            let values = try? url(for: house.storageKey).resourceValues(forKeys: [.contentModificationDateKey])
+            return (house, values?.contentModificationDate ?? Date.distantPast)
+        }
+        return (keys, dated.max { $0.1 < $1.1 }?.0)
     }
 
     func removeSave(for houseName: String) {
@@ -180,7 +213,7 @@ struct SavedGameStore {
     }
 
     static func isUsable(_ state: SavedGameState) -> Bool {
-        guard state.mortals >= 0 else { return false }
+        guard state.hasValidProgress else { return false }
         let rooms = state.house.rooms
         return rooms.indices.contains(state.roomNumber)
             && Int(rooms[state.roomNumber].suite) != GC.roomIsEmpty

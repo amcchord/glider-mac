@@ -241,6 +241,103 @@ final class HousePersistenceTests: XCTestCase {
         guard case .paused = session.phase else { return XCTFail("Failed resume changed flight") }
     }
 
+    func testContinueRejectsMissingProgressBrokenRoomsAndOverflowingCounters() throws {
+        let house = try pro("Fun House")
+        let session = try XCTUnwrap(GameSession(bundle: house, savedGames: saves, defaults: defaults))
+        session.startNewGame()
+        session.play.batteryTotal = -60 // Helium is a valid negative battery.
+        XCTAssertTrue(session.saveGame())
+        session.togglePause()
+        let state = try XCTUnwrap(saves.load(houseName: house.storageKey))
+        let path = try XCTUnwrap(fm.contentsOfDirectory(at: saves.directory, includingPropertiesForKeys: nil).first)
+        let valid = try Data(contentsOf: path)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: valid) as? [String: Any])
+        for field in ["gliderDest", "facingRight", "score", "bands", "battery", "foil", "starsRemaining"] {
+            var incomplete = json
+            incomplete.removeValue(forKey: field)
+            try JSONSerialization.data(withJSONObject: incomplete).write(to: path, options: .atomic)
+            XCTAssertFalse(saves.hasSave(for: house.storageKey), field)
+            XCTAssertNil(saves.load(houseName: house.storageKey), field)
+        }
+
+        let corruptions: [(inout SavedGameState) -> Void] = [
+            { $0.house.rooms[0].objects = [] }, { $0.house.rooms[0].tiles = [] },
+            { $0.battery = .min }, { $0.score = .max }, { $0.g4LoopsThruRoom = .max },
+            { $0.foil = -1 }, { $0.bands = -1 }
+        ]
+        for corrupt in corruptions {
+            var bad = state
+            corrupt(&bad)
+            XCTAssertThrowsError(try saves.save(bad, houseName: house.storageKey))
+            try JSONEncoder().encode(bad).write(to: path, options: .atomic)
+            XCTAssertFalse(saves.hasSave(for: house.storageKey))
+            XCTAssertNil(saves.load(houseName: house.storageKey))
+        }
+        try valid.write(to: path, options: .atomic)
+        XCTAssertTrue(saves.hasSave(for: house.storageKey))
+        XCTAssertEqual(saves.load(houseName: house.storageKey)?.battery, -60)
+    }
+
+    func testBackgroundImmediatelyAfterResumeKeepsManualCheckpointForPractice() throws {
+        let house = try pro("Fun House")
+        let session = try XCTUnwrap(GameSession(bundle: house, savedGames: saves, defaults: defaults))
+        session.startNewGame()
+        session.play.theScore = 718
+        XCTAssertTrue(session.saveGame())
+        session.togglePause()
+        defaults.set("A different house", forKey: "lastPlayedHouse")
+        let resumed = try XCTUnwrap(GameSession(bundle: house, savedGames: saves, defaults: defaults))
+        XCTAssertTrue(resumed.resumeSavedGame())
+        XCTAssertEqual(defaults.string(forKey: "lastPlayedHouse"), house.storageKey)
+        resumed.handleAppBackgrounded()
+        XCTAssertEqual(saves.load(houseName: house.storageKey)?.automatic, false)
+        resumed.quitGame()
+        let retained = try XCTUnwrap(saves.load(houseName: house.storageKey))
+        XCTAssertEqual(retained.score, 718)
+        XCTAssertEqual(retained.highScoreEligible, false)
+    }
+
+    func testContinueFallsBackToMostRecentSaveIncludingHiddenClassicParts() throws {
+        let older = try pro("Fun House")
+        let part = try XCTUnwrap(AssetStore.bundledGlider4Houses.first { $0.name == "The House 2" })
+        let finished = try pro("Slumberland")
+        let all = [older, part, finished]
+        func picker() -> (savedKeys: Set<String>, continueHouse: HouseBundle?) {
+            saves.pickerState(for: all, defaults: defaults)
+        }
+        XCTAssertNil(picker().continueHouse)
+        let first = try XCTUnwrap(GameSession(bundle: older, savedGames: saves, defaults: defaults))
+        first.startNewGame()
+        XCTAssertTrue(first.saveGame())
+        first.togglePause()
+        let oldFile = try XCTUnwrap(fm.contentsOfDirectory(at: saves.directory, includingPropertiesForKeys: nil).first)
+        try fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_000)], ofItemAtPath: oldFile.path)
+
+        let classic = try XCTUnwrap(GameSession(bundle: part.resolvingGlider4(), savedGames: saves, defaults: defaults))
+        classic.startNewGame()
+        classic.beginPlay()
+        XCTAssertTrue(classic.saveGame())
+        classic.togglePause()
+        let latest = try XCTUnwrap(GameSession(bundle: finished, savedGames: saves, defaults: defaults))
+        latest.startNewGame()
+        latest.beginPlay()
+        latest.handleAppBackgrounded()
+        XCTAssertEqual(picker().continueHouse, finished)
+        latest.quitGame()
+        XCTAssertEqual(picker().continueHouse, part)
+        XCTAssertEqual(picker().savedKeys, [older.storageKey, part.storageKey])
+
+        // Opening a manual save selects it even without a new disk write.
+        XCTAssertTrue(first.resumeSavedGame())
+        XCTAssertEqual(picker().continueHouse, older)
+        first.togglePause()
+        try Data("incomplete".utf8).write(to: oldFile, options: .atomic)
+        XCTAssertEqual(picker().continueHouse, part)
+        XCTAssertEqual(picker().savedKeys, [part.storageKey])
+        saves.removeSave(for: part.storageKey)
+        XCTAssertNil(picker().continueHouse)
+    }
+
     func testOnlyCurrentRunAutomaticCheckpointsRetire() throws {
         let house = try pro("Slumberland")
         let session = try XCTUnwrap(GameSession(bundle: house, savedGames: saves, defaults: defaults))

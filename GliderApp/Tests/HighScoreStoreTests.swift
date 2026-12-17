@@ -117,4 +117,15 @@ final class HighScoreStoreTests: XCTestCase {
         HighScoreStore.seedGlider4ScoresIfNeeded(from: theHouse.url, for: customKey, defaults: defaults)
         XCTAssertEqual(HighScoreStore.entries(for: customKey, defaults: defaults).count, 1)
     }
+
+    func testUnavailableClassicScoreSourceCanBeRetried() throws {
+        let (suite, defaults) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let source = try XCTUnwrap(AssetStore.bundledGlider4Houses.first { $0.name == "The House" })
+        let missing = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        HighScoreStore.seedGlider4ScoresIfNeeded(from: missing, for: source.name, defaults: defaults)
+        XCTAssertTrue(HighScoreStore.entries(for: source.name, defaults: defaults).isEmpty)
+        HighScoreStore.seedGlider4ScoresIfNeeded(from: source.url, for: source.name, defaults: defaults)
+        XCTAssertEqual(HighScoreStore.entries(for: source.name, defaults: defaults).first?.score, 370_152)
+    }
 }

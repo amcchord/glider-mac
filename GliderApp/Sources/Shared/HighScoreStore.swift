@@ -150,11 +150,11 @@ enum HighScoreStore {
               !defaults.bool(forKey: seededKey(for: houseName)) else {
             return
         }
-        defaults.set(true, forKey: seededKey(for: houseName))
-        guard let data = try? Data(contentsOf: sourceURL, options: .mappedIfSafe) else { return }
+        guard let data = try? Data(contentsOf: sourceURL, options: .mappedIfSafe),
+              Glider4Importer.looksLikeGlider4House(data) else { return }
         let seeded = parseGlider4Scores(from: data, houseKey: houseName)
-        guard !seeded.isEmpty else { return }
-        save(seeded, for: houseName, defaults: defaults)
+        if !seeded.isEmpty { save(seeded, for: houseName, defaults: defaults) }
+        defaults.set(true, forKey: seededKey(for: houseName))
     }
 
     /// Parses the 20 classic Glider 4 high-score rows from a 13,830-byte file.

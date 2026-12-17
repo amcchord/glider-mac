@@ -584,7 +584,6 @@ final class GameSession: ObservableObject {
         }
         stopTimer()
         inputMixer.reset()
-        lastCheckpoint = nil
         stereoMutedByRoom = false
         runID = state.runID ?? UUID()
         if state.runID == nil {
@@ -612,6 +611,11 @@ final class GameSession: ObservableObject {
         isHighScoreEligible = (state.highScoreEligible ?? true)
             && defaults.string(forKey: finishedCheckpointKey) != runID.uuidString
             && !HighScoreStore.entries(for: bundle.storageKey, defaults: defaults).contains { $0.id == runID }
+        // Resuming is not new progress. An immediate interruption must not
+        // turn a manual checkpoint into a disposable autosave.
+        hasSavedGame = true
+        lastCheckpoint = (runID, play.gameFrame, isHighScoreEligible)
+        defaults.set(bundle.storageKey, forKey: "lastPlayedHouse")
         pendingHighScoreID = nil
         pendingHighScoreRank = nil
         pendingHighScoreName = ""
