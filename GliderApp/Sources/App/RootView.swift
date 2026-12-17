@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 final class AppModel: ObservableObject {
     @Published var session: GameSession? {
         didSet {
+            if oldValue !== session { confirmRestart = false }
             observeSession()
         }
     }
@@ -17,6 +18,7 @@ final class AppModel: ObservableObject {
     }
     @Published var showControlsSheet = false
     @Published var showLicensesSheet = false
+    @Published var confirmRestart = false
     @Published var selectedHouseID: URL?
     @Published var isPickerSheetOpen = false
     @Published var importedHousesRevision = 0
@@ -126,6 +128,17 @@ final class AppModel: ObservableObject {
         }
         session = nil
         editorModel = EditorModel.newHouse()
+    }
+
+    func requestRestart() {
+        guard let session, !session.hardwareControlsSuspended, !confirmRestart else { return }
+        switch session.phase {
+        case .playing, .paused:
+            if case .playing = session.phase { session.togglePause() }
+            confirmRestart = true
+        case .banner, .gameOver:
+            session.startNewGame()
+        }
     }
 
     func tryOutEditor() {
@@ -417,11 +430,14 @@ struct RootView: View {
             setWindowScale: { scale in model.resizeWindow(scale: scale) },
             setIntegerScaling: { enabled in model.integerScalingEnabled = enabled },
             isIntegerScaling: model.integerScalingEnabled,
-            canPauseGame: canPause,
+            canPauseGame: canPause && !model.confirmRestart,
             isGamePaused: isPaused,
-            togglePause: { model.session?.togglePause() },
-            canRestartGame: canRestart,
-            restartGame: { model.session?.startNewGame() },
+            togglePause: {
+                guard model.session?.hardwareControlsSuspended == false, !model.confirmRestart else { return }
+                model.session?.togglePause()
+            },
+            canRestartGame: canRestart && !model.confirmRestart,
+            restartGame: { model.requestRestart() },
             editorSave: editorSave,
             editorSaveAs: editorSaveAs,
             editorDuplicate: editorDuplicate,

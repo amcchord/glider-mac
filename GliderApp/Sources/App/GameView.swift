@@ -80,6 +80,12 @@ struct GameView: View {
         .onDisappear {
             session.hardwareControlsSuspended = false
         }
+        .confirmationDialog("Restart this house?", isPresented: $model.confirmRestart, titleVisibility: .visible) {
+            Button("Restart", role: .destructive) { session.startNewGame() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("You’ll lose any progress since your last save.")
+        }
         .confirmationDialog("End this run?", isPresented: $confirmEnd) {
             Button("End Run", role: .destructive) { session.quitGame() }
             Button("Cancel", role: .cancel) {}
@@ -131,6 +137,7 @@ struct GameView: View {
             || editingName
             || confirmEnd
             || confirmLoadSaved
+            || model.confirmRestart
             || model.showControlsSheet
             || model.showLicensesSheet
     }

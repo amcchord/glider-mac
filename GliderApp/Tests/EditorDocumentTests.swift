@@ -66,6 +66,12 @@ final class EditorDocumentTests: XCTestCase {
         let reopened = try XCTUnwrap(EditorModel(bundle: HouseBundle(name: "Edited", url: copy)))
         XCTAssertEqual(reopened.currentRoom?.name.string, "Edited")
         XCTAssertTrue(reopened.rt.isGlider4Era)
+        try FileManager.default.moveItem(at: copy, to: scratch.appendingPathComponent("Moved.glider-house"))
+        try notes.write(to: copy)
+        editor.setRoomName("Another change")
+        XCTAssertFalse(editor.saveInPlaceOrAs())
+        XCTAssertTrue(editor.isDirty)
+        XCTAssertEqual(try Data(contentsOf: copy), notes)
     }
 
     func testFailedResumeDoesNotReplaceCurrentEditorWithNewGame() throws {
@@ -96,6 +102,12 @@ final class EditorDocumentTests: XCTestCase {
             XCTAssertEqual(copy.amount, object.amount + 12)
             editor.moveObject(copiedSlot, dh: -4, dv: -5)
             XCTAssertEqual(editor.rt.glider4Rooms[index].objects[copiedSlot]?.amount, object.amount + 7)
+            let url = scratch.appendingPathComponent("Hazard.glider-house")
+            XCTAssertTrue(editor.save(to: url))
+            let reopened = try XCTUnwrap(EditorModel(bundle: HouseBundle(name: "Hazard", url: url)))
+            let saved = try XCTUnwrap(reopened.rt.glider4Rooms[index].objects[copiedSlot])
+            XCTAssertEqual(saved.bounds, copy.bounds.offsetBy(dh: -4, dv: -5))
+            XCTAssertEqual(saved.amount, object.amount + 7)
             editor.undo()
             XCTAssertEqual(editor.rt.glider4Rooms[index].objects[copiedSlot]?.amount, copy.amount)
             editor.undo()

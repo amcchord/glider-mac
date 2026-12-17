@@ -1282,14 +1282,19 @@ final class EditorModel: ObservableObject {
                 if usesPackage {
                     let source = saveURL ?? bundle.url
                     let package = try FileWrapper(url: source, options: .immediate)
-                    guard let contents = package.fileWrappers else { throw CocoaError(.fileReadCorruptFile) }
+                    guard package.isDirectory, let contents = package.fileWrappers else {
+                        throw CocoaError(.fileReadCorruptFile)
+                    }
                     items = contents
                 }
                 items["house.dat"] = FileWrapper(regularFileWithContents: data)
                 if !rt.glider4Rooms.isEmpty {
                     var metadata = Glider4Importer.HouseMetadata(rooms: rt.glider4Rooms)
-                    if let raw = items["glider4.json"]?.regularFileContents,
-                       let existing = try? JSONDecoder().decode(Glider4Importer.HouseMetadata.self, from: raw) {
+                    if let file = items["glider4.json"] {
+                        guard file.isRegularFile, let raw = file.regularFileContents else {
+                            throw CocoaError(.fileReadCorruptFile)
+                        }
+                        let existing = try JSONDecoder().decode(Glider4Importer.HouseMetadata.self, from: raw)
                         metadata.pictFile = existing.pictFile
                     }
                     items["glider4.json"] = FileWrapper(regularFileWithContents: try JSONEncoder().encode(metadata))

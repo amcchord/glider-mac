@@ -122,6 +122,28 @@ final class MacKeyboardTests: XCTestCase {
         }
     }
 
+    @MainActor func testRestartCommandKeepsActiveFlightUntilConfirmed() throws {
+        let model = AppModel()
+        let bundle = try XCTUnwrap(AssetStore.bundledHouses.first)
+        let session = try XCTUnwrap(GameSession(bundle: bundle))
+        model.session = session
+        let original = session.play
+        session.phase = .playing
+        model.requestRestart()
+        guard case .paused = session.phase else { return XCTFail("Expected paused flight") }
+        XCTAssertTrue(model.confirmRestart)
+        model.confirmRestart = false
+        session.hardwareControlsSuspended = true
+        model.requestRestart()
+        XCTAssertFalse(model.confirmRestart)
+        session.hardwareControlsSuspended = false
+        model.requestRestart()
+        XCTAssertTrue(model.confirmRestart)
+        XCTAssertTrue(original === session.play)
+        model.session = nil
+        XCTAssertFalse(model.confirmRestart)
+    }
+
     @MainActor func testCommandFlagsAndMenuTrackingReleaseHeldKeysAndPause() throws {
         let bundle = try XCTUnwrap(AssetStore.bundledHouses.first)
         let session = try XCTUnwrap(GameSession(bundle: bundle))
