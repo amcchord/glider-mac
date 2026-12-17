@@ -113,29 +113,47 @@ struct ControlPadsView: View {
 /// A native status bar with protected space for the complete score.
 struct MobileScoreboardView: View {
     @ObservedObject var session: GameSession
-    var stacked = false
+    let rows: TouchLayout.ScoreboardRows
     var showsLabels = false
-    var narrow = false
+
+    private var leadingPadding: CGFloat {
+        if rows == .column { return 4 }
+        return 12
+    }
+
+    private var counterHeight: CGFloat {
+        if rows == .compactPairs { return 22 }
+        return 44
+    }
 
     var body: some View {
         let _ = session.hudRevision
         return Group {
-            if stacked {
+            if rows != .single {
                 VStack(spacing: 0) {
                     HStack(spacing: 12) { roomTitle; pauseButton }
                         .frame(height: 44)
-                    if narrow {
+                    if rows == .column {
+                        // A resized book page may be narrower than a single
+                        // glider + score row. Keep every value on the page.
+                        VStack(alignment: .leading, spacing: 0) {
+                            bandMetric.frame(height: 22)
+                            energyMetric.frame(height: 22)
+                            gliderMetric.frame(height: 22)
+                            scoreMetric.frame(height: 22)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    } else if rows == .pairs || rows == .compactPairs {
                         VStack(spacing: 0) {
                             HStack {
                                 bandMetric
                                 Spacer(minLength: 8)
                                 energyMetric
-                            }.frame(height: 44)
+                            }.frame(height: counterHeight)
                             HStack {
                                 gliderMetric
                                 Spacer(minLength: 8)
                                 scoreMetric
-                            }.frame(height: 44)
+                            }.frame(height: counterHeight)
                         }.padding(.trailing, 8)
                     } else {
                         counters.frame(maxWidth: .infinity).frame(height: 44)
@@ -149,7 +167,7 @@ struct MobileScoreboardView: View {
                 }
             }
         }
-        .padding(.leading, 12)
+        .padding(.leading, leadingPadding)
         .padding(.trailing, 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(FlightTheme.paper)
@@ -230,7 +248,7 @@ struct MobileScoreboardView: View {
         _ label: String, accessibilityLabel: String, value: Int, symbol: String, id: String
     ) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            if showsLabels {
+            if showsLabels && rows != .compactPairs && rows != .column {
                 Text(label.uppercased())
                     .font(.system(size: 9, weight: .semibold))
                     .tracking(0.8)
@@ -243,7 +261,8 @@ struct MobileScoreboardView: View {
                 Text(value.formatted())
                     .font(.system(size: 15, weight: .semibold, design: .monospaced))
                     .lineLimit(1)
-                    .fixedSize()
+                    .minimumScaleFactor(0.5)
+                    .fixedSize(horizontal: rows != .column, vertical: true)
                     .accessibilityIdentifier("status." + id + ".value")
             }
         }

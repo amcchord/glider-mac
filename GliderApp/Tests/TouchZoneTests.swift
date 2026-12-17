@@ -380,6 +380,51 @@ final class TouchZoneTests: XCTestCase {
         XCTAssertEqual(bookFlight.rect(of: .moveRight).maxX, 951, accuracy: 0.001)
     }
 
+    func testShortLandscapeKeepsControlsVisibleWithoutDoubleCountingTheCamera() {
+        let size = CGSize(width: 720, height: 425)
+        let margins = TouchEdgeInsets(leading: 59, trailing: 59)
+        let phone = TouchLayout.standard(for: size, displayScale: 3, safeEdgeInsets: margins)
+        assertFits(phone)
+        for zone in thumbZones {
+            let glyph = phone.glyphRect(of: zone)
+            XCTAssertGreaterThanOrEqual(glyph.minX, margins.leading)
+            XCTAssertLessThanOrEqual(glyph.maxX, size.width - margins.trailing)
+            XCTAssertGreaterThanOrEqual(glyph.width, 44)
+        }
+        XCTAssertEqual(phone.rect(of: .moveLeft).minX, 0)
+        XCTAssertEqual(phone.rect(of: .moveRight).maxX, size.width)
+
+        // A corner camera is already above the flight area. Its horizontal
+        // inset shouldn't shrink the room a second time or shift it sideways.
+        let sizeCover = CGSize(width: 678, height: 466)
+        let camera = CGRect(x: 0, y: 0, width: 85, height: 72)
+        let cover = TouchLayout.standard(for: sizeCover, displayScale: 3,
+                                         occlusions: [camera], safeEdgeInsets: TouchEdgeInsets(leading: 85))
+        assertFits(cover, outside: [camera])
+        XCTAssertEqual(cover.roomRect.midX, sizeCover.width / 2, accuracy: 0.34)
+        XCTAssertEqual(cover.roomRect.height, sizeCover.height - camera.height - 44, accuracy: 0.34)
+    }
+
+    func testNarrowWindowsKeepTheFullScoreAndPauseOutsideTheRoom() {
+        let size = CGSize(width: 320, height: 168)
+        let flight = TouchLayout.standard(for: size)
+        assertFits(flight)
+        XCTAssertEqual(flight.scoreboardHeight, 88)
+        XCTAssertEqual(flight.scoreboardRows, .compactPairs)
+        XCTAssertGreaterThanOrEqual(flight.roomRect.height, 80)
+        XCTAssertGreaterThanOrEqual(flight.roomRect.minY, flight.scoreboardRect.maxY)
+
+        let bookSize = CGSize(width: 600, height: 500)
+        let hinge = CGRect(x: 410, y: 0, width: 40, height: bookSize.height)
+        for keyboard in [false, true] {
+            let book = TouchLayout.standard(for: bookSize, keyboardAttached: keyboard, divisions: [hinge])
+            assertFits(book, outside: [hinge])
+            XCTAssertEqual(book.scoreboardRows, .column)
+            XCTAssertEqual(book.scoreboardHeight, 44 + 4 * 22)
+            XCTAssertGreaterThanOrEqual(book.scoreboardRect.minX, hinge.maxX)
+        }
+    }
+
     func testDuoPostOcclusionPaneValidityAndNarrowLaptopDeck() {
         // An occlusion shrinking the lower laptop pane from 160pt to 110pt must
         // fail the 144pt pane gate after occlusion subtraction and fall back cleanly.
@@ -393,12 +438,16 @@ final class TouchZoneTests: XCTestCase {
             for: CGSize(width: 400, height: 450), divisions: [hinge], occlusions: [lowerOcclusion])
         assertFits(collapsedLaptop, outside: [hinge, lowerOcclusion])
 
-        // Narrow split window over a horizontal fold whose deck is < 308 wide
-        // and too short to stack header + pads falls back cleanly without overlap.
+        // Narrow split with a short deck: a single column of counters fits
+        // between both thumb banks, keeping the full room above the fold.
         let narrowHinge = CGRect(x: 0, y: 220, width: 240, height: 20)
         let narrowSplit = TouchLayout.standard(
             for: CGSize(width: 240, height: 450), divisions: [narrowHinge])
         assertFits(narrowSplit, outside: [narrowHinge])
+        XCTAssertEqual(narrowSplit.scoreboardRows, .column)
+        XCTAssertGreaterThanOrEqual(narrowSplit.scoreboardRect.minY, narrowHinge.maxY)
+        XCTAssertGreaterThanOrEqual(narrowSplit.padTop, narrowHinge.maxY)
+        XCTAssertEqual(narrowSplit.roomRect.width, 240, accuracy: 0.001)
 
         // Narrow tall split over a horizontal fold with valid deck height preserves
         // native room aspect ratio instead of stretching vertically.
@@ -408,6 +457,52 @@ final class TouchZoneTests: XCTestCase {
         assertFits(tallNarrowSplit, outside: [tallNarrowHinge])
         XCTAssertEqual(tallNarrowSplit.roomRect.width / tallNarrowSplit.roomRect.height,
                        512 / 322.0, accuracy: 0.001)
+    }
+
+    func testDuoResizingAcrossTheFoldKeepsEveryControlAndInstrumentUsable() {
+        // The window can move across the fold while a flight is running.
+        // Exercise both sides of the thresholds for using one or two panes.
+        let heights: [CGFloat] = [144, 184, 241, 275, 276, 320, 669]
+        let widths: [CGFloat] = [240, 308, 320, 360, 490, 669]
+        for keyboard in [false, true] {
+            for height in heights {
+                for right: CGFloat in [119, 120, 160, 219, 220, 360] {
+                    let hinge = CGRect(x: 320, y: 0, width: 40, height: height)
+                    let size = CGSize(width: hinge.maxX + right, height: height)
+                    let layout = TouchLayout.standard(for: size, displayScale: 3,
+                                                      keyboardAttached: keyboard, divisions: [hinge])
+                    assertFits(layout, outside: [hinge])
+                    XCTAssertGreaterThan(layout.roomRect.height, 0)
+                    if !keyboard { XCTAssertGreaterThanOrEqual(layout.padWidth, 44) }
+                    assertScoreFits(layout)
+                }
+            }
+
+            for width in widths {
+                for deck: CGFloat in [143, 144, 176, 188, 205, 245, 264, 440] {
+                    let hinge = CGRect(x: 0, y: 245, width: width, height: 40)
+                    let size = CGSize(width: width, height: hinge.maxY + deck)
+                    let layout = TouchLayout.standard(for: size, displayScale: 3,
+                                                      keyboardAttached: keyboard, divisions: [hinge])
+                    XCTAssertGreaterThanOrEqual(layout.roomRect.height, 44, "width \(width), deck \(deck)")
+                    XCTAssertTrue(layout.roomRect.intersection(hinge).isEmpty)
+                    XCTAssertTrue(layout.scoreboardRect.intersection(hinge).isEmpty)
+                    if !keyboard { XCTAssertGreaterThanOrEqual(layout.padWidth, 44) }
+                    assertScoreFits(layout)
+                }
+            }
+        }
+    }
+
+    private func assertScoreFits(_ layout: TouchLayout, file: StaticString = #filePath, line: UInt = #line) {
+        let required: CGFloat
+        switch layout.scoreboardRows {
+        case .single: required = 44
+        case .stacked, .compactPairs: required = 88
+        case .pairs, .column: required = 132
+        }
+        XCTAssertGreaterThanOrEqual(layout.scoreboardHeight, required, "\(layout.size)", file: file, line: line)
+        XCTAssertTrue(layout.scoreboardRect.intersection(layout.roomRect).isEmpty, file: file, line: line)
     }
 
     func testAccidentalMidFlightPauseGuards() {
