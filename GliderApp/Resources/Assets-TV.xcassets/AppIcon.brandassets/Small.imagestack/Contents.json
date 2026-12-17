@@ -1,0 +1,17 @@
+{
+  "layers": [
+    {
+      "filename": "Plane.imagestacklayer"
+    },
+    {
+      "filename": "Air.imagestacklayer"
+    },
+    {
+      "filename": "Sky.imagestacklayer"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}

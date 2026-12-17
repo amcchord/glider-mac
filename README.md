@@ -1,9 +1,8 @@
-# Glider for Mac, iPhone, and iPad
+# Glider for Mac, iPhone, iPad, Apple Watch, and Apple TV
 
 A native remake of John Calhoun's classic Macintosh games **Glider PRO**
 and **Glider 4.0**, built in Swift using the original sources, artwork,
-sounds, music, and houses. The Mac, iPhone, iPhone Duo, and iPad apps share
-one game engine.
+sounds, music, and houses. All five platforms share one game engine.
 
 Fly a paper airplane through the rooms of a house — ride the updrafts from
 vents and candles, dodge darts, balloons and paper-shredders, flip switches,
@@ -114,6 +113,22 @@ After losing all gliders, **Continue from this room** starts a practice run.
 Your finished score stays on the board if it qualified. Practice scores
 are not eligible.
 
+### Apple Watch
+
+Hold an arrow or turn the Digital Crown to steer. Slide from an arrow
+to the lightning bolt to energize or the ring to fire a rubber band
+without releasing your direction. Tap the room to pause.
+
+### Apple TV
+
+Use Left and Right on the remote to move, Select to energize, Play/Pause
+to fire and Back to pause. Standard gamepads use the controls above.
+
+Both apps play the bundled houses. Save and exit from Pause to get a
+Continue shortcut. Saves and scores stay on the device; tvOS may reclaim
+local saves when storage is low. House imports are available on Mac,
+iPhone and iPad.
+
 ## Building
 
 Install [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
@@ -140,7 +155,17 @@ xcodebuild -project Glider.xcodeproj -scheme Glider-iOS \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build
 ```
 
-`Tools/testflight.sh` archives the iOS app and uploads it to App Store
+Apple Watch (watchOS 10+) is a standalone app. Apple TV requires tvOS 17+.
+Use the following schemes with their respective simulator runtimes:
+
+```bash
+xcodebuild -project Glider.xcodeproj -scheme Glider-Watch \
+  -destination 'generic/platform=watchOS Simulator' build
+xcodebuild -project Glider.xcodeproj -scheme Glider-TV \
+  -destination 'generic/platform=tvOS Simulator' build
+```
+
+`Tools/testflight.sh` archives only the iOS app and uploads it to App Store
 Connect for TestFlight distribution (requires the team's signing
 credentials); `Tools/notarize.sh` produces a notarized macOS zip.
 
@@ -181,6 +206,7 @@ re-cuts the Glider 4 sprites into PRO sheet layouts.
 - `GliderApp/Sources/iOS` — the iPhone and iPad shell: touch controls, control
   panels, house picker, Files-app import.
 - `GliderApp/Sources/Editor` — the house editor (macOS only).
+- `GliderApp/Sources/Console` — Apple Watch and TV menus, gameplay and controls.
 - `GliderApp/GameAssets` — extracted art, sounds, and houses (committed).
 - `GliderApp/Resources/Licenses` — bundled `GliderPRO-GPLv2.md` and
   `Glider4-MIT.txt` texts displayed in-app.

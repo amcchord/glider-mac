@@ -4,13 +4,61 @@ options:
   deploymentTarget:
     macOS: "14.0"
     iOS: "17.0"
+    watchOS: "10.0"
+    tvOS: "17.0"
   createIntermediateGroups: true
 settings:
   base:
     SWIFT_VERSION: "5.9"
     MARKETING_VERSION: "1.7"
     CURRENT_PROJECT_VERSION: "1"
+targetTemplates:
+  Console:
+    type: application
+    sources:
+      - path: Sources/Console
+      - path: Sources/Engine
+      - path: Sources/Shared
+        excludes: [GameControllerInput.swift]
+      - path: GameAssets
+        type: folder
+        buildPhase: resources
+      - path: Resources/Licenses
+        type: folder
+        buildPhase: resources
+      - path: Resources/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Glider
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: 7PTN7E8EDS
 targets:
+  Glider-Watch:
+    templates: [Console]
+    platform: watchOS
+    sources:
+      - path: Resources/Assets-Watch.xcassets
+    settings:
+      base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        PRODUCT_NAME: GliderWatch
+        PRODUCT_BUNDLE_IDENTIFIER: com.mcchord.glider.watchkitapp
+        INFOPLIST_KEY_WKApplication: YES
+        INFOPLIST_KEY_WKWatchOnly: YES
+        SKIP_INSTALL: NO
+  Glider-TV:
+    templates: [Console]
+    platform: tvOS
+    sources:
+      - path: Sources/Shared/GameControllerInput.swift
+      - path: Resources/Assets-TV.xcassets
+    settings:
+      base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        PRODUCT_NAME: GliderTV
+        PRODUCT_BUNDLE_IDENTIFIER: com.mcchord.glider
   Glider:
     type: application
     platform: macOS
@@ -76,6 +124,28 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_TREAT_WARNINGS_AS_ERRORS: NO
+  GliderWatchUITests:
+    type: bundle.ui-testing
+    platform: watchOS
+    sources:
+      - path: WatchTests
+    dependencies:
+      - target: Glider-Watch
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Glider-Watch
+  GliderTVUITests:
+    type: bundle.ui-testing
+    platform: tvOS
+    sources:
+      - path: TVTests
+    dependencies:
+      - target: Glider-TV
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Glider-TV
   GliderTests:
     type: bundle.unit-test
     platform: macOS
@@ -102,6 +172,20 @@ targets:
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: 7PTN7E8EDS
 schemes:
+  Glider-Watch:
+    build:
+      targets:
+        Glider-Watch: all
+    test:
+      targets:
+        - GliderWatchUITests
+  Glider-TV:
+    build:
+      targets:
+        Glider-TV: all
+    test:
+      targets:
+        - GliderTVUITests
   Glider:
     build:
       targets:

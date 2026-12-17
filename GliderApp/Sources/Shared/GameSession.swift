@@ -174,7 +174,7 @@ final class GameSession: ObservableObject {
             }
         }
         play.isGlider4Era = isGlider4House
-        #if os(iOS)
+        #if os(iOS) || os(tvOS) || os(watchOS)
         play.skipScoreboardRender = true
         #endif
         play.showAirflow = AppSettings.shared.showAirflow
@@ -216,6 +216,9 @@ final class GameSession: ObservableObject {
     /// to start the action.
     func startNewGame() {
         stopTimer()
+        #if DEBUG && (os(watchOS) || os(tvOS))
+        furthestX = 0
+        #endif
         inputMixer.reset()
         MusicPlayer.shared.stop(owner: self)
         sounds.stopAll()
@@ -415,12 +418,20 @@ final class GameSession: ObservableObject {
     private func tick() {
         guard case .playing = phase else { return }
         if play.stepFrame() {
+            #if DEBUG && (os(watchOS) || os(tvOS))
+            furthestX = max(furthestX, Int(play.theGlider.dest.left))
+            #endif
             publishFrame()
             refreshHUDIfNeeded()
         }
     }
 
     #if DEBUG
+    #if os(watchOS) || os(tvOS)
+    // XCTest waits for Crown inertia to settle. The glider can respawn
+    // at x=0 before the test can pause and inspect the flight.
+    private(set) var furthestX = 0
+    #endif
     /// A stable room and long counters for screenshot/layout regression tests.
     func prepareStatusPreview() {
         stopTimer()

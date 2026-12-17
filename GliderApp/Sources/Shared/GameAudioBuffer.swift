@@ -1,5 +1,7 @@
 import AVFAudio
+#if canImport(AudioToolbox)
 import AudioToolbox
+#endif
 
 /// AVAudioPlayerNode plays every scheduled buffer at its connection rate.
 /// Classic house sounds have several different rates, even within one room.
@@ -8,6 +10,29 @@ enum GameAudioBuffer {
     private static let maxFrames: UInt32 = 4_194_304
 
     static func load(_ url: URL) -> AVAudioPCMBuffer? {
+        #if !canImport(AudioToolbox)
+        // watchOS exposes AVFAudio but not ExtAudioFile. Convert the bundled
+        // samples to the same stereo connection rate used by the other shells.
+        guard let file = try? AVAudioFile(forReading: url),
+              file.length > 0, file.length <= Int64(maxFrames) else { return nil }
+        let source = file.processingFormat
+        let capacity = ceil(Double(file.length) * format.sampleRate / source.sampleRate) + 256
+        guard capacity > 0, capacity <= Double(maxFrames),
+              let converter = AVAudioConverter(from: source, to: format),
+              let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: UInt32(capacity)) else { return nil }
+        var error: NSError?
+        let status = converter.convert(to: output, error: &error) { requested, status in
+            guard let chunk = AVAudioPCMBuffer(pcmFormat: source, frameCapacity: requested),
+                  (try? file.read(into: chunk)) != nil, chunk.frameLength > 0 else {
+                status.pointee = .endOfStream
+                return nil
+            }
+            status.pointee = .haveData
+            return chunk
+        }
+        guard status != .error, output.frameLength > 0 else { return nil }
+        return output
+        #else
         var handle: ExtAudioFileRef?
         guard ExtAudioFileOpenURL(url as CFURL, &handle) == noErr, let file = handle else { return nil }
         defer { ExtAudioFileDispose(file) }
@@ -71,5 +96,6 @@ enum GameAudioBuffer {
             }
         }
         return buffer
+        #endif
     }
 }

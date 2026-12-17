@@ -39,7 +39,13 @@ typealias SavedGameState = SavedFlight<House>
 
 struct SavedGameStore {
     static let standard: SavedGameStore = {
-        let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        #if os(tvOS)
+        // tvOS allows local files only in purgeable storage.
+        let location = FileManager.SearchPathDirectory.cachesDirectory
+        #else
+        let location = FileManager.SearchPathDirectory.applicationSupportDirectory
+        #endif
+        let directory = FileManager.default.urls(for: location, in: .userDomainMask)[0]
             .appendingPathComponent("Glider", isDirectory: true)
             .appendingPathComponent("SavedGames", isDirectory: true)
         let store = SavedGameStore(directory: directory)
