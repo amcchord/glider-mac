@@ -38,9 +38,14 @@ extension SavedFlight: Encodable where HouseContents: Encodable {}
 typealias SavedGameState = SavedFlight<House>
 
 struct SavedGameStore {
-    static let standard = Self(directory: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    static let standard: SavedGameStore = {
+        let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Glider", isDirectory: true)
-            .appendingPathComponent("SavedGames", isDirectory: true))
+            .appendingPathComponent("SavedGames", isDirectory: true)
+        let store = SavedGameStore(directory: directory)
+        store.recoverRetiredBundledHouse(defaults: .standard)
+        return store
+    }()
     let directory: URL
 
     /// Lightweight metadata projection used by `hasSave` so existence and
@@ -109,6 +114,34 @@ struct SavedGameStore {
 
     func removeSave(for houseName: String) {
         try? FileManager.default.removeItem(at: url(for: houseName))
+    }
+
+    /// Version 1.6 removed the redundant first part from the bundle. Its
+    /// original file and score board stay untouched for older app versions.
+    func recoverRetiredBundledHouse(defaults: UserDefaults) {
+        let title = "House of the Rising Sun"
+        let oldTitle = title + " 1"
+        let marker = "migratedSave-" + oldTitle
+        guard !defaults.bool(forKey: marker) else { return }
+        let legacyExists = FileManager.default.fileExists(atPath: url(for: oldTitle).path)
+        guard legacyExists || !HighScoreStore.entries(for: oldTitle, defaults: defaults).isEmpty else { return }
+        if legacyExists, !FileManager.default.fileExists(atPath: url(for: title).path) {
+            guard let old = load(houseName: oldTitle),
+                  let raw = AssetStore.bundledGlider4Houses.first(where: { $0.name == title }),
+                  let parts = try? Glider4Bundle.sourceFiles(startingAt: raw.url),
+                  let current = try? Glider4Importer.importHouse(parts.map(\.data), name: title),
+                  Self.housesMatchForLegacyAdoption(old.house, current: current) else { return }
+            do { try save(old, houseName: title) }
+            catch { return } // Retry on next launch; the original is still intact.
+            if let id = defaults.string(forKey: "finishedCheckpoint-" + oldTitle) {
+                defaults.set(id, forKey: "finishedCheckpoint-" + title)
+            }
+        }
+        HighScoreStore.mergeRetiredBoard(from: oldTitle, into: title, defaults: defaults)
+        if defaults.string(forKey: "lastPlayedHouse") == oldTitle, hasSave(for: title) {
+            defaults.set(title, forKey: "lastPlayedHouse")
+        }
+        defaults.set(true, forKey: marker)
     }
 
     /// Earlier versions used just the display title for an external house.
@@ -218,6 +251,23 @@ struct SavedGameStore {
         return rooms.indices.contains(state.roomNumber)
             && Int(rooms[state.roomNumber].suite) != GC.roomIsEmpty
             && rooms.allSatisfy { $0.objects.count == Room.maxObjects && $0.tiles.count == Room.numTiles }
+    }
+
+    /// Before 1.6 an opened Part 2 could be saved as a standalone house.
+    /// Match the complete suffix, not just a common first-room name, before
+    /// rebasing its checkpoint onto the full chain and shared room metadata.
+    static func realignContinuation(_ state: inout SavedGameState, using current: House,
+                                    metadata: [Glider4Importer.RoomMetadata]) {
+        let count = state.house.rooms.count
+        let offset = current.rooms.count - count
+        guard offset > 0, metadata.indices.contains(offset), metadata[offset].localRoomNumber == 1 else { return }
+        func matches(_ a: Room, _ b: Room) -> Bool {
+            a.name == b.name && a.background == b.background && a.tiles == b.tiles
+        }
+        guard !current.rooms.prefix(count).elementsEqual(state.house.rooms, by: matches),
+              current.rooms.suffix(count).elementsEqual(state.house.rooms, by: matches) else { return }
+        state.house.rooms.insert(contentsOf: current.rooms.prefix(offset), at: 0)
+        state.roomNumber += offset
     }
 
     /// Carries mutable room/object state from a saved house onto the current

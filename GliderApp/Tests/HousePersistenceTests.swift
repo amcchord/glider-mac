@@ -227,6 +227,63 @@ final class HousePersistenceTests: XCTestCase {
         XCTAssertTrue(saves.hasSave(for: old.storageKey))
     }
 
+    func testRetiredDuplicateHouseRecoversProgressOnceWithoutReplacingANewerBoard() throws {
+        let title = "House of the Rising Sun"
+        let oldTitle = title + " 1"
+        let source = try XCTUnwrap(AssetStore.bundledGlider4Houses.first { $0.name == title })
+        let old = HouseBundle(name: oldTitle, url: source.url).resolvingGlider4()
+        let previous = try XCTUnwrap(GameSession(bundle: old, savedGames: saves, defaults: defaults))
+        previous.startNewGame()
+        previous.beginPlay()
+        previous.play.theScore = 3_000_000
+        XCTAssertTrue(previous.saveGame())
+        previous.quitGame()
+        previous.renamePendingHighScore("Returning")
+        let current = try XCTUnwrap(GameSession(bundle: source.resolvingGlider4(), savedGames: saves, defaults: defaults))
+        current.startNewGame()
+        current.beginPlay()
+        current.play.theScore = 4_000_000
+        current.quitGame()
+        current.renamePendingHighScore("New")
+        let existing = HighScoreStore.entries(for: title, defaults: defaults)
+        saves.recoverRetiredBundledHouse(defaults: defaults)
+        XCTAssertTrue(saves.hasSave(for: oldTitle))
+        XCTAssertEqual(saves.load(houseName: title)?.score, 3_000_000)
+        XCTAssertEqual(saves.load(houseName: title)?.highScoreEligible, false)
+        XCTAssertEqual(defaults.string(forKey: "lastPlayedHouse"), title)
+        let merged = HighScoreStore.entries(for: title, defaults: defaults)
+        XCTAssertEqual(merged.prefix(2).map(\.playerName), ["New", "Returning"])
+        XCTAssertEqual(merged.count, min(existing.count + 1, HighScoreStore.maximumEntries))
+        XCTAssertEqual(merged.dropFirst(2).map(\.id), existing.dropFirst().prefix(merged.count - 2).map(\.id))
+        saves.removeSave(for: title)
+        saves.recoverRetiredBundledHouse(defaults: defaults)
+        XCTAssertFalse(saves.hasSave(for: title), "Retiring a resumed flight must not restore the old one again")
+    }
+
+    func testStandalonePartTwoSaveReturnsToItsRoomInTheFullHouse() throws {
+        let source = try XCTUnwrap(AssetStore.bundledGlider4Houses.first { $0.name == "The House 2" })
+        let partial = try Glider4Bundle.makeBundle(from: Data(contentsOf: source.url), name: source.name)
+        let legacy = try XCTUnwrap(GameSession(bundle: partial, savedGames: saves, defaults: defaults))
+        legacy.startNewGame()
+        legacy.beginPlay()
+        legacy.play.theScore = 786
+        legacy.play.rt.house.rooms[0].visited = 1
+        XCTAssertEqual(legacy.play.rt.house.rooms.count, 23)
+        XCTAssertTrue(legacy.saveGame())
+        legacy.togglePause()
+
+        let restored = try XCTUnwrap(GameSession(bundle: source.resolvingGlider4(), savedGames: saves, defaults: defaults))
+        XCTAssertTrue(restored.resumeSavedGame())
+        restored.togglePause()
+        XCTAssertEqual(restored.play.rt.house.rooms.count, 63)
+        XCTAssertEqual(restored.play.thisRoomNumber, 40)
+        XCTAssertEqual(restored.play.thisRoom.name.string, "Welcome to Part 2!")
+        XCTAssertEqual(restored.play.thisRoom.visited, 1)
+        XCTAssertEqual(restored.play.theScore, 786)
+        XCTAssertTrue(restored.saveGame())
+        XCTAssertEqual(saves.load(houseName: source.storageKey)?.roomNumber, 40)
+    }
+
     func testG4CheckpointRestoresEntranceClockAndPracticeEligibility() throws {
         let bundle = try classic().resolvingGlider4()
         let session = try XCTUnwrap(GameSession(bundle: bundle, savedGames: saves, defaults: defaults))
