@@ -177,7 +177,15 @@ final class GamePlay {
     var g4EnteredLeft = true
     var g4BonusPauseFrames = 0
     var g4BonusText = ""
+    private var g4BonusRoomName = ""
     var g4RoomsPassed = 0
+
+    /// The next room can be ready before its first frame is visible.
+    var displayedRoomName: String {
+        if isGlider4Era, g4BonusPauseFrames > 0 { return g4BonusRoomName }
+        guard rt.house.rooms.indices.contains(thisRoomNumber) else { return "" }
+        return thisRoom.name.string
+    }
 
     // Pending Glider 4 stair trip: 0 none, 1 ascending, 2 descending. Set
     // when a stair transport fires, consumed on arrival in the next room.
@@ -683,9 +691,10 @@ final class GamePlay {
         }
         theScore += timeBonus
         displayedScore = theScore
-        onScoreChanged()
         g4BonusText = "Time Bonus = \(timeBonus)"
+        g4BonusRoomName = thisRoom.name.string
         g4BonusPauseFrames = 16
+        onScoreChanged()
         // Stamp the time-bonus overlay onto the outgoing room currently in finalMap.
         drawGlider4TimeBonus()
     }
@@ -765,9 +774,7 @@ final class GamePlay {
             onRoomTransition(true)  // kKickGameScoreMode
         }
         readyLevel()
-        if !isGlider4Era || g4BonusPauseFrames == 0 {
-            renderFrame()
-        }
+        renderFrame()
     }
 
     func transportRoomToRoom(_ glider: Glider) {
@@ -817,9 +824,7 @@ final class GamePlay {
         if !sameRoom || isStairTrip {
             readyLevel()
         }
-        if !isGlider4Era || g4BonusPauseFrames == 0 {
-            renderFrame()
-        }
+        renderFrame()
     }
 
     func moveDuctToDuct(_ glider: Glider) {

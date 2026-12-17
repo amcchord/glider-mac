@@ -510,12 +510,13 @@ extension GamePlay {
             hotSpots[hotIndex].isOn = false
         case ObjectWhat.invisBonus:
             if isGlider4Era {
-                guard hotSpots[hotIndex].isOn else { return }
+                // SetRoomState writes trickIt's zero amount back to the
+                // house just like paper, clocks, batteries and bands.
+                guard setObjectState(room: thisRoomNumber, object: objectNum, action: 0, local: whoLinked) else { return }
                 let points = bonusPoints(object)
                 playSound(Snd.bird, 812)
                 addFlyingPoint(bounds, points: points, hVel: glider.hVel / 2, vVel: glider.vVel / 2)
                 theScore += points
-                hotSpots[hotIndex].isOn = false
                 return
             }
             var points = 0
@@ -689,12 +690,11 @@ extension GamePlay {
         guard g4AirOut else { return }
         g4AirOut = false
         playSound(Snd.blowerOn, 701)
-        for i in hotSpots.indices {
-            let master = masterObjects[hotSpots[i].who]
-            guard master.roomNum == thisRoomNumber, let what = master.theObject?.what else { continue }
-            if what == ObjectWhat.floorVent || what == ObjectWhat.ceilingVent || what == ObjectWhat.ceilingBlower {
-                hotSpots[i].isOn = true
-            }
+        for local in masterObjects.indices {
+            let master = masterObjects[local]
+            guard master.roomNum == thisRoomNumber, master.theObject?.isGlider4Vent == true else { continue }
+            _ = setObjectState(room: thisRoomNumber, object: master.objectNum, action: GC.forceOn,
+                               local: local, playBlowerSound: false)
         }
         drawAirflowIfVisible()
         restoreWorkMap()

@@ -1,5 +1,11 @@
 import Foundation
 
+extension HouseObject {
+    var isGlider4Vent: Bool {
+        what == ObjectWhat.floorVent || what == ObjectWhat.ceilingVent || what == ObjectWhat.ceilingBlower
+    }
+}
+
 /// Glider 4 rules that cannot be expressed by a PRO object alone. The
 /// source is G-PlayUtils ExtractEventRects / ResetAnimate and G-PlayActive.
 extension GamePlay {
@@ -8,17 +14,17 @@ extension GamePlay {
         g4FanShift = 0
         g4AirOut = false
         guard isGlider4Era else { return }
-        if rt.glider4Rooms.indices.contains(thisRoomNumber),
-           let condition = rt.glider4Rooms[thisRoomNumber].conditionCode {
-            g4AirOut = condition == 1
-        } else {
-            // Legacy converted bundles encode airOut in each vent's initial state.
-            g4AirOut = thisRoom.objects.contains { object in
-                guard let object,
-                      [ObjectWhat.floorVent, ObjectWhat.ceilingVent, ObjectWhat.ceilingBlower].contains(object.what),
-                      case let .blower(_, _, initial, _, _, _) = object.data else { return false }
-                return initial == 0
+        // SetRoomState clears conditionCode when a thermostat restores air.
+        // Converted houses store that mutable state on the vents; the
+        // sidecar stays at its authored setting, even after restoring a save.
+        for case let object? in thisRoom.objects where object.isGlider4Vent {
+            if case let .blower(_, _, _, state, _, _) = object.data {
+                g4AirOut = state == 0
+                return
             }
+        }
+        if rt.glider4Rooms.indices.contains(thisRoomNumber) {
+            g4AirOut = rt.glider4Rooms[thisRoomNumber].conditionCode == 1
         }
     }
 
@@ -116,11 +122,8 @@ extension GamePlay {
                 right: Int16(clamping: original.amount)
             ).normalized
             action = GC.pushItRight
-        case 16, 17, 20, 21:
+        case 16, 17, 19, 20, 21:
             action = GC.rewardIt
-        case 19:
-            action = GC.rewardIt
-            enabled = original.amount > 0
         case 24, 26, 28:
             if original.objectIs == 28, case let .switchObj(_, _, link, _, _) = object.data, link == -1 {
                 return -1

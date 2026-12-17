@@ -102,7 +102,7 @@ final class Glider4AccuracyTests: XCTestCase {
         XCTAssertFalse(play.gameOver)
     }
 
-    func testThermostatRestoresOnlyThisVisitsAirAndSoundsOnce() throws {
+    func testThermostatStaysOnUntilNewGameAndSoundsOnce() throws {
         let play = try fixture([
             .init(objectIs: 8, bounds: QDRect(x: 100, y: 310, width: 40, height: 8), amount: 40),
             .init(objectIs: 9, bounds: QDRect(x: 300, y: 24, width: 40, height: 8), amount: 180),
@@ -114,16 +114,22 @@ final class Glider4AccuracyTests: XCTestCase {
             play.hotSpots.filter { $0.action == GC.liftIt || $0.action == GC.dropIt }.map(\.isOn)
         }
         XCTAssertEqual(vents(), [false, false])
+        let original = play.rt.house
         play.stepFrame()
         XCTAssertEqual(vents(), [true, true])
         XCTAssertEqual(sounds.filter { $0 == Snd.blowerOn }.count, 1)
         play.showAirflow = true
         XCTAssertEqual(vents(), [true, true], "Changing Show Air must not reset the room")
+        play.rt.house = SavedGameStore.upgradeHouseState(play.rt.house, using: original)
         play.drawLocale()
-        XCTAssertEqual(vents(), [false, false], "Entering the room again restores its air-out condition")
+        XCTAssertEqual(vents(), [true, true], "SetRoomState clears airOut for later visits")
+        play.stepFrame()
+        XCTAssertEqual(sounds.filter { $0 == Snd.blowerOn }.count, 1)
+        play.newGame()
+        XCTAssertEqual(vents(), [false, false], "Starting over restores the authored air outage")
     }
 
-    func testReturningRearmsTrickButNotPaper() throws {
+    func testReturningCannotCollectTrickOrPaperTwice() throws {
         let play = try fixture([
             .init(objectIs: 19, bounds: QDRect(x: 210, y: 160, width: 36, height: 35), amount: 150),
             .init(objectIs: 17, bounds: QDRect(x: 210, y: 160, width: 36, height: 35), amount: 250),
@@ -136,8 +142,10 @@ final class Glider4AccuracyTests: XCTestCase {
         XCTAssertEqual(play.theScore, 400)
         play.drawLocale()
         play.stepFrame()
-        XCTAssertEqual(play.theScore, 550)
-        XCTAssertEqual(sounds.filter { $0 == Snd.bird }.count, 2)
+        XCTAssertEqual(play.theScore, 400)
+        XCTAssertEqual(sounds.filter { $0 == Snd.bird }.count, 1)
+        play.newGame()
+        XCTAssertEqual(play.hotSpots.filter { $0.action == GC.rewardIt && $0.isOn }.count, 2)
     }
 
     func testPickupCaptionShowsHouseAmountInsteadOfPROPointsArt() throws {
@@ -154,16 +162,17 @@ final class Glider4AccuracyTests: XCTestCase {
         XCTAssertNil(play.g4PickupCaption)
     }
 
-    func testLegacyCollectedTrickRearmsFromOriginalRoomRecord() throws {
+    func testSavedCollectedTrickStaysSpentAfterUpgrade() throws {
         let play = try fixture([.init(objectIs: 19,
             bounds: QDRect(x: 210, y: 160, width: 36, height: 35), amount: 175)])
-        // Old releases persisted this visit-only bonus as a collected PRO prize.
+        let original = play.rt.house
         let spot = try XCTUnwrap(play.hotSpots.first { $0.action == GC.rewardIt })
         let slot = play.masterObjects[spot.who].objectNum
         XCTAssertTrue(play.setObjectState(room: 0, object: slot, action: 0, local: spot.who))
+        play.rt.house = SavedGameStore.upgradeHouseState(play.rt.house, using: original)
         play.readyLevel()
         play.stepFrame()
-        XCTAssertEqual(play.theScore, 175)
+        XCTAssertEqual(play.theScore, 0)
     }
 
     func testLightSwitchUsesTheHouseRectangleAndStaysOnAfterReturning() throws {

@@ -284,7 +284,13 @@ final class Glider4ImportTests: XCTestCase {
 
         play.input.rightHeld = true
         var scoreAtExit = -1
+        let outgoingName = play.displayedRoomName
+        let roomSample = QDRect(x: 0, y: 140, width: GC.roomWide, height: 150)
+        var outgoing: [UInt8] = []
         for _ in 0..<900 {
+            if play.theGlider.dest.left > 500 {
+                outgoing = pixels(play.finalMap, in: roomSample)
+            }
             play.stepFrame()
             if play.thisRoomNumber != 0 {
                 scoreAtExit = play.theScore
@@ -295,14 +301,62 @@ final class Glider4ImportTests: XCTestCase {
         // Room 1 pays 500 (CalcRoomScore) plus a time bonus of
         // (256 - loops) x 1; crossing takes well under 256 frames.
         XCTAssertGreaterThan(scoreAtExit, 500, "Time bonus was not awarded")
-        XCTAssertGreaterThan(play.g4BonusPauseFrames, 0, "Time bonus box is not showing")
+        XCTAssertEqual(play.g4BonusPauseFrames, 16)
+        XCTAssertNotEqual(play.thisRoom.name.string, outgoingName)
+        XCTAssertEqual(play.displayedRoomName, outgoingName)
+        XCTAssertFalse(outgoing.isEmpty)
+        XCTAssertTrue(pixels(play.finalMap, in: roomSample) == outgoing,
+                      "CheckForTimeBonus draws over the departing room")
         dumpFrame(play, "/tmp/glider4-timebonus.png")
+        play.showAirflow.toggle()
+        for _ in 0..<15 { play.stepFrame() }
+        XCTAssertEqual(play.displayedRoomName, outgoingName)
+        XCTAssertTrue(pixels(play.finalMap, in: roomSample) == outgoing,
+                      "The frame must stay frozen even if Show Air changes")
+        play.stepFrame()
+        XCTAssertEqual(play.displayedRoomName, play.thisRoom.name.string)
+        XCTAssertFalse(pixels(play.finalMap, in: roomSample) == outgoing)
+        XCTAssertEqual(play.theScore, scoreAtExit)
 
         // Re-entering and leaving the first room again must not pay twice.
         play.forceThisRoom(0)
         let after = play.theScore
         play.glider4RoomExit(side: 0)
         XCTAssertEqual(play.theScore, after, "Room paid its visit score twice")
+    }
+
+    func testTimeBonusPreservesLastClockPickupFrameAndScore() throws {
+        let play = try makeTheHouseSession().play
+        play.newGame()
+        play.flagGliderNormal(play.theGlider)
+        let clock = try XCTUnwrap(play.hotSpots.first {
+            play.masterObjects[$0.who].theObject?.what == ObjectWhat.yellowClock
+        })
+        let glider = play.theGlider
+        glider.dest = QDRect(x: Int(clock.bounds.left), y: Int(clock.bounds.top),
+                             width: GC.gliderWide, height: GC.gliderHigh)
+        glider.whole = glider.dest
+        play.stepFrame()
+        let pickup = try XCTUnwrap(play.g4PickupCaption)
+        XCTAssertGreaterThan(pickup.amount, 0)
+        let sample = QDRect(x: Int(glider.dest.left) - 10, y: Int(glider.dest.top),
+                            width: 90, height: 90)
+        let lastFrame = pixels(play.finalMap, in: sample)
+        XCTAssertFalse(lastFrame.isEmpty)
+
+        glider.dest.offset(dh: 501 - Int(glider.dest.left), dv: 0)
+        glider.whole = glider.dest
+        play.stepFrame()
+        XCTAssertEqual(play.thisRoomNumber, 1)
+        XCTAssertTrue(pixels(play.finalMap, in: sample) == lastFrame)
+        XCTAssertEqual(play.displayedScore, pickup.amount + 500 + 254)
+        for _ in 0..<16 { play.stepFrame() }
+        XCTAssertEqual(play.theScore, pickup.amount + 500 + 254)
+        play.forceThisRoom(0)
+        play.readyLevel()
+        XCTAssertFalse(play.hotSpots.contains {
+            $0.isOn && play.masterObjects[$0.who].theObject?.what == ObjectWhat.yellowClock
+        })
     }
 
     func testDarkRoomsAndAirOutRooms() throws {
@@ -384,6 +438,14 @@ final class Glider4ImportTests: XCTestCase {
         XCTAssertNotEqual(
             thermostatWithAir, thermostatWithoutAir,
             "Air was not drawn when the thermostat restored it")
+        play.forceThisRoom(0)
+        play.readyLevel()
+        play.forceThisRoom(28)
+        play.readyLevel()
+        play.showAirflow = true
+        XCTAssertTrue(play.hotSpots.contains { $0.bounds == dormantAir.bounds && $0.isOn })
+        XCTAssertTrue(pixels(play.backMap, in: dormantAir.bounds) == thermostatWithAir,
+                      "Room 29 must still have air after returning")
     }
 
     func testGlider4GreaseUsesPascalGeometryAndRestsWithoutJitter() throws {
