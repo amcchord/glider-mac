@@ -1248,7 +1248,20 @@ extension GamePlay {
             theGlider.tipped = false
         }
 
-        if input.batteryHeld, batteryTotal != 0, theGlider.mode == GC.gliderNormal {
+        // PRO reads both items here. Glider 4 checks Fire then Energize
+        // after collecting rewards and before MoveGlider.
+        guard !isGlider4Era else { return }
+        guard theGlider.mode == GC.gliderNormal else {
+            batteryWasEngaged = false
+            theGlider.fireHeld = false
+            return
+        }
+        getBatteryInput()
+        getBandInput()
+    }
+
+    func getBatteryInput() {
+        if input.batteryHeld, batteryTotal != 0 {
             if batteryTotal > 0 {
                 doBatteryEngaged(theGlider)
             } else {
@@ -1257,8 +1270,10 @@ extension GamePlay {
         } else {
             batteryWasEngaged = false
         }
+    }
 
-        if input.bandHeld, bandsTotal > 0, theGlider.mode == GC.gliderNormal {
+    func getBandInput() {
+        if input.bandHeld, bandsTotal > 0 {
             // Glider 4 gates firing on "is a band already in the air"
             // (bandBorne) rather than on a fresh key press, so holding the
             // fire control keeps launching bands as each one flies off.

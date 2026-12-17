@@ -491,8 +491,15 @@ final class GamePlay {
         handleTelephone()
         handleDynamics()
         if !gameOver {
+            // G-PlayActive Coordinate tests lifeNormal before SearchRects.
+            // Its GetInput can use items collected in that same search.
+            let glider4Flight = isGlider4Era && theGlider.mode == GC.gliderNormal
             getInput()
             handleInteraction()
+            if glider4Flight, !gameOver {
+                getBandInput()
+                getBatteryInput()
+            }
         }
         handleTriggers()
         if !isGlider4Era { handleBands() }
