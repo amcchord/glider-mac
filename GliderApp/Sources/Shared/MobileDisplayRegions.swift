@@ -10,6 +10,9 @@ struct MobileDisplayRegions {
     }
 
     private(set) var bounds: CGRect
+    // A clipped fold can shrink bounds to a pane. Safe-area insets remain
+    // relative to the original window, not to that pane.
+    private let windowWidth: CGFloat
     private(set) var panes: Panes?
     let occlusions: [CGRect]
 
@@ -30,26 +33,13 @@ struct MobileDisplayRegions {
     func preferredPane(safeEdgeInsets: TouchEdgeInsets) -> CGRect {
         let base = preferredPane
         guard !base.isEmpty else { return base }
-        let leadingCovered = safeEdgeInsets.leading > 0 && occlusions.contains {
-            !$0.isEmpty && $0.minX < safeEdgeInsets.leading
-        }
-        let trailingCovered = safeEdgeInsets.trailing > 0 && occlusions.contains {
-            !$0.isEmpty && $0.maxX > bounds.width - safeEdgeInsets.trailing
-        }
-        let leftInset: CGFloat
-        if leadingCovered {
-            leftInset = 0
-        } else {
-            leftInset = safeEdgeInsets.leading
-        }
-        let rightInset: CGFloat
-        if trailingCovered {
-            rightInset = 0
-        } else {
-            rightInset = safeEdgeInsets.trailing
-        }
-        let left = max(base.minX, leftInset)
-        let right = min(base.maxX, bounds.width - rightInset)
+        let leftEdge = safeEdgeInsets.leading
+        let rightEdge = windowWidth - safeEdgeInsets.trailing
+        let covered = occlusions.map { $0.intersection(bounds) }.filter { !$0.isEmpty }
+        var left = max(base.minX, leftEdge)
+        var right = min(base.maxX, rightEdge)
+        if covered.contains(where: { $0.minX < leftEdge }) { left = base.minX }
+        if covered.contains(where: { $0.maxX > rightEdge }) { right = base.maxX }
         if right <= left {
             return base
         }
@@ -57,6 +47,7 @@ struct MobileDisplayRegions {
     }
 
     init(size: CGSize, divisions: [CGRect] = [], occlusions: [CGRect] = []) {
+        windowWidth = size.width
         bounds = CGRect(origin: .zero, size: size)
         self.occlusions = occlusions
         for division in divisions {
