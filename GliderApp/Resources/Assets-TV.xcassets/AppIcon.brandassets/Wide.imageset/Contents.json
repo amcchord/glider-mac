@@ -1,12 +1,12 @@
 {
   "images": [
     {
-      "filename": "Wide1.svg",
+      "filename": "Wide1.png",
       "idiom": "tv",
       "scale": "1x"
     },
     {
-      "filename": "Wide2.svg",
+      "filename": "Wide2.png",
       "idiom": "tv",
       "scale": "2x"
     }
