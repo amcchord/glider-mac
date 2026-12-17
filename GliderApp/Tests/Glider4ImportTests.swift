@@ -521,12 +521,12 @@ final class Glider4ImportTests: XCTestCase {
             XCTAssertEqual(play.dinahs[idx].position, 10, "Kettle steam must last exactly 10 frames")
             XCTAssertEqual(play.theGlider.dest, safeSteamRect, "Kettle steam must not push a fading-in glider")
 
-            // Normal flight inside the steam zone gets (-7, -7) push.
+            // MoveGlider adds one pixel of gravity to steamIt's (-7, -7).
             play.flagGliderNormal(play.theGlider)
             play.theGlider.dest = safeSteamRect
             play.theGlider.whole = safeSteamRect
             play.stepFrame()
-            XCTAssertEqual(play.theGlider.vVel, -7, "Steam did not lift the glider at -7")
+            XCTAssertEqual(play.theGlider.vVel, -6, "Steam must lift six pixels after gravity")
             XCTAssertEqual(play.theGlider.hVel, -7, "Steam did not push the glider left at -7")
 
             // Energize right (+16) composes additively with steam (-7) -> hVel == +9.
@@ -538,7 +538,7 @@ final class Glider4ImportTests: XCTestCase {
             play.input.batteryHeld = true
             play.stepFrame()
             XCTAssertEqual(play.theGlider.hVel, 9, "Energize must compose additively with kettle steam (16 - 7 = 9)")
-            XCTAssertEqual(play.theGlider.vVel, -7)
+            XCTAssertEqual(play.theGlider.vVel, -6)
             play.input.rightHeld = false
             play.input.batteryHeld = false
 
@@ -550,13 +550,13 @@ final class Glider4ImportTests: XCTestCase {
                 play.stepFrame()
             }
 
-            // Frame 10 is the final active steam frame (position == 1, still pushes -7, -7).
+            // Frame 10 is the final active steam frame (position == 1).
             play.flagGliderNormal(play.theGlider)
             play.theGlider.dest = safeSteamRect
             play.theGlider.whole = safeSteamRect
             play.stepFrame()
             XCTAssertEqual(play.dinahs[idx].position, 1, "Frame 10 must be the final active steam frame")
-            XCTAssertEqual(play.theGlider.vVel, -7, "Frame 10 must still apply kettle steam lift")
+            XCTAssertEqual(play.theGlider.vVel, -6, "Frame 10 must still apply kettle steam lift")
             XCTAssertEqual(play.theGlider.hVel, -7, "Frame 10 must still apply kettle steam push")
 
             // Frame 11 ends the burst (position -> 0) and no longer pushes the glider.

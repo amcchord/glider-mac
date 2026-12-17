@@ -19,7 +19,9 @@ extension GamePlay {
             // It is inset 10 px horizontally and 5 vertically. PRO's
             // optional "scrutinize" rectangle is a different 5 px rule.
             glideBounds.left += 10
-            glideBounds.top += 5
+            // Burning extends only destRect for the flame art. Pascal's
+            // separate touchRect still covers the 20-pixel paper body.
+            glideBounds.top = glideBounds.bottom - Int16(GC.gliderHigh) + 5
             glideBounds.right -= 10
             glideBounds.bottom -= 5
             // SearchRects calls QuickDraw SectRect: edges alone do not overlap.
@@ -535,11 +537,12 @@ extension GamePlay {
                 addSparkle(bounds)
                 stopStar(where_: thisRoomNumber, who: objectNum)
                 numStarsRemaining -= 1
+                // The final HUD snapshot must include the winning star.
+                theScore += GC.starPoints
                 if numStarsRemaining <= 0 {
                     flagGameOver(.wonHouse)
                 }
                 redrawAllGrease()
-                theScore += GC.starPoints
             }
             hotSpots[hotIndex].isOn = false
         case ObjectWhat.helium:
@@ -844,7 +847,8 @@ extension GamePlay {
                 if glider.mode == GC.gliderNormal, Int(glider.dest.bottom) > threshold {
                     flagGliderBurning(glider)
                 }
-                glider.vDesiredVel = -7
+                // MoveGlider adds one pixel of gravity to the raw lift.
+                glider.vDesiredVel = Self.kFloorVentLift
             } else if glider.mode != GC.gliderBurning, glider.mode != GC.gliderFadingOut {
                 if foilTotal > 0 || glider.mode == GC.gliderLosingFoil {
                     glider.vDesiredVel = Self.kFloorVentLift
@@ -1005,11 +1009,11 @@ extension GamePlay {
 
     /// Glider 4 steamIt (G-PlayActive.p:561-565): runs inside the SearchRects
     /// flight-mode window after getInput so Energize composes additively with
-    /// kettle steam (-7 horizontal, -7 vertical) and non-flight modes are unaffected.
+    /// kettle steam (-7 horizontal, -6 after gravity) and non-flight modes are unaffected.
     private func applyGlider4KettleSteam() {
         for dinah in dinahs where dinah.type == ObjectWhat.coffee && dinah.position > 0 {
             if sectGlider(theGlider, dinah.dest, false) {
-                theGlider.vDesiredVel = -7
+                theGlider.vDesiredVel = Self.kFloorVentLift
                 g4FanShift = -7
             }
         }

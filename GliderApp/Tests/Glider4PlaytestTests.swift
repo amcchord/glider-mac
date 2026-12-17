@@ -84,19 +84,21 @@ final class Glider4PlaytestTests: XCTestCase {
         play.bandsTotal = 10
         play.theGlider.facingRight = true
 
+        let origin = play.theGlider.dest
         play.input.bandHeld = true
         play.stepFrame()
+        play.input.bandHeld = false
         guard play.bands.count == 1 else {
             XCTFail("Fire launched \(play.bands.count) bands, expected 1")
             return
         }
         let launch = play.bands[0].dest
-        // Launched from the nose, then advanced by the same frame's band
-        // step, so it sits exactly one hop out.
-        XCTAssertEqual(Int(launch.left), Int(play.theGlider.dest.right) + 16,
+        // Coordinate moves an existing shot before GetInput launches a new one.
+        XCTAssertEqual(launch.left, origin.right,
                        "Glider 4 launches the band from the nose")
         XCTAssertEqual(launch.width, 16)
-        XCTAssertEqual(Int(launch.top), Int(play.theGlider.dest.top) + 6,
+        XCTAssertEqual(launch.height, 7)
+        XCTAssertEqual(Int(launch.top), Int(origin.top) + 6,
                        "Glider 4 bands leave the nose 6 px down")
 
         var lastTop = Int(launch.top)
@@ -125,18 +127,11 @@ final class Glider4PlaytestTests: XCTestCase {
         play.theGlider.facingRight = true
 
         play.input.bandHeld = true
-        var launches = 0
-        var wasEmpty = true
         for _ in 0..<120 {
             play.stepFrame()
-            if wasEmpty, !play.bands.isEmpty {
-                launches += 1
-            }
             XCTAssertLessThanOrEqual(play.bands.count, 1, "Glider 4 allows one band in flight")
-            wasEmpty = play.bands.isEmpty
         }
-        XCTAssertGreaterThan(launches, 2, "Holding fire should keep launching bands")
-        XCTAssertLessThan(play.bandsTotal, 10, "Bands should be spent")
+        XCTAssertGreaterThan(10 - play.bandsTotal, 2, "Holding fire should keep launching bands")
     }
 
     /// Firing must not shove the glider backwards: PRO's recoil would make

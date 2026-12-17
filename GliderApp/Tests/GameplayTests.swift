@@ -546,6 +546,29 @@ final class GameplayTests: XCTestCase {
         XCTAssertEqual(play.displayedScore, 9000, "Winning must snap displayedScore to theScore")
     }
 
+    func testWinningStarIsIncludedInTheLastDisplayedScore() {
+        let star = HouseObject(what: ObjectWhat.star, data: .bonus(
+            topLeft: QDPoint(v: 150, h: 210), length: 0, points: 0, state: 1, initial: 1))
+        let play = makeSyntheticPROPlay(rooms: [makeEmptyPRORoom(name: "Finish", objects: [(0, star)])])
+        play.newGame()
+        play.theScore = 1500
+        play.displayedScore = 500
+        play.flagGliderNormal(play.theGlider)
+        play.theGlider.dest = QDRect(x: 200, y: 150, width: GC.gliderWide, height: GC.gliderHigh)
+        play.theGlider.whole = play.theGlider.dest
+        var finalScore: Int?
+        play.onGameOver = { _, score in finalScore = score }
+        play.stepFrame()
+        XCTAssertTrue(play.gameOver)
+        XCTAssertEqual(play.numStarsRemaining, 0)
+        XCTAssertEqual(play.theScore, 6500)
+        XCTAssertEqual(play.displayedScore, 6500)
+        XCTAssertEqual(play.scoreboardSignature?.displayedScore, 6500)
+        for _ in 0..<16 { play.stepFrame() }
+        XCTAssertEqual(finalScore, 6500)
+        XCTAssertEqual(play.displayedScore, finalScore)
+    }
+
     func testPROSwitchTogglingVentRefreshesShowAirOverlay() throws {
         let room0Combo = Int16(HouseRuntime.mergeFloorSuite(floor: GC.numUndergroundFloors, suite: 0))
         let room = makeEmptyPRORoom(name: "AirRefresh", floor: 0, suite: 0, objects: [
