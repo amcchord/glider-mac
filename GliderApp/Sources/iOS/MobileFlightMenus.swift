@@ -112,16 +112,19 @@ private struct CompactFlightSetting: View {
     var body: some View {
         Button { isOn.toggle() } label: {
             HStack(spacing: 5) {
-                Image(systemName: symbol)
-                    .font(.caption.weight(.semibold))
-                    .accessibilityHidden(true)
-                Text(title)
-                    .font(.caption.weight(.semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 5) {
+                        Image(systemName: symbol).accessibilityHidden(true)
+                        Text(title)
+                    }
+                    .fixedSize()
+                    Text(title).fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.caption.weight(.semibold))
                 Spacer(minLength: 2)
                 Text(stateLabel)
                     .font(.system(.caption2, design: .monospaced).weight(.bold))
+                    .fixedSize()
                     .padding(.horizontal, 7).padding(.vertical, 4)
                     .background(stateColor, in: RoundedRectangle(cornerRadius: 3))
             }
@@ -289,8 +292,11 @@ struct MobileFlightMenus: View {
     }
 
     private var pausePanel: some View {
+        // The compact actions fit in two 245-point columns. Keeping them
+        // stacked pushes the settings off the bottom of a short cover screen.
         FlightDialog(title: "Flight paused",
-                     subtitle: session.bundle.name + " · " + session.play.thisRoom.name.string) { wide in
+                     subtitle: session.bundle.name + " · " + session.play.displayedRoomName,
+                     twoColumnWidth: 550) { wide in
             let compactWide = wide && !typeSize.isAccessibilitySize
             let compactPortrait = !wide && !typeSize.isAccessibilitySize
             let pair = pairedButtonsLayout

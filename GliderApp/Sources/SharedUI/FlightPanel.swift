@@ -64,8 +64,14 @@ struct FlightAction: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 8) {
-                if let symbol { Image(systemName: symbol).accessibilityHidden(true) }
+            ViewThatFits(in: .horizontal) {
+                if let symbol {
+                    HStack(spacing: 8) {
+                        Image(systemName: symbol).accessibilityHidden(true)
+                        Text(title)
+                    }
+                    .fixedSize()
+                }
                 Text(title).fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity)
@@ -112,6 +118,7 @@ struct FlightDialog<Content: View>: View {
     let title: String
     var subtitle: String = ""
     var maxWidth: CGFloat = 760
+    var twoColumnWidth: CGFloat = 620
     var onClose: (() -> Void)? = nil
     @ViewBuilder var content: (_ wide: Bool) -> Content
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -134,8 +141,8 @@ struct FlightDialog<Content: View>: View {
             #else
             let pane = CGRect(origin: .zero, size: geo.size)
             #endif
-            let width = min(maxWidth, pane.width - 32)
-            let wide = width >= 620 && !typeSize.isAccessibilitySize
+            let width = max(1, min(maxWidth, pane.width - 32))
+            let wide = width >= twoColumnWidth && !typeSize.isAccessibilitySize
             let compactLandscape = pane.height < 430
             let keyboardHeight = pane.height < 260
             let compactHeader = keyboardHeight || (pane.height < 520 && typeSize.isAccessibilitySize)

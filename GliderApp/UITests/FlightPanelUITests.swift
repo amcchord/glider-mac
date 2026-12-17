@@ -252,6 +252,7 @@ final class FlightPanelUITests: XCTestCase {
     func testLandscapePauseFitsAllSettingsWithoutClipping() {
         let app = launch(["-autostartHouse", "Slumberland", "-autopause", "1"])
         XCTAssertTrue(app.buttons["flight.resume"].waitForExistence(timeout: 10))
+        capture("pause-landscape-all-settings")
         let window = app.windows.firstMatch
         for id in ["setting.music", "setting.airflow", "setting.haptics", "setting.touchPads"] {
             let control = app.descendants(matching: .any)[id].firstMatch
@@ -259,7 +260,6 @@ final class FlightPanelUITests: XCTestCase {
             XCTAssertTrue(control.isHittable, id)
             XCTAssertTrue(window.frame.contains(control.frame), id)
         }
-        capture("pause-landscape-all-settings")
     }
 
     func testAccessibilityXXXLDialogsRemainNavigable() {
