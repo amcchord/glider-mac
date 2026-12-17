@@ -32,3 +32,18 @@ suffix matches. Do not use a shared room title alone to transfer a save.
 Keep original progress and don't overwrite a newer save. The 328-room
 limit is specific to classic conversion into packed signed links; it is
 not a cap on PRO houses.
+
+## 2026-12-17 — Browser runtime
+
+Compile the existing Swift engine, house codecs and editor model for
+WASI rather than maintaining JavaScript versions of physics or file formats.
+Canvas and Web Audio replace native frameworks. Use an isolated instance
+per loaded house and no file, network or environment access from WASM.
+Trade-off: a 3.7 MiB compressed engine and a matching Swift SDK at build time.
+Reconsider if browser memory or cold-start measurements require it.
+
+Static per-house archives allow hosting under a path without a backend.
+Keep imports, editable copies, scores and checkpoints in browser storage;
+downloading a house is the portable backup. Preserve converted Glider 4
+metadata and overrides in a ZIP instead of losing data in a raw PRO export.
+Do not add uploads or accounts without a separate request.

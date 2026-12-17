@@ -147,3 +147,51 @@ If a check fails before publication, leave the draft unpublished. After
 publication, use the previous signed release for rollback. Back up user
 saves before downgrading. Do not rewrite tags or reset shared history;
 ship a corrected version from a reviewed commit.
+
+## Web deployment
+
+Static files only. No server restart, Apache change, database or server-side
+build. Only deploy with authorization. See [Web](../../Web/README.md)
+for toolchain, build, local server and tests. Use a clean output directory.
+Run the Mac tests as well for shared Swift changes.
+
+Preflight (the existing SSH alias must have a known host key):
+
+```sh
+curl -fsSIL https://mcchord.net/glider
+ssh -o BatchMode=yes -o StrictHostKeyChecking=yes mcchord.net 'stat -c "%n %F %a %d" /tmp /var/www/mcchord.net /var/www/mcchord.net/glider'
+ssh -o BatchMode=yes -o StrictHostKeyChecking=yes mcchord.net 'mktemp -d /tmp/glider-RELEASE.XXXXXXXX'
+```
+
+Use an actual short commit for RELEASE and the exact returned path for
+STAGE below. Confirm the staging and target devices match. Run from
+`DerivedData/Web/site`, confirming the houses match houses.json. Include
+only the files below. Compare each staged SHA-256 with the local output
+using the remote `sha256sum` with the same files under STAGE.
+
+```sh
+shasum -a 256 index.html style.css app.js art.zip classic.zip engine.gz houses.json title.png source.zip houses/*.zip
+rsync -rtR --chmod=D755,F644 -e 'ssh -o BatchMode=yes -o StrictHostKeyChecking=yes' index.html style.css app.js art.zip classic.zip engine.gz houses.json title.png source.zip houses/*.zip mcchord.net:STAGE/
+```
+
+First deployment (2026-12-17): the path was absent and returned 404.
+Only after verifying the uploaded files and absence of a file or symlink
+at the target, run `chmod 755 STAGE` and
+`mv -nT STAGE /var/www/mcchord.net/glider` via SSH. For updates, first
+verify the live tree and retain it outside the web root in a new private
+same-volume backup directory, using `mv -nT` to a nonexistent child.
+Do not overwrite an unknown target. Recheck checksums on the live path.
+Health checks from the repository root:
+
+```sh
+curl -fsSIL https://mcchord.net/glider
+curl -fsS https://mcchord.net/glider/houses.json | jq 'length, (map(.rooms) | add)'
+curl -fsS https://mcchord.net/glider/source.zip | shasum -a 256
+GLIDER_URL=https://mcchord.net/glider/ npm --prefix Web test -- --reporter=line
+```
+
+Expect 301 then 200, a matching catalog, source digest and passing
+browser tests. On failure verify the exact live release, move only that
+directory aside with `mv -nT` to a fresh private backup and restore the
+previous directory by rename. For the initial deployment the previous
+state is no directory (404). Recheck the URL and the site root.

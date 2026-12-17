@@ -1,4 +1,13 @@
-# Glider 1.7 — December 16, 2026
+# Glider — December 17, 2026
+
+[Web player and editor](https://mcchord.net/glider/) deployed from
+`c420775`. 32 hosted houses; local files, drafts and checkpoints stay
+in the current browser. See [build](../../Web/README.md) and
+[operations](../operations/RUNBOOK.md#web-deployment).
+Next: play and edit on physical iPhone and iPad hardware, especially
+simultaneous touches and Safari Files downloads.
+
+## Native 1.7
 
 [GitHub v1.7](https://github.com/amcchord/glider-mac/releases/tag/v1.7) is
 published at `6497e06a89f8e0ec9b7986eb0f5c3d706f7f9dfc`. The signed,

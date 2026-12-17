@@ -4,6 +4,13 @@ Native Swift Glider PRO / Glider 4 for macOS, iPhone, iPad, Apple Watch and Appl
 is checked against the original C and Pascal under `Reference/`; build and
 release commands are in `AGENTS.md` and `Tools/testflight.sh`.
 
+## Web — 2026-12-17
+
+[Play or edit a house](https://mcchord.net/glider/). The static site uses
+the same Swift engine and Mac editor model, compiled to WebAssembly.
+See [Web/README.md](Web/README.md) for the build and browser tests and
+[the runbook](docs/operations/RUNBOOK.md#web-deployment) for deployment.
+
 ## Version 1.7 — 2026-12-16
 
 [GitHub release v1.7](https://github.com/amcchord/glider-mac/releases/tag/v1.7)

@@ -408,3 +408,29 @@ and haptic checks when hardware is available.
 - TV build `85910998-29c3-422e-b0ad-c409e1ee93c0` is also VALID /
   IN_BETA_TESTING. Added remote and gamepad test notes. Next: hardware
   play-testing on both platforms.
+
+## 2026-12-17 — Web player, editor and McChord.net
+
+- Integrated `codex/web` into `main` from `b48cb03` by fast-forward to
+  `c420775455c96b4191a5c9c6f7bbf09c3c19e95a`. Web/ compiles the Swift
+  engine and Mac editor model to WASI. Added browser controls, audio,
+  local imports, saves, scores and house editing. Original native
+  release and TestFlight unchanged.
+- Integration checkout: Swift 6.4.4 browser build and Web/check.mjs
+  passed, including all 22 PRO file round trips and linked G4 resume.
+  Xcode 27.3: 242/242 Mac tests passed (DerivedData/WebMac.xcresult).
+  Chromium desktop and WebKit phone/tablet: 19 passed locally and
+  19 passed on production. The exhaustive startup sweep is desktop only
+  (two intentional mobile skips). Tested file drops, linked G4 imports,
+  local-only data, checkpoints, switch links, object movement, room
+  creation, playtests, download and reopening.
+- Authorized first deployment at https://mcchord.net/glider/. Preflight:
+  404, no existing path to back up. Staged outside docroot, verified
+  SHA-256 on all 41 files before and after no-clobber rename. Route
+  redirects to the trailing slash and returns 200. 32 houses / 4,756
+  rooms. Downloaded source archive SHA-256:
+  `642f06f8dcc6a25524d811dffe718de7610ca327eebf9dbb4b4efd6004328642`.
+  Rollback: move this release out of the web root to restore the absent
+  path. No other site or server configuration changes.
+- Next: physical touch, mobile audio and file-download checks. No
+  physical hardware testing or native store uploads in this pass.
