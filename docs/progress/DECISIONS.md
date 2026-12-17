@@ -1,0 +1,27 @@
+# Glider implementation decisions
+
+## December 16, 2026 — 1.7
+
+**Duo layouts follow window regions.** Closed and fully open windows can
+both have no division. A horizontal division reserves the upper pane for
+the entire raster, with independent horizontal and vertical scaling. This
+is the one exception to normal aspect fit. Put the instruments and Pause
+on the lower pane even without pads. For book panes, measure the usable
+space after occlusions and choose rows by available width and height.
+Avoid hardware names and aspect-ratio guesses. Revisit these rules if
+window divisions change or hardware testing reveals reach problems.
+
+**Classic input and state follow Pascal.** The imported sidecar describes
+authored geometry and initial conditions. The current house owns changes
+made during a flight. Do not reapply the sidecar's air-out condition or
+reward amounts on every room entry. For normal flight, apply Fire then
+Energize after the pickup search. Keep PRO's input order independent.
+Change these rules only with original-source evidence and frame tests.
+
+**Linked-house recovery must be unambiguous.** Resolve an import from any
+part, check that the selected file belongs to the chain, and reject missing
+or cyclic links. Rebase older standalone Part 2 saves only when the complete
+suffix matches. Do not use a shared room title alone to transfer a save.
+Keep original progress and don't overwrite a newer save. The 328-room
+limit is specific to classic conversion into packed signed links; it is
+not a cap on PRO houses.

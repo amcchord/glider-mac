@@ -312,3 +312,41 @@ as `VALID / IN_BETA_TESTING` for internal TestFlight testers (external state
 remains `READY_FOR_BETA_SUBMISSION`), and `en-US` testing notes were posted
 and verified (`15beaec7-6efb-4fa9-99ea-8981fbbd9c5a`). The pre-existing
 unstaged `Tools/glidertools/__init__.py` edit was preserved untouched.
+
+## 2026-12-16 — 1.7 quality pass and release preparation
+
+Started with a fast-forward pull of GitHub main (`0e89514`). The project
+already supported Duo. Three agents and the integration owner used separate
+`codex/dec-duo`, `codex/dec-engine`, `codex/dec-storage` and
+`codex/dec-shell` checkouts. All changes were integrated on main, with
+checkpoints pushed through `6497e06a89f8e0ec9b7986eb0f5c3d706f7f9dfc`.
+See the [checklist](QUALITY-1.7.md) and [screenshots](../../evidence/2026-12-16/README.md).
+
+- Fixed short and narrow Duo layouts and hinge-safe areas, HUD timing and
+  pause gestures. After manual folding, the landscape cover exposed a
+  hidden row in Pause. The first fix made the controls tappable but still
+  broke labels. `c501dc7` keeps labels readable and `6497e06` also
+  restores the house list's leading margin.
+- Compared Glider 4 with Pascal `Coordinate`, `GetInput`, `SearchRects`
+  and `SetRoomState`. Matched band launch and pickup order, heat lift,
+  burning bounds, room state and time bonuses. Included the last star
+  in the PRO score. Preserved linked saves, score identities and companion
+  files. Verified the old standalone Part 2 save resumes at 41/63.
+- Added Mac search, restart protection, editor save points and classic
+  object copy/move fidelity. Fixed cancelled map rendering and refitting.
+  The downloaded Mac app opened, filtered the picker, disabled Play/Edit/
+  Explore on no results and navigated from Monty Hall to Welcome to Part 2!
+- Final local acceptance: 239 Mac tests, 17 UI tests each on iPhone 17 Pro
+  and iPad 11, 13 on each of the two Duo runtimes. A device Release build
+  compiled without signing. Mac key input through Device Hub confirmed
+  Move Left changed to J across relaunch; reset to Left/A and rechecked.
+  The full acceptance matrix and commands are in the checklist and
+  [runbook](../operations/RUNBOOK.md).
+- Built universal Mac 1.7 (20261217021238) at `c501dc7`, after replacing a
+  private draft candidate. The only later release source change was in
+  iOS/MobileRootView.swift. Apple accepted submission
+  `88e05ae7-404a-4840-aa9f-f59277ec9c51`. The GitHub draft download matched
+  `dist/mac-release-YpQlrXBg/Glider.zip` byte for byte, passed codesign,
+  Gatekeeper and stapler checks, and contained x86_64 and arm64. Kept
+  previous local builds and v1.6 for rollback. No mobile upload or public
+  store changes. User's existing tools edit was left unstaged.

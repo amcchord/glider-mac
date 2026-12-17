@@ -6,7 +6,7 @@ Starting revision `d1005fe`. Review began at 18:35 Eastern with a four-hour limi
 - [x] Build with Duo-aware SDKs and test Apple's iPhone Duo simulator on iOS 27.1 and 27.2. Exercise iPhone and iPad layouts locally.
 - [x] Preserve imported houses across launches and distinguish different houses that share a title. Protect existing saves during failed writes and conversions.
 - [x] Preserve unsaved editor state and house resources through Try Out and return to the same editor.
-- [x] Match Glider 4 visit-local thermostat and bonus state, switch hit areas, and pickup movement to Pascal. Recheck transitions, grease, lighting and PRO house round trips.
+- [x] Review Glider 4 thermostat and bonus state, switch hit areas, and pickup movement. Recheck transitions, grease, lighting and PRO house round trips. The [1.7 follow-up](QUALITY-1.7.md) corrects the original visit-local assumption for restored airflow and spent items.
 - [x] Return from keyboard settings to the screen that opened them. Remove decorative dialog copy and keep controls reachable at large text sizes.
 - [x] Address Mac save feedback, input on focus loss, and accidental restarts. Check control remapping and pause/resume.
 - [x] Audit audio and rendering for issues observable with bundled or imported assets.

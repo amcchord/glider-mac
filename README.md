@@ -38,16 +38,18 @@ duct between rooms, and collect the stars.
   switch/transport links, a clickable house map, and one-click "Try Out"
   playtesting from any room.
 - **Interactive House Explorer** — progressive off-main-thread room thumbnail
-  rendering, Canvas-backed panning/zooming, room search, and navigable stair,
-  duct, and switch connections.
+  rendering, panning and zooming, search by room name or number, and
+  navigable stair, duct, and switch connections. Fit Entire House keeps
+  the map in view when you resize or rotate the window.
 - **Modern conveniences** — saved games, per-house best scores, pause,
   music/airflow toggles, remappable keys, and an in-app **Licenses & Credits**
   viewer.
 - **Mobile play** — portrait and landscape support on iPhone and iPad, touch,
   keyboard, and gamepad controls, plus an in-app **How to fly** guide.
   The native status bar shows score, spare gliders, rubber bands, and energy.
-  On iPhone Duo, partially folded layouts keep the room and controls off the
-  fold. Opening the device or changing the window size preserves the flight.
+  On iPhone Duo, book mode puts the room on one side and the score on the
+  other. In laptop mode, the whole room fills the upper pane. The score,
+  Pause and controls sit below the hinge. See the [Duo layouts](evidence/2026-12-16/README.md).
 - **House library** — import a PRO house file or package, a Glider 4 house,
   or a folder containing a complete chain of linked Glider 4 files. Imported
   houses can be renamed or deleted locally and remain available after

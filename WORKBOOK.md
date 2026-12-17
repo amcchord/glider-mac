@@ -4,6 +4,19 @@ Native Swift Glider PRO / Glider 4 for macOS, iPhone, and iPad. Engine behavior
 is checked against the original C and Pascal under `Reference/`; build and
 release commands are in `AGENTS.md` and `Tools/testflight.sh`.
 
+## Version 1.7 — 2026-12-16
+
+See [current status](docs/progress/CURRENT.md), [quality checklist](docs/progress/QUALITY-1.7.md),
+[implementation decisions](docs/progress/DECISIONS.md),
+[release notes](docs/releases/1.7.md), [Duo captures](evidence/2026-12-16/README.md)
+and [validation and rollback](docs/operations/RUNBOOK.md).
+
+The Duo uses the actual window divisions and occlusions. A short book pane
+must keep a playable room; the laptop scoreboard stays below the hinge even
+with a keyboard. For Glider 4, check Pascal `Coordinate` for order of operations
+and `SetRoomState` for persistent room changes. A held inventory action can
+spend the item that was picked up on the same frame.
+
 ## Version 1.6 — 2026-12-08
 
 Full-stack quality audit, engine fidelity fixes, Mac House Editor overhaul,
