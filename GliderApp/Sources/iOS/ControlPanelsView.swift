@@ -176,7 +176,7 @@ struct MobileScoreboardView: View {
     }
 
     private var roomTitle: some View {
-        Text(session.play.thisRoom.name.string)
+        Text(session.play.displayedRoomName)
             .font(.system(size: titleSize, weight: .semibold, design: .rounded))
             .lineLimit(1)
             .truncationMode(.tail)
