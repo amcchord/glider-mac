@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 
 @testable import Glider
@@ -68,6 +69,93 @@ final class HousePersistenceTests: XCTestCase {
         XCTAssertTrue(fm.fileExists(atPath: converted.url.appendingPathComponent("glider4.json").path))
         XCTAssertEqual(try Glider4Bundle.sourceFiles(startingAt: imported.url).count, 2)
         XCTAssertGreaterThan(try HouseFile.read(Data(contentsOf: converted.houseDataURL)).rooms.count, 30)
+    }
+
+    func testEveryLinkedPartUsesOneLibraryEntryAndTheOriginalScoreSource() throws {
+        let bundled = AssetStore.bundledGlider4Houses
+        let roots = AssetStore.startingGlider4Houses(from: bundled)
+        var reached = Set<URL>()
+        for root in roots {
+            let parts = try Glider4Bundle.sourceFiles(startingAt: root.url, requireContinuations: true)
+            // Open a continuation before the first file, including Glass House
+            // whose second file calls its first file "Glass House 1".
+            let last = try XCTUnwrap(parts.last)
+            let installed = try library.importHouse(at: last.url)
+            XCTAssertEqual(installed.url.lastPathComponent, root.url.lastPathComponent)
+            XCTAssertEqual(installed.resolvingGlider4().originalSourceURL?.lastPathComponent,
+                           root.url.lastPathComponent)
+            for part in parts {
+                reached.insert(part.url)
+                let same = try library.importHouse(at: part.url)
+                XCTAssertEqual(same.storageKey, installed.storageKey, part.url.lastPathComponent)
+                XCTAssertEqual(same.name, installed.name)
+            }
+        }
+        XCTAssertEqual(reached, Set(bundled.map(\.url)))
+        XCTAssertEqual(library.houses.count, roots.count)
+    }
+
+    func testClassicContinuationWithoutFirstFileDoesNotInstallAFalseFinish() throws {
+        let parts = try Glider4Bundle.sourceFiles(startingAt: classic().url)
+        let second = scratch.appendingPathComponent(parts[1].url.lastPathComponent)
+        try parts[1].data.write(to: second)
+        XCTAssertThrowsError(try library.importHouse(at: second)) { error in
+            guard case HouseImportIssue.missingContinuation("The House") = error else {
+                return XCTFail("Expected missing first part, got \(error)")
+            }
+        }
+        XCTAssertTrue(library.houses.isEmpty)
+    }
+
+    func testExistingContinuationImportKeepsItsIdentityNameAndProgress() throws {
+        let parts = try Glider4Bundle.sourceFiles(startingAt: classic().url)
+        let secondName = parts[1].url.lastPathComponent
+        // Reconstruct the 1.6 catalog key: selected filename, then sorted
+        // path / content-digest pairs. No original import is modified.
+        var bytes = Data((secondName + "\0").utf8)
+        for part in parts.sorted(by: { $0.url.lastPathComponent < $1.url.lastPathComponent }) {
+            bytes.append(Data((part.url.lastPathComponent + "\0").utf8))
+            bytes.append(contentsOf: SHA256.hash(data: part.data))
+        }
+        let id = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        let entry = library.directory.appendingPathComponent(id)
+        let files = entry.appendingPathComponent("source")
+        try fm.createDirectory(at: files, withIntermediateDirectories: true)
+        for part in parts {
+            try part.data.write(to: files.appendingPathComponent(part.url.lastPathComponent))
+        }
+        let record = ["title": "My old house", "file": secondName]
+        try JSONEncoder().encode(record).write(to: entry.appendingPathComponent("record.json"))
+        let old = try XCTUnwrap(library.houses.first)
+        let session = try XCTUnwrap(GameSession(bundle: old.resolvingGlider4(), savedGames: saves, defaults: defaults))
+        session.startNewGame()
+        session.beginPlay()
+        session.play.theScore = 92
+        XCTAssertTrue(session.saveGame())
+        session.togglePause()
+
+        let installed = try library.importHouse(at: parts[0].url)
+        XCTAssertEqual(installed.storageKey, old.storageKey)
+        XCTAssertEqual(installed.name, old.name)
+        XCTAssertEqual(installed.url.resolvingSymlinksInPath(), old.url.resolvingSymlinksInPath())
+        XCTAssertEqual(library.houses.count, 1)
+        XCTAssertEqual(saves.load(houseName: installed.storageKey)?.score, 92)
+        XCTAssertEqual(installed.resolvingGlider4().originalSourceURL?.lastPathComponent, parts[0].url.lastPathComponent)
+    }
+
+    func testBrokenOrCyclicChainDoesNotImportAnUnrelatedHouse() throws {
+        let parts = try Glider4Bundle.sourceFiles(startingAt: classic().url)
+        let first = scratch.appendingPathComponent(parts[0].url.lastPathComponent)
+        let second = scratch.appendingPathComponent(parts[1].url.lastPathComponent)
+        try parts[1].data.write(to: second)
+        let unrelated = try XCTUnwrap(AssetStore.bundledGlider4Houses.first { $0.name == "House of Doom" })
+        try fm.copyItem(at: unrelated.url, to: first)
+        XCTAssertThrowsError(try library.importHouse(at: second))
+        try parts[0].data.write(to: first)
+        // A second "Part 1" under the name of Part 2 points to itself.
+        try parts[0].data.write(to: second)
+        XCTAssertThrowsError(try library.importHouse(at: first))
+        XCTAssertTrue(library.houses.isEmpty)
     }
 
     func testChooseContainingFolderForLinkedFilesRatherThanInstallingPartialHouse() throws {

@@ -102,7 +102,10 @@ enum Glider4Bundle {
     /// Loads the selected file plus each classic `nextFile` sibling and
     /// converts the complete chain into one playable modern house.
     static func makeBundle(from sourceURL: URL, name: String) throws -> HouseBundle {
-        try makeBundle(fromFiles: sourceFiles(startingAt: sourceURL).map(\.data), name: name)
+        let files = try sourceFiles(startingAt: sourceURL)
+        var bundle = try makeBundle(fromFiles: files.map(\.data), name: name)
+        bundle.originalSourceURL = files.first?.url
+        return bundle
     }
 
     static func sourceFiles(startingAt sourceURL: URL, requireContinuations: Bool = false) throws -> [(url: URL, data: Data)] {
@@ -120,10 +123,19 @@ enum Glider4Bundle {
         var currentURL = sourceURL
         let initialFirst = try Glider4Importer.fileInfo(initialData).firstFile
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        if !initialFirst.isEmpty, initialFirst.caseInsensitiveCompare("nil") != .orderedSame {
-            if let firstURL = continuationURL(named: initialFirst, beside: sourceURL),
-               firstURL.standardizedFileURL.path != sourceURL.standardizedFileURL.path {
+        if !initialFirst.isEmpty, initialFirst.caseInsensitiveCompare("nil") != .orderedSame,
+           sourceURL.lastPathComponent.caseInsensitiveCompare(initialFirst) != .orderedSame,
+           sourceURL.deletingPathExtension().lastPathComponent.caseInsensitiveCompare(initialFirst) != .orderedSame {
+            var firstURL = continuationURL(named: initialFirst, beside: sourceURL)
+            // Some original sets (Glass House) omit " 1" on disk. Verify
+            // below that the candidate really links back to the selection.
+            if firstURL == nil, requireContinuations, initialFirst.hasSuffix(" 1") {
+                firstURL = continuationURL(named: String(initialFirst.dropLast(2)), beside: sourceURL)
+            }
+            if let firstURL {
                 currentURL = firstURL
+            } else if requireContinuations {
+                throw HouseImportIssue.missingContinuation(initialFirst)
             }
         }
 
@@ -132,8 +144,10 @@ enum Glider4Bundle {
 
         while true {
             let standardized = currentURL.standardizedFileURL.path
-            guard !visited.contains(standardized) else { break }
-            visited.insert(standardized)
+            guard visited.insert(standardized).inserted else {
+                if requireContinuations { throw HouseImportIssue.invalidChain }
+                break
+            }
 
             let kind = try currentURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
             guard kind.isRegularFile == true, kind.isSymbolicLink != true else { throw CocoaError(.fileReadUnknown) }
@@ -155,6 +169,12 @@ enum Glider4Bundle {
             currentURL = continuation
         }
 
+        if requireContinuations, !files.contains(where: { part in
+            part.url.lastPathComponent.caseInsensitiveCompare(sourceURL.lastPathComponent) == .orderedSame
+                && part.data == initialData
+        }) {
+            throw HouseImportIssue.invalidChain
+        }
         return files
     }
 
