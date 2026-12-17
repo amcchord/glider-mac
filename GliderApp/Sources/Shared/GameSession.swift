@@ -199,7 +199,7 @@ final class GameSession: ObservableObject {
 
     private func refreshHUDIfNeeded() {
         let current = HUDState(
-            roomName: play.thisRoom.name.string,
+            roomName: play.displayedRoomName,
             displayedScore: play.displayedScore,
             bandsTotal: play.bandsTotal,
             batteryTotal: play.batteryTotal,
