@@ -78,4 +78,31 @@ final class EditorDocumentTests: XCTestCase {
         XCTAssertTrue(model.editorModel === editor)
         XCTAssertNil(model.session)
     }
+
+    func testClassicHazardCopyAndMoveKeepOriginalTravelAndUndo() throws {
+        let raw = try XCTUnwrap(AssetStore.bundledGlider4Houses.first { $0.name == "The House" })
+        let editor = try XCTUnwrap(EditorModel(bundle: raw.resolvingGlider4()))
+        for (index, room) in editor.rt.glider4Rooms.enumerated() {
+            guard let (slot, object) = room.objects.sorted(by: { $0.key < $1.key }).first(where: {
+                (32...35).contains($0.value.objectIs) && $0.value.bounds.top < 300 && $0.value.bounds.left < 490
+            }) else { continue }
+            editor.jumpToObject(room: index, slot: slot)
+            editor.copySelectedObject()
+            editor.pasteObject()
+            let copiedSlot = try XCTUnwrap(editor.selectedObject)
+            XCTAssertNotEqual(copiedSlot, slot)
+            let copy = try XCTUnwrap(editor.rt.glider4Rooms[index].objects[copiedSlot])
+            XCTAssertEqual(copy.bounds, object.bounds.offsetBy(dh: 12, dv: 12))
+            XCTAssertEqual(copy.amount, object.amount + 12)
+            editor.moveObject(copiedSlot, dh: -4, dv: -5)
+            XCTAssertEqual(editor.rt.glider4Rooms[index].objects[copiedSlot]?.amount, object.amount + 7)
+            editor.undo()
+            XCTAssertEqual(editor.rt.glider4Rooms[index].objects[copiedSlot]?.amount, copy.amount)
+            editor.undo()
+            XCTAssertNil(editor.rt.glider4Rooms[index].objects[copiedSlot])
+            XCTAssertEqual(editor.rt.glider4Rooms[index].objects[slot]?.bounds, object.bounds)
+            return
+        }
+        XCTFail("Expected an animated hazard in The House")
+    }
 }

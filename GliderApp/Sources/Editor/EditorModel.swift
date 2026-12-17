@@ -53,7 +53,11 @@ final class EditorModel: ObservableObject {
     }
 
     private static let maxUndoDepth = 50
-    static var clipboardObject: HouseObject?
+    private struct CopiedObject {
+        let object: HouseObject
+        let classic: Glider4Importer.G4Object?
+    }
+    private static var clipboardObject: CopiedObject?
 
     let bundle: HouseBundle
     let sprites: SpriteStore
@@ -765,7 +769,9 @@ final class EditorModel: ObservableObject {
             case 13: original.amount += dx + change
             default: break
             }
-            original.isOn = afterInit != 0
+            // An outlet duct remains an outlet when a thermostat turns
+            // off the room's air. Its Pascal flag determines the duct kind.
+            if original.objectIs != 10 { original.isOn = afterInit != 0 }
             if beforeInit != afterInit, [8, 9, 10].contains(original.objectIs) {
                 if afterInit == 0 {
                     rt.glider4Rooms[room].conditionCode = 1
@@ -780,8 +786,24 @@ final class EditorModel: ObservableObject {
                 original.amount = Int(original.bounds.right) + Int(length)
                 original.isOn = initial != 0
             }
-        case let (.appliance, .appliance(_, _, _, _, initial, _)):
-            original.isOn = initial != 0
+        case let (.appliance(_, oldHeight, _, oldDelay, oldInitial, _),
+                  .appliance(_, height, _, delay, initial, _)):
+            if original.objectIs == 33 {
+                original.amount += dy - (Int(height) - Int(oldHeight))
+            }
+            if oldDelay != delay && [25, 36].contains(original.objectIs) {
+                original.amount = Int(delay) * 6
+            }
+            if oldInitial != initial { original.isOn = initial != 0 }
+        case let (.enemy(_, oldLength, oldDelay, _, _, _), .enemy(_, length, delay, _, _, _)):
+            // Classic amounts are absolute coordinates, not distances.
+            let change = Int(length) - Int(oldLength)
+            switch original.objectIs {
+            case 32: original.amount += dy + change
+            case 34, 35: original.amount += dy - change
+            default: break
+            }
+            if original.objectIs == 35 && delay != oldDelay { original.extra = Int(delay) * 2 }
         case let (.clutter, .clutter(_, pict)):
             if original.objectIs == 37 {
                 original.isOn = pict != 0
@@ -877,12 +899,20 @@ final class EditorModel: ObservableObject {
         refreshPreview()
     }
 
+    private var selectedCopy: CopiedObject? {
+        guard let slot = selectedObject, let room = currentRoom,
+              room.objects.indices.contains(slot), let object = room.objects[slot] else { return nil }
+        var classic: Glider4Importer.G4Object?
+        if rt.glider4Rooms.indices.contains(roomIndex) {
+            classic = rt.glider4Rooms[roomIndex].objects[slot]
+        }
+        return CopiedObject(object: object, classic: classic)
+    }
+
     func copySelectedObject() {
-        guard let sel = selectedObject,
-              let room = currentRoom,
-              let obj = room.objects[sel] else { return }
-        Self.clipboardObject = obj
-        setStatus("Copied \(objectName(obj))")
+        guard let copy = selectedCopy else { return }
+        Self.clipboardObject = copy
+        setStatus("Copied \(objectName(copy.object))")
     }
 
     func pasteObject() {
@@ -891,22 +921,26 @@ final class EditorModel: ObservableObject {
     }
 
     func duplicateSelectedObject() {
-        guard let sel = selectedObject,
-              let room = currentRoom,
-              let obj = room.objects[sel] else { return }
-        insertClonedObject(obj, statusPrefix: "Duplicated")
+        guard let copy = selectedCopy else { return }
+        insertClonedObject(copy, statusPrefix: "Duplicated")
     }
 
-    private func insertClonedObject(_ original: HouseObject, statusPrefix: String) {
+    private func insertClonedObject(_ copy: CopiedObject, statusPrefix: String) {
         guard roomIndex >= 0, roomIndex < rt.numberOfRooms else { return }
         guard let slot = rt.house.rooms[roomIndex].objects.firstIndex(where: { $0 == nil }) else {
             setStatus("This room already has \(GC.maxRoomObs) objects.", isError: true)
             return
         }
         beginUndoGroup()
-        var clone = original
-        clone.data = Self.offsetData(clone.data, dh: 12, dv: 12)
+        rt.house.rooms[roomIndex].objects[slot] = copy.object
+        if rt.glider4Rooms.indices.contains(roomIndex) {
+            rt.glider4Rooms[roomIndex].objects[slot] = copy.classic
+        }
+        let oldRect = objectRect(slot)
+        var clone = copy.object
+        clone.data = Self.offsetData(copy.object.data, dh: 12, dv: 12)
         rt.house.rooms[roomIndex].objects[slot] = clone
+        syncGlider4Metadata(room: roomIndex, slot: slot, old: copy.object, new: clone, oldRect: oldRect)
         rt.house.rooms[roomIndex].objectsDidChange()
         selectedObject = slot
         markDirty()
