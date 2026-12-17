@@ -14,6 +14,11 @@ struct HouseBundle: Identifiable, Hashable {
     var id: URL { url }
     var storageKey: String { persistenceID ?? name }
 
+    func matchesHouseSearch(_ text: String) -> Bool {
+        let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return query.isEmpty || name.localizedStandardContains(query)
+    }
+
     var houseDataURL: URL {
         if url.hasDirectoryPath || url.pathExtension == "glider-house" {
             return url.appendingPathComponent("house.dat")

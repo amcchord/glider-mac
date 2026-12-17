@@ -12,6 +12,9 @@ final class HouseMapUITests: XCTestCase {
         find.tap()
         let query = app.textFields["map.query"]
         query.tap()
+        query.typeText("missing room")
+        XCTAssertTrue(app.staticTexts["No matching rooms"].waitForExistence(timeout: 5))
+        app.buttons["map.query.clear"].tap()
         query.typeText("#40")
         let room = app.buttons["map.result.39"]
         XCTAssertTrue(room.waitForExistence(timeout: 5))

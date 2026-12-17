@@ -117,7 +117,7 @@ struct MobileHousePickerView: View {
     @Environment(\.layoutDirection) private var contentDirection
 
     private var hasOverlayModal: Bool {
-        showOpenError || showHelp || renamingHouse != nil || deletingHouse != nil
+        showOpenError || showHelp || showLicenses || renamingHouse != nil || deletingHouse != nil
     }
 
     var body: some View {
@@ -198,14 +198,13 @@ struct MobileHousePickerView: View {
                 }
             } else if showHelp {
                 MobileHelpDialog(onClose: { showHelp = false })
+            } else if showLicenses {
+                LicensesSheetView(onClose: { showLicenses = false })
             } else if let target = renamingHouse {
                 renameDialog(for: target)
             } else if let target = deletingHouse {
                 deleteDialog(for: target)
             }
-        }
-        .sheet(isPresented: $showLicenses) {
-            LicensesSheetView(onClose: { showLicenses = false })
         }
         .fullScreenCover(item: $explorerDocument) { document in
             HouseExplorerSheet(
@@ -300,10 +299,11 @@ struct MobileHousePickerView: View {
         if let panes = regions.panes {
             let first = regions.unobstructed(panes.first)
             let second = regions.unobstructed(panes.second)
-            if panes.horizontal && searchActive && second.height < 260 {
-                // While the software keyboard shrinks the lower laptop pane,
-                // keep the search list spacious in the larger unobstructed pane.
-                return PickerPlacement(artworkRect: nil, listRect: regions.preferredPane)
+            if (second.width < 300 && first.width > second.width) ||
+                (second.height < 260 && first.height > second.height) {
+                // A narrow book page or a keyboard-shortened laptop deck
+                // cannot hold the search field, toolbar and results.
+                return PickerPlacement(artworkRect: nil, listRect: first)
             }
             return PickerPlacement(artworkRect: first, listRect: second)
         }
@@ -319,6 +319,9 @@ struct MobileHousePickerView: View {
                 y: area.minY,
                 width: max(0, area.width - leftInset - rightInset),
                 height: area.height)
+        }
+        if (searchActive && area.height < 320) || (area.width < 520 && area.width > area.height) {
+            return PickerPlacement(artworkRect: nil, listRect: area)
         }
         if area.width <= area.height {
             if searchActive && area.height < 420 {
@@ -360,6 +363,8 @@ struct MobileHousePickerView: View {
             HStack(spacing: 2) {
                 Text("Houses")
                     .font(.title2.bold())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button {
@@ -405,6 +410,8 @@ struct MobileHousePickerView: View {
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
                 TextField("Find a house", text: $searchText)
+                    .submitLabel(.search)
+                    .onSubmit { searchFocused = false }
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .focused($searchFocused)
@@ -518,6 +525,7 @@ struct MobileHousePickerView: View {
                 }
             }
             .listStyle(.plain)
+            .scrollDismissesKeyboard(.interactively)
         }
         .background(PanelTheme.base)
     }
@@ -536,9 +544,7 @@ struct MobileHousePickerView: View {
     }
 
     private func filtered(_ houses: [HouseBundle]) -> [HouseBundle] {
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if query.isEmpty { return houses }
-        return houses.filter { $0.name.localizedCaseInsensitiveContains(query) }
+        houses.filter { $0.matchesHouseSearch(searchText) }
     }
 
     private var musicIconName: String {

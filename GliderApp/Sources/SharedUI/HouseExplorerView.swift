@@ -10,12 +10,7 @@ struct HouseExplorerSheet: View {
 
     var body: some View {
         #if os(iOS)
-        GeometryReader { geo in
-            let area = geo.gliderPreferredPane
-            content.frame(width: area.width, height: area.height)
-                .position(x: area.midX, y: area.midY)
-        }
-        .background(Color.black)
+        MobilePane { content }.background(Color.black)
         #else
         content
         #endif
@@ -103,6 +98,7 @@ struct HouseExplorerView: View {
     @State private var panAtDragStart = CGSize.zero
     @State private var viewportSize = CGSize.zero
     @State private var didPrepareInitialView = false
+    @State private var fittingEntireHouse = false
     @State private var findingRoom = false
     @State private var roomQuery = ""
     @State private var visibleConnectionKinds: Set<HouseExplorerConnectionKind> = [
@@ -163,6 +159,10 @@ struct HouseExplorerView: View {
                 }
                 .onChange(of: geo.size) { _, newSize in
                     viewportSize = newSize
+                    if fittingEntireHouse {
+                        fitMap(to: newSize)
+                        return
+                    }
                     prepareInitialViewIfNeeded(in: newSize)
                     notifyVisibleRooms(in: newSize)
                 }
@@ -172,19 +172,24 @@ struct HouseExplorerView: View {
         }
         .foregroundStyle(Color.white)
         .sheet(isPresented: $findingRoom) {
-            RoomFinderSheet(
-                map: map,
-                query: $roomQuery,
-                selectedRoom: selectedRoom,
-                onSelect: { room in focusRoom(room) },
-                onClose: { findingRoom = false })
+            #if os(iOS)
+            MobilePane { finder }
+            #else
+            finder
+            #endif
         }
+    }
+
+    private var finder: some View {
+        RoomFinderSheet(map: map, query: $roomQuery, selectedRoom: selectedRoom,
+                        onSelect: { room in focusRoom(room) }, onClose: { findingRoom = false })
     }
 
     private var panGesture: some Gesture {
         DragGesture(minimumDistance: 6)
             .onChanged { value in
                 guard pinchStart == nil else { return }
+                fittingEntireHouse = false
                 pan = CGSize(
                     width: panAtDragStart.width + value.translation.width,
                     height: panAtDragStart.height + value.translation.height)
@@ -214,6 +219,7 @@ struct HouseExplorerView: View {
     #if os(macOS)
     private func handleMacScroll(delta: CGSize, location: CGPoint, zoomModifier: Bool, size: CGSize) {
         guard size.width > 1, size.height > 1 else { return }
+        fittingEntireHouse = false
         if zoomModifier {
             let factor = max(0.75, min(1.33, 1 + delta.height * 0.015))
             let anchor = CGPoint(x: location.x - size.width / 2, y: location.y - size.height / 2)
@@ -316,6 +322,7 @@ struct HouseExplorerView: View {
 
     private func focusRoom(_ room: HouseExplorerRoom) {
         findingRoom = false
+        fittingEntireHouse = false
         selectedRoom = room.id
         scale = max(scale, 0.65)
         let offset = logicalOffset(for: room)
@@ -357,6 +364,8 @@ struct HouseExplorerView: View {
                                         .padding(.vertical, 5)
                                         .frame(minHeight: 32)
                                         .background(Color.white.opacity(0.11), in: Capsule())
+                                        .frame(minWidth: 44, minHeight: 44)
+                                        .contentShape(Rectangle())
                                     }
                                     .buttonStyle(.plain)
                                     .accessibilityLabel("Jump to \(targetRoom.name) via \(dest.kind.title)")
@@ -843,6 +852,7 @@ struct HouseExplorerView: View {
         guard size.width > 1, size.height > 1, !map.rooms.isEmpty else {
             return
         }
+        fittingEntireHouse = true
         scale = fitScale(for: size)
         pinchStart = nil
         pan = .zero
@@ -905,6 +915,7 @@ struct HouseExplorerView: View {
     }
 
     private func setZoom(_ proposed: CGFloat, from start: (scale: CGFloat, pan: CGSize), anchor: CGPoint) {
+        fittingEntireHouse = false
         scale = clampedScale(proposed)
         pan = HouseMapZoom.pan(start.pan, from: start.scale, to: scale, around: anchor)
     }
@@ -993,13 +1004,18 @@ private struct RoomFinderSheet: View {
             HStack {
                 Text("Find room").font(.headline)
                 Spacer()
-                Button("Close", action: onClose)
-                    .frame(minHeight: 44).keyboardShortcut(.cancelAction)
+                Button(action: onClose) {
+                    Text("Close").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }
+                .keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier("map.find.close")
             }
             HStack {
                 Image(systemName: "magnifyingglass").accessibilityHidden(true)
                 TextField("Room name or number", text: $query)
                     .focused($queryFocused)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
                     .accessibilityIdentifier("map.query")
                     .onSubmit {
                         let results = map.rooms(matching: query)
@@ -1007,6 +1023,19 @@ private struct RoomFinderSheet: View {
                             onSelect(match)
                         }
                     }
+                if !query.isEmpty {
+                    Button {
+                        query = ""
+                        queryFocused = true
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear room search")
+                    .accessibilityIdentifier("map.query.clear")
+                }
             }
             .padding(.horizontal, 8).frame(minHeight: 44)
             .background(.background, in: RoundedRectangle(cornerRadius: 6))

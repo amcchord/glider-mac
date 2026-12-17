@@ -257,8 +257,14 @@ struct HouseExplorerMap {
     func rooms(matching text: String) -> [HouseExplorerRoom] {
         let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if query.isEmpty { return rooms }
-        let number = Int(query.trimmingCharacters(in: CharacterSet(charactersIn: "#")))
-        return rooms.filter { $0.id + 1 == number || $0.name.localizedCaseInsensitiveContains(query) }
+        let number = Int(query.trimmingCharacters(in: CharacterSet(charactersIn: "# ")))
+        var matches = rooms.filter { $0.name.localizedStandardContains(query) && $0.id + 1 != number }
+        // Return chooses the first row. A numeric room lookup must take
+        // precedence over an earlier room that happens to contain those digits.
+        if let number, number > 0, let exact = roomByID[number - 1] {
+            matches.insert(exact, at: 0)
+        }
+        return matches
     }
 
     /// Returns deduplicated connected rooms for inspector navigation and VoiceOver.

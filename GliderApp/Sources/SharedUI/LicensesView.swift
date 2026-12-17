@@ -20,6 +20,20 @@ struct LicensesSheetView: View {
     }
 
     var body: some View {
+        #if os(iOS)
+        FlightDialog(title: "Licenses & Credits", onClose: onClose) { _ in
+            VStack(alignment: .leading, spacing: 14) {
+                Picker("Document", selection: $selectedTab) {
+                    ForEach(Tab.allCases) { tab in Text(tab.rawValue).tag(tab) }
+                }
+                .pickerStyle(.menu)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("licenses.tabs")
+                FlightRule()
+                tabContent.frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        #else
         VStack(spacing: 0) {
             header
             FlightRule()
@@ -47,7 +61,6 @@ struct LicensesSheetView: View {
         .tint(FlightTheme.ink)
         .background(FlightTheme.paper)
         .environment(\.colorScheme, .light)
-        #if os(macOS)
         .frame(minWidth: 540, idealWidth: 660, minHeight: 420, idealHeight: 560)
         #endif
     }

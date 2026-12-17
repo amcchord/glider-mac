@@ -444,6 +444,8 @@ struct HousePickerView: View {
     @State private var renameText = ""
     @State private var deletingHouse: HouseBundle?
     @State private var isDropTargeted = false
+    @State private var searchText = ""
+    @FocusState private var searchFocused: Bool
 
     private static let cachedSplashImage: NSImage? = {
         guard let url = Bundle.main.resourceURL?
@@ -461,7 +463,7 @@ struct HousePickerView: View {
 
     private var selectedHouse: HouseBundle? {
         guard let id = model.selectedHouseID else { return nil }
-        return allHouses.first { $0.id == id }
+        return allHouses.first { $0.id == id && $0.matchesHouseSearch(searchText) }
     }
 
     private var selectedHouseHasSave: Bool {
@@ -489,23 +491,35 @@ struct HousePickerView: View {
                     .font(.title2.bold())
                     .padding(.top, 16)
 
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("Find a house", text: $searchText)
+                        .textFieldStyle(.plain)
+                        .focused($searchFocused)
+                        .onSubmit {
+                            guard let house = selectedHouse else { return }
+                            activate(house)
+                        }
+                        .onExitCommand { searchText = ""; searchFocused = false }
+                    if !searchText.isEmpty {
+                        Button { searchText = "" } label: { Image(systemName: "xmark.circle.fill") }
+                            .buttonStyle(.plain).accessibilityLabel("Clear search")
+                    }
+                }
+                .padding(7)
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+                .onChange(of: searchText) { _, query in
+                    if selectedHouse == nil {
+                        model.selectedHouseID = allHouses.first { $0.matchesHouseSearch(query) }?.id
+                    }
+                }
+
                 List(selection: $model.selectedHouseID) {
-                    if !importedHouses.isEmpty {
-                        Section("Imported") {
-                            ForEach(importedHouses) { house in
-                                houseRow(house, isImported: true)
-                            }
-                        }
-                    }
-                    Section("Glider PRO") {
-                        ForEach(houses) { house in
-                            houseRow(house, isImported: false)
-                        }
-                    }
-                    Section("Glider 4.0") {
-                        ForEach(glider4Houses) { house in
-                            houseRow(house, isImported: false)
-                        }
+                    houseSection("Imported", importedHouses, imported: true)
+                    houseSection("Glider PRO", houses)
+                    houseSection("Glider 4.0", glider4Houses)
+                    if !allHouses.contains(where: { $0.matchesHouseSearch(searchText) }) {
+                        Text("No matching houses").foregroundStyle(.secondary)
                     }
                 }
                 .listStyle(.inset)
@@ -684,6 +698,21 @@ struct HousePickerView: View {
         return "Turn music on"
     }
 
+    @ViewBuilder
+    private func houseSection(_ title: String, _ entries: [HouseBundle], imported: Bool = false) -> some View {
+        let visible = entries.filter { $0.matchesHouseSearch(searchText) }
+        if !visible.isEmpty {
+            Section(title) {
+                ForEach(visible) { house in houseRow(house, isImported: imported) }
+            }
+        }
+    }
+
+    private func activate(_ house: HouseBundle) {
+        if savedHouseKeys.contains(house.storageKey) { resume(house) }
+        else { play(house) }
+    }
+
     private func houseRow(_ house: HouseBundle, isImported: Bool) -> some View {
         let hasSave = savedHouseKeys.contains(house.storageKey)
         return HStack(spacing: 6) {
@@ -704,7 +733,7 @@ struct HousePickerView: View {
         .tag(house.id)
         .onTapGesture(count: 2) {
             model.selectedHouseID = house.id
-            play(house)
+            activate(house)
         }
         .contextMenu {
             if hasSave {
@@ -777,7 +806,7 @@ struct HousePickerView: View {
     private func resume(_ house: HouseBundle) {
         if !model.openHouse(house, resumeSaved: true) {
             refreshHouses()
-            model.openErrorMessage = "Couldn’t resume “\(house.name)”. Choose New Game to start over."
+            model.openErrorMessage = "Couldn’t resume “\(house.name)”. You can still start a new game."
         }
     }
 
