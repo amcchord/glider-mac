@@ -366,3 +366,20 @@ Pinned Node 24 checkout and upload actions, verified both jobs' checkouts
 and downloaded the new Mac artifact (239 passes, no warnings). Skipped
 redundant rebuilds on documentation-only pushes. Next: physical Duo reach
 and haptic checks when hardware is available.
+
+## 2026-12-16 — TestFlight 1.7, Watch and TV
+
+- Compared GliderApp and Tools/testflight.sh at main `562fb3ff908f86854e97da6c1fd15bdf3d5a6b02`
+  to v1.7: identical. Uploaded the signed iPhone/iPad archive with
+  Tools/testflight.sh. Verified App Store Connect build 20261217023919
+  (`a2876f74-d506-4609-a9f6-c0cb91fb667c`) VALID / IN_BETA_TESTING
+  and set Duo/iPad test notes. Retained 1.6 (20261209015751) for rollback.
+  No external beta review, public submission or changes to the Mac release.
+- Integrated codex/watch-tv `479b753` from worktrees/dec-shell on main.
+  Added standalone Watch and TV schemes with shared game sessions, Watch
+  touch/Crown steering, TV remote and controller input, local checkpoints,
+  scoreboards and practice continues. No Watch or TV distribution.
+- Xcode 27.3: 242 Mac tests, two 40 mm Watch UI tests and one TV remote
+  test passed. Unsigned iOS, tvOS and watchOS Release device builds passed.
+  [Simulator evidence](../../evidence/2026-12-16/README.md#watch-and-tv-follow-up).
+  Next check physical device input and audio. Preserved the local tools edit.

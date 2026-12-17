@@ -33,3 +33,10 @@ The Mac-hosted render tests also capture [the time bonus in the departing room](
 [a dark room](glider4-darkroom.png) and [its vents after the light turns on](glider4-lit-air.png),
 and [a glider resting on grease](glider4-grease.png).
 See the [quality checklist](../../docs/progress/QUALITY-1.7.md) for acceptance results.
+
+## Watch and TV follow-up
+
+The 27.3 simulators show [The House on Watch SE 3, 40 mm](watch-40-house.png),
+[Slumberland on Series 12, 46 mm](watch-46-slumberland.png), and
+[The House on Apple TV 4K at 1080p](tv-house.png). The Watch and TV
+apps are separate from iOS TestFlight 1.7.

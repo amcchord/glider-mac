@@ -4,6 +4,27 @@ Run from the project root. Use a fresh result bundle path each time. Keep
 each agent's checkout separate, merge reviewed commits into main and record
 the tested commit. Don't include unrelated changes. See also [AGENTS.md](../../AGENTS.md).
 
+## Apple Watch and Apple TV
+
+Regenerate the project before building. Use the UDIDs of dedicated available
+Watch and TV simulators from `xcrun simctl list devices available`. These UI
+tests write local checkpoints for The House. Run from the control checkout:
+
+```sh
+xcodegen generate --spec GliderApp/project.yml
+xcodebuild -quiet -project GliderApp/Glider.xcodeproj -scheme Glider-Watch \
+  -destination "platform=watchOS Simulator,id=$QA_WATCH" -parallel-testing-enabled NO \
+  -derivedDataPath DerivedData/Watch test
+xcodebuild -quiet -project GliderApp/Glider.xcodeproj -scheme Glider-TV \
+  -destination "platform=tvOS Simulator,id=$QA_TV" -parallel-testing-enabled NO \
+  -derivedDataPath DerivedData/TV test
+```
+
+The Watch is standalone, not embedded in Glider-iOS. Use the Watch or TV
+scheme to Run on a development device. Do not use the iOS upload script for
+these targets. Verify control release, audio routing, suspend and Continue on
+hardware before distribution. TV checkpoints use purgeable local caches.
+
 ## Acceptance
 
 ```sh
