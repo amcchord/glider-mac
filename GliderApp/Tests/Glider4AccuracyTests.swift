@@ -162,6 +162,88 @@ final class Glider4AccuracyTests: XCTestCase {
         XCTAssertNil(play.g4PickupCaption)
     }
 
+    func testHeldItemsCanUseNewSuppliesOnThePickupFrame() throws {
+        let bounds = QDRect(x: 210, y: 160, width: 36, height: 35)
+        let play = try fixture([
+            .init(objectIs: 20, bounds: bounds, amount: 3),
+            .init(objectIs: 21, bounds: bounds, amount: 2),
+        ])
+        var sounds: [Int] = []
+        play.playSound = { sound, _ in sounds.append(sound) }
+        play.input.leftHeld = true
+        play.input.batteryHeld = true
+        play.input.bandHeld = true
+        play.stepFrame()
+        XCTAssertEqual(play.batteryTotal, 2)
+        XCTAssertEqual(play.bandsTotal, 1)
+        XCTAssertEqual(play.theGlider.dest.left, 184, "PushIt replaces left thrust with −16")
+        XCTAssertEqual(play.bands.first?.dest, QDRect(x: 248, y: 156, width: 16, height: 7),
+                       "FireBand launches from the nose before MoveGlider")
+        XCTAssertEqual(sounds.filter { [Snd.energize, Snd.typing, Snd.fireBand, Snd.thrust].contains($0) },
+                       [Snd.energize, Snd.typing, Snd.fireBand, Snd.thrust])
+        play.stepFrame()
+        XCTAssertEqual(play.batteryTotal, 1)
+        XCTAssertEqual(play.bandsTotal, 1)
+        XCTAssertEqual(play.bands.count, 1)
+        XCTAssertEqual(play.bands.first?.dest.left, 264)
+    }
+
+    func testHeldItemsRefillBeforeSpendingAndRespectAnAirborneBand() throws {
+        let bounds = QDRect(x: 210, y: 160, width: 36, height: 35)
+        let play = try fixture([
+            .init(objectIs: 20, bounds: bounds, amount: 1),
+            .init(objectIs: 21, bounds: bounds, amount: 5),
+        ])
+        play.batteryTotal = 1
+        play.bandsTotal = 1
+        var airborne = BandState()
+        airborne.dest = QDRect(x: 320, y: 100, width: 16, height: 7)
+        airborne.hVel = 16
+        play.bands = [airborne]
+        var energy: [Int] = []
+        play.onScoreChanged = { [weak play] in
+            if let play { energy.append(play.batteryTotal) }
+        }
+        play.input.rightHeld = true
+        play.input.batteryHeld = true
+        play.input.bandHeld = true
+        play.stepFrame()
+        XCTAssertFalse(energy.contains(0), "A refill must not briefly show an empty battery")
+        XCTAssertEqual(play.batteryTotal, 1)
+        XCTAssertEqual(play.theGlider.dest.left, 216)
+        XCTAssertEqual(play.bandsTotal, 6)
+        XCTAssertEqual(play.bands.map(\.dest.left), [336])
+    }
+
+    func testPickupInputUsesFlightModeAtStartOfSearch() throws {
+        let bounds = QDRect(x: 210, y: 160, width: 36, height: 35)
+        let battery = Glider4Importer.G4Object(objectIs: 20, bounds: bounds, amount: 3)
+        let box = Glider4Importer.G4Object(objectIs: 21, bounds: bounds, amount: 2)
+        let turning = try fixture([
+            battery, box,
+            .init(objectIs: 12, bounds: QDRect(x: 400, y: 150, width: 32, height: 40), amount: 0, isOn: true),
+        ])
+        turning.input.rightHeld = true
+        turning.input.batteryHeld = true
+        turning.input.bandHeld = true
+        turning.stepFrame()
+        XCTAssertEqual(turning.theGlider.mode, GC.gliderFaceLeft)
+        XCTAssertEqual(turning.theGlider.hVel, 16 - 7, "The incoming thrust still applies on the first fan frame")
+        XCTAssertEqual(turning.bandsTotal, 1)
+        turning.stepFrame()
+        XCTAssertEqual(turning.theGlider.hVel, -7)
+        XCTAssertEqual(turning.batteryTotal, 2, "DoSpecial turns do not use Energize")
+
+        let burning = try fixture([battery, box])
+        burning.flagGliderBurning(burning.theGlider)
+        burning.input.batteryHeld = true
+        burning.input.bandHeld = true
+        burning.stepFrame()
+        XCTAssertEqual(burning.batteryTotal, 3, "DoSpecial collects items but does not call GetInput")
+        XCTAssertEqual(burning.bandsTotal, 2)
+        XCTAssertTrue(burning.bands.isEmpty)
+    }
+
     func testSavedCollectedTrickStaysSpentAfterUpgrade() throws {
         let play = try fixture([.init(objectIs: 19,
             bounds: QDRect(x: 210, y: 160, width: 36, height: 35), amount: 175)])
