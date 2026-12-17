@@ -7,8 +7,8 @@ and [release CI](https://github.com/amcchord/glider-mac/actions/runs/49958215902
 passed.
 
 Internal [TestFlight](https://appstoreconnect.apple.com/apps/6787770089/testflight/ios)
-build 1.7 (20261217023919) is VALID / IN_BETA_TESTING for iPhone and iPad.
-Main now includes Glider-Watch and Glider-TV (`479b753`); neither is
-distributed. Check physical Duo reach and haptics in book and laptop modes,
-iPad window resizing and keyboard attachment, then Crown and remote feel
-on hardware. The 1.6 GitHub and TestFlight builds are retained for rollback.
+1.7 is VALID / IN_BETA_TESTING for iPhone, Duo, iPad and Apple Watch
+(20261217031257) and Apple TV (20261217031556). The earlier 1.7 iOS
+build 20261217023919 remains available. Next: check physical Crown and
+remote input, audio, saving and resuming. Use the paired phone's TestFlight
+app details to install on Watch, and TestFlight on Apple TV for tvOS.

@@ -2,6 +2,13 @@
 
 ## December 16, 2026 — 1.7
 
+**One TestFlight record for iOS, Watch and TV.**
+Glider-Watch runs without the phone but is packaged as a
+companion in Glider-iOS. Keep their version and build numbers identical.
+Glider-TV uses its own archive with the same root bundle ID. This keeps
+the existing testers and avoids creating a second app record. Do not
+switch back to WKWatchOnly unless distributing a separate Watch-only app.
+
 **Duo layouts follow window regions.** Closed and fully open windows can
 both have no division. A horizontal division reserves the upper pane for
 the entire raster, with independent horizontal and vertical scaling. This

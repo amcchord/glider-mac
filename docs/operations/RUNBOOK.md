@@ -20,10 +20,44 @@ xcodebuild -quiet -project GliderApp/Glider.xcodeproj -scheme Glider-TV \
   -derivedDataPath DerivedData/TV test
 ```
 
-The Watch is standalone, not embedded in Glider-iOS. Use the Watch or TV
-scheme to Run on a development device. Do not use the iOS upload script for
-these targets. Verify control release, audio routing, suspend and Continue on
-hardware before distribution. TV checkpoints use purgeable local caches.
+The independently playable Watch app is embedded in Glider-iOS. Use the
+Watch and TV schemes to Run locally. In TestFlight verify control release,
+audio routing, suspend and Continue on hardware before wider distribution.
+TV checkpoints use purgeable local caches.
+
+### Internal TestFlight (requires explicit approval)
+
+Run from the integration checkout, one archive at a time. Both targets use
+the existing Glider PRO Retro record. Do not upload the Watch scheme by itself.
+
+```sh
+Tools/testflight.sh iOS
+GLIDER_SIGN_ON_EXPORT=1 Tools/testflight.sh tvOS
+```
+
+The iOS archive checks the nested Watch bundle, companion ID and matching
+versions. For TV the team has no registered development device: defer
+signing to the automatic App Store Connect export. The local archive in
+that mode is unsigned and must not be installed or distributed directly.
+Check for a successful export, then verify the exact build numbers, platform,
+bundle IDs, processing state VALID and internal state IN_BETA_TESTING.
+Keep previous builds available. If testing reveals a regression, reinstall
+the earlier iOS build from TestFlight and ship a corrected build with a new
+number. Do not expire builds or add external testers without approval.
+
+App Store Connect may show only the parent in `buildBundles`. Verify
+Watch delivery by querying `/v1/buildBundles/{id}/buildBundleFileSizes`
+for that iOS build with limit 200 and checking for Watch models with
+positive download and install sizes. In TestFlight, install the iOS
+update first, then use the Watch button in the app details on the phone.
+
+TV icon and Top Shelf sources are in `Tools/TVArtwork`. Keep the
+compiled PNGs in `Resources/Assets-TV.xcassets` under GliderApp. Use
+`rsvg-convert` at native resolution (for example, PlaneSmall2.svg supplies
+Small2.png in the Plane layer). Direct SVG input to Xcode can generate
+unwanted 2× renditions. Verify `xcrun assetutil --info` on the archive's
+Assets.car: Large layers 1280×768 at 1× only, Small 400×240 and 800×480,
+Shelf 1920×720 and 3840×1440, Wide 2320×720 and 4640×1440.
 
 ## Acceptance
 

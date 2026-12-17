@@ -383,3 +383,28 @@ and haptic checks when hardware is available.
   test passed. Unsigned iOS, tvOS and watchOS Release device builds passed.
   [Simulator evidence](../../evidence/2026-12-16/README.md#watch-and-tv-follow-up).
   Next check physical device input and audio. Preserved the local tools edit.
+
+### Watch and TV TestFlight uploads
+
+- Integrated `codex/console-testflight` from worktrees/dec-shell.
+  The Glider-iOS archive at `d799be169d64f05dc954a9b15b84246349b8692d`
+  includes GliderWatch.app (1.7, 20261217031257), companion ID
+  com.mcchord.glider, independent execution enabled. Checked nested
+  signatures, IDs, version and build numbers before upload.
+- Xcode had no registered tvOS development device. Deferred signing to
+  App Store Connect export (`4afb172`). Apple rejected the initial TV
+  catalog because Xcode added and doubled SVG renditions. Preserved all
+  sources in Tools/TVArtwork and checked the exact pixels of all 13
+  compiled renditions. Glider-TV 1.7 (20261217031556) at
+  `a6a1e8990ae179c29de60d0acb268b2e7d3c6dd6` uploaded successfully.
+- Xcode 27.3: both Watch tests (Crown and touch), the TV remote test
+  and the Duo rotation/scoreboard test passed in the integration checkout.
+  Retained iOS 20261217023919 as rollback. No new testers, public store
+  submission, or external beta review.
+- Apple marked build `28f352ef-0e52-4bea-ac81-73035df2ee6f` VALID /
+  IN_BETA_TESTING. Added en-US testing notes. Apple's file-size report
+  includes nonzero downloads for 52 distinct Watch model identifiers
+  under the parent iOS bundle.
+- TV build `85910998-29c3-422e-b0ad-c409e1ee93c0` is also VALID /
+  IN_BETA_TESTING. Added remote and gamepad test notes. Next: hardware
+  play-testing on both platforms.

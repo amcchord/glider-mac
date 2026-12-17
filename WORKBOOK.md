@@ -10,8 +10,9 @@ release commands are in `AGENTS.md` and `Tools/testflight.sh`.
 includes the notarized universal Mac app 1.7 (20261217021238) and the
 mobile source changes. The follow-up [iOS TestFlight build](https://appstoreconnect.apple.com/apps/6787770089/testflight/ios)
 1.7 (20261217023919) is in internal testing for iPhone, Duo and iPad.
-Main also has standalone Glider-Watch and Glider-TV schemes at `479b753`,
-not included in that upload. See [controls and builds](README.md#apple-watch).
+Follow-up 1.7 uploads: iOS build 20261217031257 adds Apple Watch
+(independent play, packaged with iOS); build 20261217031556 is for
+Apple TV. See [controls and builds](README.md#apple-watch).
 
 See [current status](docs/progress/CURRENT.md), [quality checklist](docs/progress/QUALITY-1.7.md),
 [implementation decisions](docs/progress/DECISIONS.md),
