@@ -133,6 +133,8 @@ struct GreaseState {
 
 struct BandState {
     var dest = QDRect.zero
+    // G4 retires the band using the previous frame's swept rectangle.
+    var g4WholeLeft: Int16 = 0
     var mode = 0
     var count = 0
     var hVel = 0

@@ -337,6 +337,34 @@ final class Glider4AccuracyTests: XCTestCase {
         }
     }
 
+    func testBandHitsSeventhRowBeforeEnemyMovesAndReloadsWithoutBlankFrame() throws {
+        let play = try fixture([])
+        play.theGlider.facingRight = false
+        play.bandsTotal = 2
+        play.input.bandHeld = true
+        play.stepFrame()
+        let launch = try XCTUnwrap(play.bands.first)
+        XCTAssertEqual(launch.dest, QDRect(x: 184, y: 156, width: 16, height: 7))
+        var dart = Dinah()
+        dart.type = ObjectWhat.dartLf
+        dart.dest = QDRect(x: 180, y: 162, width: 64, height: 22)
+        dart.active = true
+        dart.moving = true
+        dart.hVel = -8
+        dart.vVel = 1
+        play.dinahs = [dart]
+        play.stepFrame()
+        XCTAssertEqual(play.theScore, 300, "HandleBand tests the current enemy rectangle before MoveAnimates")
+        XCTAssertEqual(play.dinahs[0].dest.left, 180)
+        XCTAssertEqual(play.dinahs[0].dest.top, 174)
+        for _ in 0..<18 where play.bandsTotal > 0 {
+            play.stepFrame()
+            XCTAssertEqual(play.bands.count, 1)
+        }
+        XCTAssertEqual(play.bandsTotal, 0)
+        XCTAssertEqual(play.bands.first?.dest.left, 184)
+    }
+
     func testOneBandCanDownTwoEnemiesAndTheyFallAtTwelve() throws {
         let play = try fixture([])
         var first = Dinah()
@@ -558,19 +586,34 @@ final class Glider4AccuracyTests: XCTestCase {
         // Burn threshold is shifted bottom (212) - 48 = 164 (= shifted top 191 - 27).
         XCTAssertEqual(burn.g4BurnThreshold, 164)
 
-        // At dest.bottom == 164 (y=144): NOT burning, gets -7 updraft.
+        // MoveGlider adds one pixel of gravity to Collision's -7 lift.
         play.theGlider.dest = QDRect(x: 190, y: 144, width: GC.gliderWide, height: GC.gliderHigh)
         play.theGlider.whole = play.theGlider.dest
         play.stepFrame()
         XCTAssertEqual(play.theGlider.mode, GC.gliderNormal, "Glider at exact threshold (top - 27) must not burn")
-        XCTAssertEqual(play.theGlider.vVel, -7)
+        XCTAssertEqual(play.theGlider.vVel, -6)
+        XCTAssertEqual(play.theGlider.dest.bottom, 158)
 
-        // 1 px lower (dest.bottom == 165, y=145): ignites AND still receives -7 updraft!
+        // 1 px lower (dest.bottom == 165, y=145): ignites and still rises.
         play.theGlider.dest = QDRect(x: 190, y: 145, width: GC.gliderWide, height: GC.gliderHigh)
         play.theGlider.whole = play.theGlider.dest
         play.stepFrame()
         XCTAssertEqual(play.theGlider.mode, GC.gliderBurning, "Glider 1 px below threshold must ignite")
-        XCTAssertEqual(play.theGlider.vVel, -7, "Ignition frame must still apply -7 candle updraft")
+        XCTAssertEqual(play.theGlider.vVel, -6)
+        XCTAssertEqual(play.theGlider.dest.bottom, 159)
+    }
+
+    func testFlamesDoNotEnlargeGlider4TouchRect() throws {
+        let play = try fixture([.init(objectIs: 2, bounds: QDRect(x: 210, y: 150, width: 40, height: 18))])
+        // The obstacle ends at y=155. The glider touches it, but the 16 pixels
+        // of additional flame artwork above the paper overlap it.
+        play.flagGliderBurning(play.theGlider)
+        XCTAssertEqual(play.theGlider.dest.height, 36)
+        play.stepFrame()
+        XCTAssertEqual(play.theGlider.mode, GC.gliderBurning)
+        play.theGlider.dest = QDRect(x: 200, y: 133, width: 48, height: 36)
+        play.stepFrame()
+        XCTAssertEqual(play.theGlider.mode, GC.gliderFadingOut)
     }
 
     func testGlider4DripSwellReleaseAccelAndLandingSoundOnly() throws {
@@ -673,7 +716,7 @@ final class Glider4AccuracyTests: XCTestCase {
             .init(objectIs: 10, bounds: QDRect(x: 380, y: 24, width: 48, height: 13), amount: 180, extra: 0, isOn: true),
         ])
         ductPlay.flagGliderBurning(ductPlay.theGlider)
-        ductPlay.theGlider.dest = QDRect(x: 200, y: 4, width: GC.gliderWide, height: 36)
+        ductPlay.theGlider.dest = QDRect(x: 200, y: -12, width: GC.gliderWide, height: 36)
         ductPlay.theGlider.whole = ductPlay.theGlider.dest
         ductPlay.stepFrame()
         ductPlay.stepFrame()
@@ -689,7 +732,7 @@ final class Glider4AccuracyTests: XCTestCase {
         stairPlay.flagGliderBurning(stairPlay.theGlider)
         let spot = try XCTUnwrap(stairPlay.hotSpots.first { $0.action == GC.transportIt })
         stairPlay.theGlider.dest = QDRect(
-            x: Int(spot.bounds.left) + 10, y: Int(spot.bounds.top) - 10,
+            x: Int(spot.bounds.left) + 10, y: Int(spot.bounds.top) - 26,
             width: GC.gliderWide, height: 36)
         stairPlay.theGlider.whole = stairPlay.theGlider.dest
         stairPlay.stepFrame()

@@ -1398,7 +1398,8 @@ extension GamePlay {
             band.hVel = Self.kGlider4BandVelocity
         }
         band.dest = QDRect(top: Int16(top), left: Int16(left),
-                           bottom: Int16(top + 6), right: Int16(left + 16))
+                           bottom: Int16(top + 7), right: Int16(left + 16))
+        band.g4WholeLeft = band.dest.left
         bands.append(band)
         playSound(Snd.fireBand, 301)
         return true
@@ -1423,25 +1424,21 @@ extension GamePlay {
                 }
             }
             addWorkRect(bands[i].dest)
+            let oldLeft = bands[i].dest.left
             bands[i].dest.offset(dh: bands[i].hVel, dv: bands[i].vVel)
             if isGlider4Era {
-                checkGlider4BandCollision(i)
+                // HandleBand checks whole.left, then constructs the next
+                // swept rectangle and tests the new destination for hits.
+                if bands[i].g4WholeLeft > GC.roomWide || bands[i].g4WholeLeft < -16 {
+                    bands[i].mode = Self.kKillBandMode
+                }
+                bands[i].g4WholeLeft = min(oldLeft, bands[i].dest.left)
+                hitGlider4Enemies(with: bands[i].dest)
             } else {
                 checkBandCollision(i)
             }
         }
         bands.removeAll { $0.mode == Self.kKillBandMode }
-    }
-
-    /// Glider 4's HandleBand only ever tests the band against the room's
-    /// animated hazards; it
-    /// flies straight through furniture, walls and the glider itself and is
-    /// retired once it leaves the screen.
-    private func checkGlider4BandCollision(_ who: Int) {
-        hitGlider4Enemies(with: bands[who].dest)
-        if Int(bands[who].dest.left) > GC.roomWide || Int(bands[who].dest.left) < -16 {
-            bands[who].mode = Self.kKillBandMode
-        }
     }
 
     private func checkBandCollision(_ who: Int) {

@@ -474,6 +474,9 @@ final class GamePlay {
         evenFrame.toggle()
         if isGlider4Era {
             g4LoopsThruRoom += 1
+            // G-PlayActive Coordinate advances only an existing band. It
+            // tests the enemy's pre-move position, before GetInput can fire.
+            handleBands()
             handleGlider4Storms()
         }
 
@@ -484,7 +487,7 @@ final class GamePlay {
             handleInteraction()
         }
         handleTriggers()
-        handleBands()
+        if !isGlider4Era { handleBands() }
         if !gameOver {
             handleGlider(theGlider)
         }
