@@ -241,19 +241,10 @@ struct MobileHousePickerView: View {
     }
 
     private func refreshSaves() {
-        let allHouses = houses + glider4Houses + importedHouses
-        var keys = Set<String>()
-        for house in allHouses {
-            if SavedGameStore.standard.hasSave(for: house.storageKey) {
-                keys.insert(house.storageKey)
-            }
-        }
-        savedKeys = keys
-        continueHouse = nil
-        if let lastName = UserDefaults.standard.string(forKey: "lastPlayedHouse"),
-           keys.contains(lastName) {
-            continueHouse = allHouses.first { $0.storageKey == lastName }
-        }
+        // Older checkpoints can name a continuation hidden from the main list.
+        let saved = SavedGameStore.standard.pickerState(for: houses + glider4Houses + importedHouses)
+        savedKeys = saved.savedKeys
+        continueHouse = saved.continueHouse
     }
 
     private func loadRoomCounts(for bundles: [HouseBundle]) {
