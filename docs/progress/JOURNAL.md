@@ -350,3 +350,19 @@ See the [checklist](QUALITY-1.7.md) and [screenshots](../../evidence/2026-12-16/
   Gatekeeper and stapler checks, and contained x86_64 and arm64. Kept
   previous local builds and v1.6 for rollback. No mobile upload or public
   store changes. User's existing tools edit was left unstaged.
+
+### Publication
+
+Published [v1.7](https://github.com/amcchord/glider-mac/releases/tag/v1.7)
+at `6497e06` after [release CI](https://github.com/amcchord/glider-mac/actions/runs/49958215902)
+passed 239 Mac, 13 Duo and 4 iPad keyboard tests. Fetched the tag and
+re-downloaded the published ZIP. Its SHA-256
+`524da4ddde8f672922c451fb476445f600113bef25170c970a268b0ca45753d9`
+matched the signed build; signature, notarization, Gatekeeper and universal
+architecture checks passed again. Roll back with the retained v1.6 release.
+
+Main also includes the separate workflow-only maintenance commit `674d35e`.
+Pinned Node 24 checkout and upload actions, verified both jobs' checkouts
+and downloaded the new Mac artifact (239 passes, no warnings). Skipped
+redundant rebuilds on documentation-only pushes. Next: physical Duo reach
+and haptic checks when hardware is available.

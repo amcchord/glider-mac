@@ -6,6 +6,10 @@ release commands are in `AGENTS.md` and `Tools/testflight.sh`.
 
 ## Version 1.7 — 2026-12-16
 
+[GitHub release v1.7](https://github.com/amcchord/glider-mac/releases/tag/v1.7)
+includes the notarized universal Mac app 1.7 (20261217021238) and the
+mobile source changes. This pass did not upload to TestFlight.
+
 See [current status](docs/progress/CURRENT.md), [quality checklist](docs/progress/QUALITY-1.7.md),
 [implementation decisions](docs/progress/DECISIONS.md),
 [release notes](docs/releases/1.7.md), [Duo captures](evidence/2026-12-16/README.md)

@@ -59,7 +59,7 @@ New game modes and App Store submission are not part of this pass.
   documentation-only pushes. Workflow-only commit `674d35e`.
 - [x] Run the Mac-hosted suite, including byte-exact house round trips, and
   exercise Duo, iPhone, and iPad builds. Inspect captures of the running app.
-- [ ] Publish tested source checkpoints, release notes, and a signed,
+- [x] Publish tested source checkpoints, release notes, and a signed,
   notarized universal Mac download. Check the downloaded asset and CI.
 - [x] Record evidence and any checks that still require physical hardware.
 
@@ -83,3 +83,9 @@ build with signing disabled. [Images and details](../../evidence/2026-12-16/READ
 
 Physical hardware remains necessary to judge thumb reach, haptics and
 comfort during a fold. No change to TestFlight or the App Store.
+
+[Release CI](https://github.com/amcchord/glider-mac/actions/runs/49958215902)
+passed 239 Mac, 13 Duo and 4 companion iPad keyboard tests.
+[GitHub v1.7](https://github.com/amcchord/glider-mac/releases/tag/v1.7)
+was published at the tested SHA. The expanded download passed signature,
+staple, Gatekeeper and architecture checks.
