@@ -1,0 +1,51 @@
+# Glider for the web
+
+This is a static single-page app. It runs the Swift game engine and Mac house
+editor model in WebAssembly, with Canvas 2D and Web Audio adapters. There is
+no upload service. IndexedDB stores imported houses, editable copies,
+checkpoints and high scores per origin. Download an edited house before
+clearing browser data. Unzip .glider-house packages to use them in the Mac app.
+
+## Build from the repository or the source archive
+
+Run at the directory containing GliderApp and Web. Requires Node.js 24+
+and matching Swift 6.4.4 compiler and WebAssembly SDK. On macOS, use the
+official Swift.org downloads. Verify the package signature and SDK digest
+before expanding into a fresh local directory:
+
+    mkdir -p DerivedData/WebSDK
+    curl -fL https://download.swift.org/swift-6.4.4-release/xcode/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE-osx.pkg -o DerivedData/WebSDK/swift.pkg
+    pkgutil --check-signature DerivedData/WebSDK/swift.pkg
+    pkgutil --expand-full DerivedData/WebSDK/swift.pkg DerivedData/WebSDK/swift
+    curl -fL https://download.swift.org/swift-6.4.4-release/wasm-sdk/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE_wasm.artifactbundle.tar.gz -o DerivedData/WebSDK/wasm.tar.gz
+    shasum -a 256 DerivedData/WebSDK/wasm.tar.gz
+
+Expected SHA-256: 01e9c7af493f398d545050d5279901fff0fd9f3d0bd2fb345fd5ea862063a734
+
+    tar -xzf DerivedData/WebSDK/wasm.tar.gz -C DerivedData/WebSDK
+    npm ci --ignore-scripts --prefix Web
+    bash Web/build.sh
+    node Web/check.mjs
+    python3 -m http.server 8767 --bind 127.0.0.1 --directory DerivedData/Web/site
+
+Alternatively set SWIFTC to the compiler executable and WASI to the
+wasm32-unknown-wasip1 SDK directory relative to the project root.
+Open http://127.0.0.1:8767/ in a current browser. Use localhost or HTTPS.
+To test with the server running:
+
+    Web/node_modules/.bin/playwright install chromium webkit
+    npm --prefix Web test
+
+The build writes only static application files to DerivedData/Web/site.
+Serve that folder at a URL ending in a slash, including the source archive.
+To test another deployment set GLIDER_URL to its full URL with trailing slash.
+The shell can be repacked with npm --prefix Web run pack after JS/CSS changes.
+
+## Credits
+
+Glider PRO and Glider 4 by John Calhoun, originally published by Casady &
+Greene. This modified Swift and browser port (December 2026) includes
+the original artwork, sounds and houses. Glider PRO and this port are
+distributed under GPLv2, without warranty; Glider 4 under MIT. See
+GliderApp/Resources/Licenses. The browser bundle uses fflate (MIT).
+The Swift compiler and SDK are separate toolchain downloads.

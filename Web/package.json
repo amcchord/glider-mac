@@ -1,0 +1,15 @@
+{
+  "name": "glider-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bash build.sh",
+    "pack": "node pack.mjs",
+    "test": "playwright test"
+  },
+  "dependencies": {
+    "@playwright/test": "1.66.0",
+    "esbuild": "0.28.2",
+    "fflate": "0.8.4"
+  }
+}

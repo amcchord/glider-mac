@@ -1,8 +1,10 @@
+import Foundation
+#if !os(WASI)
 import AppKit
 import Combine
 import CoreGraphics
-import Foundation
 import UniformTypeIdentifiers
+#endif
 
 /// Model for the house editor: an editable house, a current room, a selected
 /// object, an undo/redo history, O(1) room lookup, and a live room preview
@@ -59,7 +61,11 @@ final class EditorModel: ObservableObject {
     }
     private static var clipboardObject: CopiedObject?
 
+    #if !os(WASI)
     let bundle: HouseBundle
+    private var statusClearWorkItem: DispatchWorkItem?
+    @Published private(set) var saveURL: URL?
+    #endif
     let sprites: SpriteStore
     var rt: HouseRuntime
     let previewStore = PreviewStore()
@@ -73,7 +79,6 @@ final class EditorModel: ObservableObject {
     @Published private(set) var mapRevision = 0
     @Published private(set) var canUndo = false
     @Published private(set) var canRedo = false
-    @Published private(set) var saveURL: URL?
     @Published private(set) var displayName: String
     @Published var showAirflow: Bool {
         didSet {
@@ -96,11 +101,30 @@ final class EditorModel: ObservableObject {
     private var renderer: GamePlay
     private var undoStack: [EditorSnapshot] = []
     private var redoStack: [EditorSnapshot] = []
-    private var statusClearWorkItem: DispatchWorkItem?
     // Identify the saved snapshot without comparing every room on each drag.
     private var revision = UUID()
     private var savedRevision: UUID?
 
+    #if os(WASI)
+    init(newHouse house: House, name: String, bounds: [Int: [Int]] = [:],
+         metadata: [Glider4Importer.RoomMetadata] = []) {
+        displayName = name
+        showAirflow = false
+        let store = SpriteStore()
+        sprites = store
+        rt = HouseRuntime(house: house, boundsResource: bounds, pictExists: store.pictExists)
+        if !metadata.isEmpty {
+            rt.isGlider4Era = true
+            rt.glider4Rooms = metadata
+            applyGlider4Art(rt)
+        }
+        renderer = GamePlay(rt: rt, sprites: store)
+        roomIndex = rt.firstRoomNumber()
+        rebuildRoomLookup()
+        refreshAvailableCustomBackgrounds()
+        refreshPreview()
+    }
+    #else
     init?(bundle: HouseBundle) {
         self.bundle = bundle
         self.displayName = bundle.name
@@ -154,6 +178,8 @@ final class EditorModel: ObservableObject {
         refreshPreview()
     }
 
+    #endif
+
     /// Creates a blank editable house with one starter lit room ready to build on.
     static func newHouse(name: String = "Untitled House") -> EditorModel {
         var house = House.empty(name: name)
@@ -184,6 +210,7 @@ final class EditorModel: ObservableObject {
         return EditorModel(newHouse: house, name: name)
     }
 
+    #if !os(WASI)
     private static func makeSpriteStore(for bundle: HouseBundle) -> SpriteStore {
         let mainImages = Bundle.main.resourceURL?
             .appendingPathComponent("GameAssets")
@@ -224,6 +251,7 @@ final class EditorModel: ObservableObject {
         return nil
     }
 
+    #endif
     // MARK: - Basic Properties & Lookup
 
     var house: House {
@@ -317,6 +345,7 @@ final class EditorModel: ObservableObject {
                 ids.insert(bg)
             }
         }
+        #if !os(WASI)
         if let imagesDir = bundle.imagesURL,
            let entries = try? FileManager.default.contentsOfDirectory(
                at: imagesDir,
@@ -330,6 +359,7 @@ final class EditorModel: ObservableObject {
                 }
             }
         }
+        #endif
         availableCustomBackgrounds = ids.sorted()
     }
 
@@ -362,9 +392,10 @@ final class EditorModel: ObservableObject {
     // MARK: - Status Toast
 
     func setStatus(_ message: String, isError: Bool = false) {
-        statusClearWorkItem?.cancel()
         statusMessage = message
         isStatusError = isError
+        #if !os(WASI)
+        statusClearWorkItem?.cancel()
         guard !message.isEmpty else { return }
         let work = DispatchWorkItem { [weak self] in
             self?.statusMessage = ""
@@ -372,11 +403,14 @@ final class EditorModel: ObservableObject {
         }
         statusClearWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 4.0, execute: work)
+        #endif
     }
 
     func clearStatus() {
+        #if !os(WASI)
         statusClearWorkItem?.cancel()
         statusClearWorkItem = nil
+        #endif
         statusMessage = ""
         isStatusError = false
     }
@@ -976,6 +1010,9 @@ final class EditorModel: ObservableObject {
     }
 
     static func sanitizeMacRoman(_ text: String, maxBytes: Int) -> String {
+        #if os(WASI)
+        return MacRoman.decode(MacRoman.encode(text).prefix(maxBytes))
+        #else
         var result = ""
         var byteCount = 0
         for scalar in text.unicodeScalars {
@@ -989,6 +1026,7 @@ final class EditorModel: ObservableObject {
             }
         }
         return result
+        #endif
     }
 
     func setRoomName(_ rawName: String) {
@@ -1265,6 +1303,7 @@ final class EditorModel: ObservableObject {
     }
 
     // MARK: - Saving
+    #if !os(WASI)
 
     private var usesPackage: Bool {
         bundle.houseDataURL != bundle.url || saveURL?.pathExtension == "glider-house"
@@ -1347,6 +1386,7 @@ final class EditorModel: ObservableObject {
         }
         return false
     }
+    #endif
 }
 
 /// Object palette metadata and sensible defaults for newly placed objects.

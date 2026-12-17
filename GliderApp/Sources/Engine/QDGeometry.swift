@@ -136,11 +136,18 @@ struct PascalString: Equatable, Hashable, Codable {
             let len = min(Int(raw[0]), raw.count - 1)
             guard len > 0 else { return "" }
             let bytes = raw[1...len]
+            #if os(WASI)
+            return MacRoman.decode(bytes)
+            #else
             return String(bytes: bytes, encoding: .macOSRoman) ?? ""
+            #endif
         }
         set {
             let capacity = raw.count
             guard capacity > 0 else { return }
+            #if os(WASI)
+            var bytes = MacRoman.encode(newValue)
+            #else
             let encoded = newValue.data(using: .macOSRoman, allowLossyConversion: true) ?? Data()
             var bytes = [UInt8](encoded)
             if bytes.isEmpty && !newValue.isEmpty {
@@ -150,6 +157,7 @@ struct PascalString: Equatable, Hashable, Codable {
             if bytes.isEmpty && !newValue.isEmpty && capacity > 1 {
                 bytes = [UInt8(ascii: "?")]
             }
+            #endif
             let maxLen = min(capacity - 1, 255)
             if bytes.count > maxLen {
                 bytes = Array(bytes[0..<maxLen])

@@ -1,0 +1,165 @@
+import { test, expect } from "@playwright/test"
+import { readFileSync } from "node:fs"
+const assets = "../GliderApp/GameAssets/"
+test.beforeEach(async ({page}) => {
+  page.on("pageerror",e => {throw e})
+  await page.goto("./")
+  await expect(page.locator("#preview canvas")).toBeVisible({timeout:20000})
+  await expect(page.locator("#list button")).toHaveCount(32)
+})
+async function fits(page) {
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+1)).toBeTruthy()
+}
+async function select(page,name) {
+  await page.fill("#search",name)
+  await page.locator("#list").getByText(name,{exact:true}).first().click()
+  await expect(page.locator("#title")).toHaveText(name,{timeout:10000})
+  await expect(page.locator("#detail")).toHaveAttribute("aria-busy","false")
+}
+async function fly(page) {
+  await page.click("#play")
+  await expect(page.locator("#display canvas")).toBeVisible()
+  const room = await page.locator("#display canvas").boundingBox()
+  expect(room.width/room.height).toBeCloseTo(512/322,1)
+  await page.keyboard.down("ArrowRight")
+  await page.waitForTimeout(240)
+  await page.keyboard.up("ArrowRight")
+  await page.click("#pause")
+  await expect(page.locator("dialog h2")).toHaveText("Paused")
+}
+
+test("classic linked rooms, controls, pause and continue",async ({page},info)=>{
+  await fits(page)
+  await select(page,"The House")
+  await expect(page.locator("#browse option")).toHaveCount(63)
+  if (info.project.name!=="desktop") {
+    await page.click("#play")
+    const room = await page.locator("#display canvas").boundingBox()
+    expect(room.width).toBeGreaterThan(300)
+    await page.locator("#right button").nth(1).tap()
+    await page.setViewportSize({width:844,height:390})
+    await fits(page)
+    const side = await page.locator("#left").boundingBox()
+    expect(side.width).toBeGreaterThanOrEqual(44)
+    await page.locator("#pause").tap()
+    await page.getByRole("button",{name:"Houses",exact:true}).click()
+  }
+  await fly(page)
+  await expect(page.locator("dialog small").first()).toContainText("Saved")
+  await page.getByRole("button",{name:"Houses",exact:true}).click()
+  await page.reload()
+  await expect(page.locator("#preview canvas")).toBeVisible()
+  await select(page,"The House")
+  await page.click("#resume")
+  await expect(page.locator("#roomName")).toContainText("Welcome")
+})
+test("create, drag, undo, add a room, test, download and reopen",async ({page})=>{
+  await page.click("#create")
+  await page.fill("#modal input","Test house")
+  await page.click("#modal button.primary")
+  await page.locator(".palette button").first().click()
+  await fits(page)
+  await expect(page.locator("#details")).toContainText("2/24")
+  const box = await page.locator(".selected").boundingBox()
+  const x=box.x+box.width/2,y=box.y+box.height/2
+  await page.mouse.move(x,y)
+  await page.mouse.down()
+  await page.mouse.move(x+48,y+20)
+  await page.mouse.up()
+  expect((await page.locator(".selected").boundingBox()).x).toBeGreaterThan(box.x+40)
+  await page.click("#undo")
+  await page.click("#redo")
+  await page.getByText("+ Room",{exact:true}).click()
+  await page.click("#modal button.primary")
+  await page.getByLabel("Room name").fill("East wing")
+  await page.getByLabel("Room name").press("Enter")
+  await expect(page.locator("#rooms option").last()).toContainText("East wing")
+  await page.click("#test")
+  await expect(page.locator("#roomName")).toContainText("East wing")
+  await page.click("#pause")
+  await page.getByRole("button",{name:"Editor",exact:true}).click()
+  const download = page.waitForEvent("download")
+  await page.click("#download")
+  const file = await download
+  await expect(page.locator("#saved")).toContainText("Saved")
+  await page.click("#exit")
+  await page.reload()
+  await select(page,"Test house")
+  await expect(page.locator("#browse option").last()).toContainText("East wing")
+  await page.setInputFiles("#files",{name:"Reopened.house",mimeType:"application/octet-stream",buffer:readFileSync(await file.path())})
+  await expect(page.locator("#title")).toHaveText("Reopened")
+  await expect(page.locator("#browse option").last()).toContainText("East wing")
+})
+test("invalid file leaves the library playable; drop PRO data fork",async ({page})=>{
+  await page.setInputFiles("#files",{name:"broken.house",mimeType:"application/octet-stream",buffer:Buffer.from([0,1,2])})
+  await expect(page.locator("#notice")).toBeVisible()
+  await expect(page.locator("#title")).toHaveText("Slumberland")
+  const bytes = readFileSync(assets+"Houses/Sampler.glider-house/house.dat")
+  const drag = await page.evaluateHandle(data=>{
+    const transfer=new DataTransfer()
+    transfer.items.add(new File([Uint8Array.from(data)],"Dropped.house"))
+    return transfer
+  },[...bytes])
+  await page.dispatchEvent("body","drop",{dataTransfer:drag})
+  await expect(page.locator("#title")).toHaveText("Dropped")
+  await fly(page)
+})
+
+test("classic editor archive restores room data and art",async ({page})=>{
+  await select(page,"The House")
+  await page.click("#edit")
+  await expect(page.locator("#saved")).toContainText("Saved")
+  const download=page.waitForEvent("download")
+  await page.click("#download")
+  const file=await download
+  expect(file.suggestedFilename()).toMatch(/\.zip$/)
+  await page.click("#exit")
+  await select(page,"Slumberland")
+  await page.setInputFiles("#files",{name:"Classic.zip",mimeType:"application/zip",buffer:readFileSync(await file.path())})
+  await expect(page.locator("#title")).toHaveText("The House copy")
+  await expect(page.locator("#browse option")).toHaveCount(63)
+  await fly(page)
+})
+test("every hosted house renders and starts",async ({page},info)=>{
+  test.skip(info.project.name !== "desktop")
+  test.setTimeout(150000)
+  const catalog=await (await page.request.get("houses.json")).json()
+  for (const h of catalog) {
+    await select(page,h.name)
+    await expect(page.locator("#browse option"),h.name).toHaveCount(h.rooms)
+    await page.click("#play")
+    await expect(page.locator("#display canvas"),h.name).toBeVisible()
+    await page.waitForTimeout(80)
+    await page.click("#pause")
+    await page.getByRole("button",{name:"Houses",exact:true}).click()
+  }
+})
+
+test("link a switch, preserve the original and filter the local library",async ({page})=>{
+  await page.click("#create")
+  await page.click("#modal button.primary")
+  await page.locator("#panel select").selectOption({label:"Switches"})
+  await page.getByRole("button",{name:"Light Switch",exact:true}).click()
+  const target = page.getByLabel("Target object")
+  await target.selectOption("0")
+  await expect(target).toHaveValue("0")
+  await page.getByText("Unlink",{exact:true}).click()
+  await expect(target).toHaveValue("")
+  await expect(page.locator("#saved")).toContainText("Saved")
+  await page.click("#exit")
+  await page.getByRole("button",{name:"Local",exact:true}).click()
+  await expect(page.locator("#list button")).toHaveCount(1)
+  await page.getByRole("button",{name:"Glider 4",exact:true}).click()
+  await expect(page.locator("#list button")).toHaveCount(11)
+})
+test("linked local files in either order never leave the browser",async ({page})=>{
+  const requests=[]
+  page.on("request",req=>{
+    if (!req.url().startsWith("blob:")) requests.push([req.method(),req.url()])
+  })
+  await page.setInputFiles("#files",["The House 2","The House"].map(name=>assets+"Glider4/houses/"+name+".glider4"))
+  await expect(page.locator("#title")).toHaveText("The House")
+  await expect(page.locator("#browse option")).toHaveCount(63)
+  const art = new URL("classic.zip",page.url()).href
+  expect(requests.filter(([method,url])=>method!=="GET" || url!==art)).toEqual([])
+})

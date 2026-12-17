@@ -1,4 +1,5 @@
 import Foundation
+#if !os(WASI)
 
 /// Separate conversions may be in use by different windows at the same time.
 final class TemporaryHouseDirectory: Hashable {
@@ -41,6 +42,11 @@ func applyGlider4Overrides(_ rt: HouseRuntime, bundle: HouseBundle? = nil) {
             }
         }
     }
+    applyGlider4Art(rt)
+}
+#endif
+
+func applyGlider4Art(_ rt: HouseRuntime) {
     // Native unscaled Glider 4 art slots placed in Glider4/pro/ sheets.
     rt.objectRectOverrides[ObjectWhat.floorVent] = QDRect(x: 48, y: 0, width: 48, height: 13)
     rt.objectRectOverrides[ObjectWhat.ceilingVent] = QDRect(x: 48, y: 13, width: 48, height: 12)
@@ -69,7 +75,7 @@ func applyGlider4Overrides(_ rt: HouseRuntime, bundle: HouseBundle? = nil) {
 enum Glider4Bundle {
     /// Glider 4 snd resource ID -> PRO sound indices it should replace.
     /// (Engine sound files are named 1000 + index.)
-    private static let soundMap: [Int: [Int]] = [
+    static let soundMap: [Int: [Int]] = [
         1001: [Snd.fadeOut],                    // Awww
         1002: [Snd.fadeIn, Snd.transIn],        // Beam In
         1003: [Snd.blowerOn, Snd.blowerOff],    // Blower On
@@ -99,6 +105,7 @@ enum Glider4Bundle {
         1028: [Snd.transOut],                   // Carriage Return (whoosh)
     ]
 
+    #if !os(WASI)
     /// Loads the selected file plus each classic `nextFile` sibling and
     /// converts the complete chain into one playable modern house.
     static func makeBundle(from sourceURL: URL, name: String) throws -> HouseBundle {
@@ -280,4 +287,5 @@ enum Glider4Bundle {
                 && isValidGlider4Candidate(url)
         }
     }
+    #endif
 }

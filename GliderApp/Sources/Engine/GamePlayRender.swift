@@ -1,5 +1,7 @@
+#if canImport(CoreGraphics)
 import CoreGraphics
 import CoreText
+#endif
 import Foundation
 
 /// Room drawing and per-frame rendering - ported from RoomGraphics.c,
@@ -1160,8 +1162,12 @@ extension GamePlay {
     // Clocks
 
     private func currentTime() -> (hour: Int, minute: Int) {
+        #if os(WASI)
+        return (brush(24), brush(25))
+        #else
         let comps = Calendar.current.dateComponents([.hour, .minute], from: Date())
         return (comps.hour ?? 10, comps.minute ?? 10)
+        #endif
     }
 
     func drawClockDigit(_ number: Int, _ dest: QDRect) {
@@ -1904,8 +1910,13 @@ extension GamePlay {
         let bounds = QDRect(x: Int(rect.left), y: Int(rect.top), width: img.width, height: img.height)
         backMap.copyBits(from: img, srcRect: QDRect(x: 0, y: 0, width: img.width, height: img.height), destRect: bounds)
         _ = bounds
+        #if os(WASI)
+        let monthName = ["January", "February", "March", "April", "May", "June",
+                         "July", "August", "September", "October", "November", "December"][brush(26)]
+        #else
         let month = Calendar.current.component(.month, from: Date())
         let monthName = Calendar.current.monthSymbols[max(0, min(11, month - 1))]
+        #endif
         drawText(backMap, monthName, x: Int(rect.left) + 32, y: Int(rect.top) + 55, colorIndex: 58, size: 9, bold: true, centered: true)
     }
 
@@ -2338,6 +2349,7 @@ extension GamePlay {
 
     // MARK: - Scoreboard
 
+    #if canImport(CoreText)
     private enum CachedFonts {
         static let helveticaBold12 = CTFontCreateWithName("Helvetica-Bold" as CFString, 12, nil)
         static let helvetica12 = CTFontCreateWithName("Helvetica" as CFString, 12, nil)
@@ -2362,6 +2374,8 @@ extension GamePlay {
             return CTFontCreateWithName(fontName, size, nil)
         }
     }
+
+    #endif
 
     private func drawScoreboard() {
         if skipScoreboardRender {
@@ -2451,6 +2465,7 @@ extension GamePlay {
         }
     }
 
+    #if canImport(CoreText)
     func drawText(_ map: PixelMap, _ text: String, x: Int, y: Int, colorIndex: Int, size: CGFloat, bold: Bool, centered: Bool) {
         let ctx = map.context
         ctx.saveGState()
@@ -2474,4 +2489,5 @@ extension GamePlay {
         CTLineDraw(line, ctx)
         ctx.restoreGState()
     }
+    #endif
 }

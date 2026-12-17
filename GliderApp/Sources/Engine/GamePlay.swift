@@ -1,4 +1,3 @@
-import CoreGraphics
 import Foundation
 
 /// The result of a finished game.

@@ -121,7 +121,7 @@ enum Glider4Importer {
         guard !bytes.isEmpty else { return "" }
         let length = min(Int(bytes[0]), bytes.count - 1)
         guard length > 0 else { return "" }
-        return String(bytes: bytes[1...length], encoding: .macOSRoman) ?? ""
+        return PascalString(raw: Array(bytes.prefix(length + 1))).string
     }
 
     static func parseRooms(_ data: Data) throws -> (rooms: [G4Room], count: Int) {
@@ -149,7 +149,7 @@ enum Glider4Importer {
             let nameBytes = try r.bytes(26)
             let len = min(Int(nameBytes[0]), 24)
             if len > 0 {
-                room.name = String(bytes: nameBytes[1...len], encoding: .macOSRoman) ?? ""
+                room.name = PascalString(raw: Array(nameBytes.prefix(len + 1))).string
             }
             room.numberOfObjects = Int(try r.s16())
             room.backPictID = Int(try r.s16())

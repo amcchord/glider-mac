@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#172e42">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'">
+<title>Glider · House library</title>
+<link rel="stylesheet" href="style.css">
+<script defer src="app.js"></script>
+</head>
+<body>
+<header id="mast">
+  <h1><svg viewBox="0 0 64 38" width="51" aria-hidden="true"><path fill="#ffb65b" d="M1 15 63 1 29 37l-7-12z"/><path fill="#fffbee" d="m1 15 62-14-41 24z"/><path fill="#bd6835" d="m22 25 41-24-35 28-4 6z"/></svg>Glider</h1>
+  <nav><button id="help">How to play</button><button id="import">Open file</button><button id="create" class="primary">+ New house</button></nav>
+  <input type="file" id="files" multiple hidden>
+</header>
+<main id="library">
+  <aside>
+    <div class="bar"><h2>Houses</h2><span id="total"></span></div>
+    <input id="search" type="search" placeholder="Find a house" aria-label="Find a house">
+    <nav id="filters" aria-label="Filter houses">
+      <button aria-pressed="true">All</button><button>PRO</button><button>Glider 4</button><button>Local</button>
+    </nav>
+    <div id="list"></div>
+    <div class="drop">Drop a house or ZIP here</div>
+  </aside>
+  <section id="detail" aria-busy="true">
+    <div class="bar"><h2 id="title">Glider</h2><small id="era"></small></div>
+    <div id="preview" class="frame"><img src="title.png" alt="Glider PRO" id="splash"></div>
+    <div id="browse" class="bar"></div>
+    <div class="actions">
+      <button id="play" class="primary" disabled>Play</button>
+      <button id="resume" hidden>Continue</button>
+      <button id="edit" disabled>Edit copy</button>
+      <button id="scores">Scores</button>
+    </div>
+    <div id="loading" role="status">Loading game…</div>
+  </section>
+</main>
+<footer>Glider by John Calhoun <a href="source.zip" download>Source &amp; licenses</a></footer>
+<main id="workshop" hidden>
+  <div class="bar tools"><button id="exit">‹ Houses</button><h2 id="draft"></h2>
+    <button id="undo">Undo</button><button id="redo">Redo</button>
+    <button id="download">Download</button><button id="test" class="primary">Test room</button>
+  </div>
+  <div class="desk">
+    <section>
+      <div id="rooms" class="bar"></div>
+      <div id="board" class="frame"><div id="overlay"></div></div>
+      <div id="details" class="bar"></div>
+      <div id="saved" role="status"></div>
+    </section>
+    <aside><nav id="tabs"></nav><div id="panel"></div></aside>
+  </div>
+</main>
+<main id="flight" hidden>
+  <div id="hud"><strong id="roomName"></strong><span id="points"></span>
+    <span id="counters"></span><button id="pause">Pause</button>
+  </div>
+  <div id="controls"><div id="left" class="pad"></div>
+    <div id="display" class="frame"></div><div id="right" class="pad"></div>
+  </div>
+</main>
+<dialog><div id="modal"></div></dialog>
+<div id="notice" role="alert" hidden></div>
+<noscript>Enable JavaScript to play Glider.</noscript>
+</body>
+</html>

@@ -1,5 +1,3 @@
-import CoreGraphics
-
 /// G-Initialize's glideRct, shadoRct and nextPhase, in the coordinates of
 /// the unmodified color object sheet (PICT 128) and its mask (PICT 129).
 enum Glider4FlightArt {
