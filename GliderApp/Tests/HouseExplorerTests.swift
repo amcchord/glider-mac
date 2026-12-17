@@ -143,6 +143,18 @@ final class HouseExplorerTests: XCTestCase {
             "Explorer previews should reveal rooms that begin with the lights off")
     }
 
+    func testCancelledMapCanResumeWithoutLosingThumbnails() throws {
+        let bundle = try XCTUnwrap(AssetStore.bundledHouses.first { $0.name == "Fun House" })
+        let document = try XCTUnwrap(HouseExplorerDocument.load(bundle: bundle))
+        let finished = expectation(description: "Reopened map finished")
+        document.startThumbnailRendering()
+        document.cancelThumbnailRendering()
+        document.startThumbnailRendering { finished.fulfill() }
+        wait(for: [finished], timeout: 5)
+        XCTAssertEqual(Set(document.thumbnails.keys), Set(document.map.rooms.map(\.id)))
+        XCTAssertFalse(document.isRenderingThumbnails)
+    }
+
     func testAsyncThumbnailRenderingPopulatesOffMainThread() throws {
         let bundle = try XCTUnwrap(AssetStore.bundledHouses.first(where: {
             $0.name == "Fun House"

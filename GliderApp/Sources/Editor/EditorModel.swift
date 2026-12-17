@@ -45,6 +45,7 @@ final class EditorModel: ObservableObject {
     }
 
     private struct EditorSnapshot {
+        let revision: UUID
         let house: House
         let glider4Rooms: [Glider4Importer.RoomMetadata]
         let roomIndex: Int
@@ -92,12 +93,13 @@ final class EditorModel: ObservableObject {
     private var undoStack: [EditorSnapshot] = []
     private var redoStack: [EditorSnapshot] = []
     private var statusClearWorkItem: DispatchWorkItem?
-    private let isNewlyCreatedPackage: Bool
+    // Identify the saved snapshot without comparing every room on each drag.
+    private var revision = UUID()
+    private var savedRevision: UUID?
 
     init?(bundle: HouseBundle) {
         self.bundle = bundle
         self.displayName = bundle.name
-        self.isNewlyCreatedPackage = false
         self.showAirflow = AppSettings.shared.showAirflow
         guard let data = try? Data(contentsOf: bundle.houseDataURL),
               let house = try? HouseFile.read(data) else {
@@ -115,6 +117,7 @@ final class EditorModel: ObservableObject {
         self.rt = runtime
         self.renderer = GamePlay(rt: runtime, sprites: sprites)
         self.saveURL = Self.detectWritableSaveURL(for: bundle)
+        savedRevision = revision
 
         roomIndex = runtime.firstRoomNumber()
         if roomIndex < 0 {
@@ -131,7 +134,6 @@ final class EditorModel: ObservableObject {
         let bundle = HouseBundle(name: name, url: placeholderURL)
         self.bundle = bundle
         self.displayName = name
-        self.isNewlyCreatedPackage = false
         self.showAirflow = AppSettings.shared.showAirflow
         let sprites = Self.makeSpriteStore(for: bundle)
         self.sprites = sprites
@@ -201,7 +203,9 @@ final class EditorModel: ObservableObject {
     }
 
     private static func detectWritableSaveURL(for bundle: HouseBundle) -> URL? {
-        if bundle.temporaryOwner != nil {
+        // Library originals are content-addressed and own saves and scores.
+        // Edit a copy so re-importing the original can never return an edit.
+        if bundle.temporaryOwner != nil || bundle.persistenceID != nil {
             return nil
         }
         let appBundlePath = Bundle.main.bundleURL.standardizedFileURL.path
@@ -374,6 +378,7 @@ final class EditorModel: ObservableObject {
     }
 
     private func markDirty() {
+        revision = UUID()
         if !isDirty {
             isDirty = true
         }
@@ -387,6 +392,7 @@ final class EditorModel: ObservableObject {
 
     private func makeSnapshot() -> EditorSnapshot {
         EditorSnapshot(
+            revision: revision,
             house: rt.house,
             glider4Rooms: rt.glider4Rooms,
             roomIndex: roomIndex,
@@ -425,7 +431,8 @@ final class EditorModel: ObservableObject {
         rt.glider4Rooms = snapshot.glider4Rooms
         roomIndex = min(max(0, snapshot.roomIndex), max(0, rt.numberOfRooms - 1))
         selectedObject = snapshot.selectedObject
-        markDirty()
+        revision = snapshot.revision
+        isDirty = revision != savedRevision
         rebuildRoomLookup()
         refreshAvailableCustomBackgrounds()
         refreshPreview()
@@ -711,12 +718,13 @@ final class EditorModel: ObservableObject {
         guard roomIndex >= 0, roomIndex < rt.numberOfRooms,
               index >= 0, index < GC.maxRoomObs,
               var obj = rt.house.rooms[roomIndex].objects[index] else { return }
-        if recordUndo {
-            beginUndoGroup()
-        }
         let old = obj
         let oldRect = objectRect(index)
         mutate(&obj)
+        guard obj != old else { return }
+        if recordUndo {
+            beginUndoGroup()
+        }
         rt.house.rooms[roomIndex].objects[index] = obj
         syncGlider4Metadata(room: roomIndex, slot: index, old: old, new: obj, oldRect: oldRect)
         rt.house.rooms[roomIndex].objectsDidChange()
@@ -1225,7 +1233,7 @@ final class EditorModel: ObservableObject {
     // MARK: - Saving
 
     private var usesPackage: Bool {
-        isNewlyCreatedPackage || bundle.houseDataURL != bundle.url
+        bundle.houseDataURL != bundle.url || saveURL?.pathExtension == "glider-house"
     }
 
     @discardableResult
@@ -1234,15 +1242,23 @@ final class EditorModel: ObservableObject {
         do {
             let writeAsPackage = usesPackage || url.pathExtension == "glider-house"
             if writeAsPackage {
-                var items = ["house.dat": FileWrapper(regularFileWithContents: data)]
-                for name in ["images", "sounds", "bounds.json", "g4music.wav", "g4bass.wav"] {
-                    let source = bundle.url.appendingPathComponent(name)
-                    if FileManager.default.fileExists(atPath: source.path) {
-                        items[name] = try FileWrapper(url: source, options: .immediate)
-                    }
+                // Save As becomes the source of subsequent edits. Carry all
+                // companion files forward, including author-supplied extras.
+                var items: [String: FileWrapper] = [:]
+                if usesPackage {
+                    let source = saveURL ?? bundle.url
+                    let package = try FileWrapper(url: source, options: .immediate)
+                    guard let contents = package.fileWrappers else { throw CocoaError(.fileReadCorruptFile) }
+                    items = contents
                 }
+                items["house.dat"] = FileWrapper(regularFileWithContents: data)
                 if !rt.glider4Rooms.isEmpty {
-                    items["glider4.json"] = FileWrapper(regularFileWithContents: try JSONEncoder().encode(rt.glider4Rooms))
+                    var metadata = Glider4Importer.HouseMetadata(rooms: rt.glider4Rooms)
+                    if let raw = items["glider4.json"]?.regularFileContents,
+                       let existing = try? JSONDecoder().decode(Glider4Importer.HouseMetadata.self, from: raw) {
+                        metadata.pictFile = existing.pictFile
+                    }
+                    items["glider4.json"] = FileWrapper(regularFileWithContents: try JSONEncoder().encode(metadata))
                 }
                 try FileWrapper(directoryWithFileWrappers: items).write(
                     to: url,
@@ -1254,6 +1270,7 @@ final class EditorModel: ObservableObject {
             }
             saveURL = url
             displayName = url.deletingPathExtension().lastPathComponent
+            savedRevision = revision
             isDirty = false
             setStatus("Saved to \(url.lastPathComponent)")
             return true

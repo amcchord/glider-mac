@@ -95,14 +95,10 @@ final class AppModel: ObservableObject {
     @discardableResult
     func openHouse(_ bundle: HouseBundle, resumeSaved: Bool = false) -> Bool {
         guard let opened = GameSession(bundle: bundle.resolvingGlider4()) else { return false }
+        if resumeSaved && !opened.resumeSavedGame() { return false }
         selectedHouseID = bundle.id
         editorModel = nil
         session = opened
-        if resumeSaved {
-            if !opened.resumeSavedGame() {
-                opened.startNewGame()
-            }
-        }
         return true
     }
 
@@ -780,7 +776,8 @@ struct HousePickerView: View {
 
     private func resume(_ house: HouseBundle) {
         if !model.openHouse(house, resumeSaved: true) {
-            model.openErrorMessage = "Couldn’t resume “\(house.name)”."
+            refreshHouses()
+            model.openErrorMessage = "Couldn’t resume “\(house.name)”. Choose New Game to start over."
         }
     }
 

@@ -580,9 +580,7 @@ final class HouseExplorerDocument: ObservableObject, Identifiable {
         qos: .userInitiated)
     private let stateLock = NSLock()
     private var pendingRoomIDs: [Int] = []
-    private var renderedRoomIDs = Set<Int>()
-    private var hasStartedRendering = false
-    private var isCancelled = false
+    private var activeRender: UUID?
 
     init(
         bundle: HouseBundle,
@@ -613,10 +611,6 @@ final class HouseExplorerDocument: ObservableObject, Identifiable {
             isGlider4: isGlider4)
     }
 
-    deinit {
-        cancelThumbnailRendering()
-    }
-
     static func load(bundle originalBundle: HouseBundle) -> HouseExplorerDocument? {
         let bundle = originalBundle.resolvingGlider4()
         guard let data = try? Data(contentsOf: bundle.houseDataURL),
@@ -642,122 +636,81 @@ final class HouseExplorerDocument: ObservableObject, Identifiable {
     /// Starts progressive off-main-thread rendering, prioritizing the visible
     /// neighborhood first so cards fill in immediately without blocking UI.
     func startThumbnailRendering(prioritizing prioritizedIDs: [Int] = [], onComplete: (() -> Void)? = nil) {
+        // Only published images count as finished. Closing and reopening a
+        // sheet can cancel a batch after rendering but before main-thread delivery.
+        let run = UUID()
         stateLock.lock()
-        if hasStartedRendering {
+        guard activeRender == nil else {
             stateLock.unlock()
-            if !prioritizedIDs.isEmpty {
-                prioritizeRooms(prioritizedIDs)
-            }
+            prioritizeRooms(prioritizedIDs)
             return
         }
-        hasStartedRendering = true
-        isCancelled = false
         let ordered = initialRenderOrder(prioritizing: prioritizedIDs)
-        pendingRoomIDs = ordered.filter { !renderedRoomIDs.contains($0) }
-        let empty = pendingRoomIDs.isEmpty
-        stateLock.unlock()
-
-        if empty {
-            DispatchQueue.main.async { [weak self] in
-                self?.isRenderingThumbnails = false
-                onComplete?()
-            }
+        pendingRoomIDs = ordered.filter { thumbnails[$0] == nil }
+        guard !pendingRoomIDs.isEmpty else {
+            stateLock.unlock()
+            onComplete?()
             return
         }
-
-        DispatchQueue.main.async { [weak self] in
-            self?.isRenderingThumbnails = true
-        }
+        activeRender = run
+        stateLock.unlock()
+        isRenderingThumbnails = true
 
         let snapshot = renderSnapshot
         renderQueue.async { [weak self] in
-            guard let self else { return }
             let renderer = HouseExplorerThumbnailRenderer(snapshot: snapshot)
-            var isFirstBatch = true
-
-            while true {
-                self.stateLock.lock()
-                if self.isCancelled || self.pendingRoomIDs.isEmpty {
-                    let finished = !self.isCancelled && self.pendingRoomIDs.isEmpty
-                    self.stateLock.unlock()
-                    DispatchQueue.main.async { [weak self] in
-                        self?.isRenderingThumbnails = false
-                        if finished {
-                            onComplete?()
-                        }
-                    }
-                    return
+            var batchSize = 6
+            while let ids = self?.nextBatch(for: run, limit: batchSize) {
+                var images: [Int: CGImage] = [:]
+                for id in ids {
+                    guard self?.isCurrent(run) == true else { return }
+                    images[id] = renderer.render(roomID: id)
                 }
-                let batchSize: Int
-                if isFirstBatch {
-                    batchSize = 6
-                } else {
-                    batchSize = 14
+                let batch = images
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.isCurrent(run) else { return }
+                    self.thumbnails.merge(batch) { _, new in new }
                 }
-                isFirstBatch = false
-                let count = min(batchSize, self.pendingRoomIDs.count)
-                let batchIDs = Array(self.pendingRoomIDs.prefix(count))
-                self.pendingRoomIDs.removeFirst(count)
-                self.stateLock.unlock()
-
-                var renderedBatch: [Int: CGImage] = [:]
-                for roomID in batchIDs {
-                    self.stateLock.lock()
-                    let cancelled = self.isCancelled
-                    let alreadyRendered = self.renderedRoomIDs.contains(roomID)
-                    self.stateLock.unlock()
-                    if cancelled {
-                        return
-                    }
-                    if alreadyRendered {
-                        continue
-                    }
-                    if let image = renderer.render(roomID: roomID) {
-                        renderedBatch[roomID] = image
-                        self.stateLock.lock()
-                        self.renderedRoomIDs.insert(roomID)
-                        self.stateLock.unlock()
-                    }
-                }
-
-                if !renderedBatch.isEmpty {
-                    let batch = renderedBatch
-                    DispatchQueue.main.async { [weak self] in
-                        guard let self else { return }
-                        for (roomID, image) in batch {
-                            self.thumbnails[roomID] = image
-                        }
-                    }
-                }
+                batchSize = 14
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.isCurrent(run) else { return }
+                self.cancelThumbnailRendering()
+                onComplete?()
             }
         }
     }
 
-    /// Moves rooms currently intersecting the viewport to the front of the
-    /// background thumbnail queue.
+    private func isCurrent(_ run: UUID) -> Bool {
+        stateLock.withLock { activeRender == run }
+    }
+
+    private func nextBatch(for run: UUID, limit: Int) -> [Int]? {
+        stateLock.withLock {
+            guard activeRender == run, !pendingRoomIDs.isEmpty else { return nil }
+            let ids = Array(pendingRoomIDs.prefix(limit))
+            pendingRoomIDs.removeFirst(ids.count)
+            return ids
+        }
+    }
+
+    /// Only reorder pending rooms. Never requeue work already in flight.
     func prioritizeRooms(_ roomIDs: [Int]) {
         guard !roomIDs.isEmpty else { return }
-        stateLock.lock()
-        defer { stateLock.unlock() }
-        guard !pendingRoomIDs.isEmpty else { return }
-        var front: [Int] = []
-        var frontSet = Set<Int>()
-        for id in roomIDs {
-            if !renderedRoomIDs.contains(id) && frontSet.insert(id).inserted {
-                front.append(id)
-            }
+        stateLock.withLock {
+            guard !pendingRoomIDs.isEmpty else { return }
+            var pending = Set(pendingRoomIDs)
+            let front = roomIDs.filter { pending.remove($0) != nil }
+            pendingRoomIDs = front + pendingRoomIDs.filter { pending.contains($0) }
         }
-        guard !front.isEmpty else { return }
-        let remaining = pendingRoomIDs.filter { !frontSet.contains($0) }
-        let validFront = front.filter { map.roomByID[$0] != nil }
-        pendingRoomIDs = validFront + remaining
     }
 
     func cancelThumbnailRendering() {
-        stateLock.lock()
-        isCancelled = true
-        pendingRoomIDs.removeAll()
-        stateLock.unlock()
+        stateLock.withLock {
+            activeRender = nil
+            pendingRoomIDs.removeAll()
+        }
+        isRenderingThumbnails = false
     }
 
     /// Renders all thumbnails synchronously (primarily for deterministic unit tests).
@@ -766,16 +719,9 @@ final class HouseExplorerDocument: ObservableObject, Identifiable {
         let renderer = HouseExplorerThumbnailRenderer(snapshot: renderSnapshot)
         var result: [Int: CGImage] = [:]
         for room in map.rooms {
-            if let image = renderer.render(roomID: room.id) {
-                result[room.id] = image
-            }
+            result[room.id] = renderer.render(roomID: room.id)
         }
-        stateLock.lock()
-        renderedRoomIDs = Set(result.keys)
-        hasStartedRendering = true
-        stateLock.unlock()
         thumbnails = result
-        isRenderingThumbnails = false
     }
 
     private func initialRenderOrder(prioritizing prioritizedIDs: [Int]) -> [Int] {

@@ -71,7 +71,8 @@ final class AppWindowRegistry {
         case .alertFirstButtonReturn:
             return editor.saveInPlaceOrAs()
         case .alertSecondButtonReturn:
-            editor.discardDirtyStateForClose()
+            // Consent applies only to this close attempt. Another window's
+            // Cancel (or the original delegate) can still veto termination.
             return true
         default:
             return false
