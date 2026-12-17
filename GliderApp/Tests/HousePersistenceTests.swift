@@ -158,6 +158,38 @@ final class HousePersistenceTests: XCTestCase {
         XCTAssertTrue(library.houses.isEmpty)
     }
 
+    func testLinkedImportsRejectOnlyChainsBeyondPackedRoomLimit() throws {
+        let template = try Data(contentsOf: classic().url)
+        let limit = Glider4Importer.maximumLinkedRooms
+        XCTAssertEqual(limit, 328)
+        // Eight full parts and a final partial part put the last room exactly
+        // at the final encodable suite. nextFile is a 34-byte Pascal string.
+        var parts: [Data] = []
+        for index in 0...8 {
+            var part = template
+            let link = "Segment \(index + 1)"
+            part[1202] = 0
+            if index < 8 {
+                part[1202] = UInt8(link.utf8.count)
+                part.replaceSubrange(1203..<(1203 + link.utf8.count), with: link.utf8)
+            } else {
+                part[3] = 8
+            }
+            parts.append(part)
+        }
+        XCTAssertEqual(try Glider4Importer.importHouse(parts, name: "Limit").rooms.count, limit)
+        parts[8][3] = 9
+        XCTAssertThrowsError(try Glider4Importer.importHouse(parts, name: "Too many"))
+        for (index, part) in parts.enumerated() {
+            try part.write(to: scratch.appendingPathComponent("Segment \(index).glider4"))
+        }
+        XCTAssertThrowsError(try library.importHouse(at: scratch.appendingPathComponent("Segment 0.glider4"))) { error in
+            guard case HouseImportIssue.tooManyRooms = error else { return XCTFail("Unexpected error: \(error)") }
+            XCTAssertTrue(error.localizedDescription.contains(String(limit)))
+        }
+        XCTAssertTrue(library.houses.isEmpty)
+    }
+
     func testChooseContainingFolderForLinkedFilesRatherThanInstallingPartialHouse() throws {
         let parts = try Glider4Bundle.sourceFiles(startingAt: classic().url)
         let folder = scratch.appendingPathComponent("Originals", isDirectory: true)

@@ -4,6 +4,7 @@ import Foundation
 enum HouseImportIssue: LocalizedError {
     case missingContinuation(String)
     case invalidChain
+    case tooManyRooms
     case multipleHouses
     case emptyName
     case notImported
@@ -14,6 +15,8 @@ enum HouseImportIssue: LocalizedError {
             return "This house also needs “\(name)”. Put the linked files in one folder, then choose that folder."
         case .invalidChain:
             return "The linked house files don’t match. Choose a folder with all the original parts of one house."
+        case .tooManyRooms:
+            return "This Glider 4 house is too large. Linked houses can have up to \(Glider4Importer.maximumLinkedRooms) rooms."
         case .multipleHouses:
             return "This folder contains several houses. Choose a folder containing one house and its linked files."
         case .emptyName:

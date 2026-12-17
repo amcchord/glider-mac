@@ -10,6 +10,9 @@ import Foundation
 /// as points.
 enum Glider4Importer {
     static let fileSize = 13830
+    // A converted room's own switch links must fit in a signed 16-bit
+    // PRO floor/suite field: (roomIndex * 100) + underground floors.
+    static let maximumLinkedRooms = (Int(Int16.max) - GC.numUndergroundFloors) / 100 + 1
 
     /// Sentinel `who` value marking a transport that exits (wins) the house.
     static let exitHouseWho: UInt8 = 254
@@ -46,6 +49,7 @@ enum Glider4Importer {
     }
 
     struct G4FileInfo {
+        var numberOfRooms: Int
         var nextFile = ""
         var firstFile = ""
         var pictFile = ""
@@ -101,7 +105,7 @@ enum Glider4Importer {
     static func fileInfo(_ data: Data) throws -> G4FileInfo {
         var r = BinaryReader(data)
         _ = try r.s16()  // version
-        _ = try r.s16()  // numberOfRooms
+        let numberOfRooms = Int(try r.s16())
         _ = try r.s32()  // timeStamp
         for _ in 0..<20 { _ = try r.s32() }
         for _ in 0..<20 { _ = try r.s16() }
@@ -110,7 +114,7 @@ enum Glider4Importer {
         let pictFile = decodeFileName(try r.bytes(34))
         let nextFile = decodeFileName(try r.bytes(34))
         let firstFile = decodeFileName(try r.bytes(34))
-        return G4FileInfo(nextFile: nextFile, firstFile: firstFile, pictFile: pictFile)
+        return G4FileInfo(numberOfRooms: numberOfRooms, nextFile: nextFile, firstFile: firstFile, pictFile: pictFile)
     }
 
     private static func decodeFileName(_ bytes: [UInt8]) -> String {
@@ -198,6 +202,9 @@ enum Glider4Importer {
                 throw HouseFileError.truncated
             }
             let (rooms, numberOfRooms) = try parseRooms(data)
+            guard nextBase + numberOfRooms <= maximumLinkedRooms else {
+                throw HouseFileError.corruptHeader("Linked Glider 4 house exceeds \(maximumLinkedRooms) rooms")
+            }
             segments.append(Segment(rooms: rooms, count: numberOfRooms, base: nextBase))
             nextBase += numberOfRooms
         }

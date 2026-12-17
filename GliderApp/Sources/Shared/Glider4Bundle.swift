@@ -141,6 +141,7 @@ enum Glider4Bundle {
 
         var files: [(url: URL, data: Data)] = []
         var visited = Set<String>()
+        var totalRooms = 0
 
         while true {
             let standardized = currentURL.standardizedFileURL.path
@@ -155,10 +156,11 @@ enum Glider4Bundle {
             guard Glider4Importer.looksLikeGlider4House(data) else {
                 throw HouseFileError.badVersion(0)
             }
+            let info = try Glider4Importer.fileInfo(data)
+            totalRooms += info.numberOfRooms
+            guard totalRooms <= Glider4Importer.maximumLinkedRooms else { throw HouseImportIssue.tooManyRooms }
             files.append((currentURL, data))
-
-            let link = try Glider4Importer.fileInfo(data).nextFile
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let link = info.nextFile.trimmingCharacters(in: .whitespacesAndNewlines)
             if link.isEmpty || link.caseInsensitiveCompare("nil") == .orderedSame {
                 break
             }
