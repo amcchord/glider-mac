@@ -55,7 +55,6 @@ struct HouseBundle: Identifiable, Hashable {
             return self
         }
         converted.persistenceID = persistenceID
-        converted.originalSourceURL = url
         return converted
     }
 

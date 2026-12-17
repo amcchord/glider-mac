@@ -3,6 +3,7 @@ import Foundation
 
 enum HouseImportIssue: LocalizedError {
     case missingContinuation(String)
+    case invalidChain
     case multipleHouses
     case emptyName
     case notImported
@@ -11,6 +12,8 @@ enum HouseImportIssue: LocalizedError {
         switch self {
         case .missingContinuation(let name):
             return "This house also needs “\(name)”. Put the linked files in one folder, then choose that folder."
+        case .invalidChain:
+            return "The linked house files don’t match. Choose a folder with all the original parts of one house."
         case .multipleHouses:
             return "This folder contains several houses. Choose a folder containing one house and its linked files."
         case .emptyName:
@@ -256,7 +259,9 @@ struct ImportedHouseLibrary {
             }
         }
 
-        let file = url.lastPathComponent
+        var file = url.lastPathComponent
+        var continuationNames: [String] = []
+        var titleBase = name
         if values.isDirectory == true {
             // Do not copy unrelated contents of a folder selected in Files.
             let data = try readFile(url.appendingPathComponent("house.dat"))
@@ -291,8 +296,12 @@ struct ImportedHouseLibrary {
             let data = try readFile(url)
             if Glider4Importer.looksLikeGlider4House(data) {
                 let chain = try Glider4Bundle.sourceFiles(startingAt: url, requireContinuations: true)
+                guard let root = chain.first else { throw HouseImportIssue.invalidChain }
+                file = root.url.lastPathComponent
+                titleBase = root.url.deletingPathExtension().lastPathComponent
+                continuationNames = chain.dropFirst().map { $0.url.lastPathComponent }
                 // Validate all rooms before installing a catalog entry.
-                let imported = try Glider4Importer.importHouseWithMetadata(chain.map(\.data), name: name)
+                let imported = try Glider4Importer.importHouseWithMetadata(chain.map(\.data), name: titleBase)
                 guard !imported.house.rooms.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
                 for part in chain { try store(part.data, as: part.url.lastPathComponent) }
             } else {
@@ -301,18 +310,28 @@ struct ImportedHouseLibrary {
             }
         }
 
-        var hash = SHA256()
-        hash.update(data: Data(file.utf8))
-        hash.update(data: Data([0]))
-        for part in digests.sorted(by: { $0.path < $1.path }) {
-            hash.update(data: Data(part.path.utf8))
+        let sortedParts = digests.sorted(by: { $0.path < $1.path })
+        func keyForEntry(named filename: String) -> String {
+            var hash = SHA256()
+            hash.update(data: Data(filename.utf8))
             hash.update(data: Data([0]))
-            hash.update(data: Data(part.digest))
+            for part in sortedParts {
+                hash.update(data: Data(part.path.utf8))
+                hash.update(data: Data([0]))
+                hash.update(data: Data(part.digest))
+            }
+            return hash.finalize().map { String(format: "%02x", $0) }.joined()
         }
-        let key = hash.finalize().map { String(format: "%02x", $0) }.joined()
+        let key = keyForEntry(named: file)
         let destination = directory.appendingPathComponent(key, isDirectory: true)
         if let installed = bundle(at: destination) { return installed }
-        let title = deduplicatedTitle(name)
+        // Version 1.6 keyed a complete chain by the part the player picked.
+        // Keep the old entry and its saves, score book and user-edited title.
+        for part in continuationNames {
+            let oldEntry = directory.appendingPathComponent(keyForEntry(named: part), isDirectory: true)
+            if let installed = bundle(at: oldEntry) { return installed }
+        }
+        let title = deduplicatedTitle(titleBase)
         try JSONEncoder().encode(Record(title: title, file: file))
             .write(to: stage.appendingPathComponent("record.json"))
         do {
