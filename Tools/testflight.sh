@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
-# testflight.sh - Archive the iOS app with App Store distribution signing
+# testflight.sh [iOS|tvOS] - Archive with App Store distribution signing
 # and upload the build to App Store Connect, where it lands in TestFlight.
+# The iOS archive also contains the independently runnable Apple Watch app.
 #
 # Prerequisites (one-time):
 #   - Apple Developer Program membership for team 7PTN7E8EDS.
@@ -36,14 +37,20 @@ die() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
 # ---------------------------------------------------------------------------
 # 0. Preflight: project and authentication
 # ---------------------------------------------------------------------------
+[ "$#" -le 1 ] || die "Usage: Tools/testflight.sh [iOS|tvOS]"
+case "${1-iOS}" in
+  iOS)  SCHEME=Glider-iOS; PLATFORM=iOS ;;
+  tvOS) SCHEME=Glider-TV; PLATFORM=tvOS ;;
+  *) die "Use iOS (includes Watch) or tvOS." ;;
+esac
 [[ "$BUILD_NUMBER" =~ ^[0-9]+$ ]] || die "Use a numeric build number."
 if [ -z "$EXPLICIT_BUILD_NUMBER" ]; then
-  while [ -e "$ROOT_DIR/dist/testflight-$BUILD_NUMBER/Glider-iOS.xcarchive" ]; do
+  while [ -e "$ROOT_DIR/dist/testflight-$BUILD_NUMBER" ]; do
     BUILD_NUMBER="$((BUILD_NUMBER + 1))"
   done
 fi
 DIST_DIR="$ROOT_DIR/dist/testflight-$BUILD_NUMBER"
-ARCHIVE="$DIST_DIR/Glider-iOS.xcarchive"
+ARCHIVE="$DIST_DIR/$SCHEME.xcarchive"
 EXPORT_PLIST="$DIST_DIR/ExportOptions-TestFlight.plist"
 [ ! -e "$ARCHIVE" ] || die "Build number $BUILD_NUMBER already has an archive. Choose another BUILD_NUMBER."
 log "Generating Xcode project"
@@ -74,7 +81,7 @@ if [ -n "${ASC_KEY_PATH:-}" ]; then
     -authenticationKeyID "$ASC_KEY_ID"
     -authenticationKeyIssuerID "$ASC_ISSUER_ID"
   )
-  log "Using App Store Connect API key $ASC_KEY_ID"
+  log "Using App Store Connect API authentication"
 else
   log "Using Xcode's signed-in Apple ID for signing and upload"
 fi
@@ -82,18 +89,39 @@ fi
 # ---------------------------------------------------------------------------
 # 1. Archive (Release, distribution signing)
 # ---------------------------------------------------------------------------
-log "Archiving Glider-iOS (build number $BUILD_NUMBER)"
+log "Archiving $SCHEME (build number $BUILD_NUMBER)"
 mkdir -p "$DIST_DIR"
 xcodebuild archive \
   -project "$PROJECT_DIR/Glider.xcodeproj" \
-  -scheme Glider-iOS \
-  -destination 'generic/platform=iOS' \
+  -scheme "$SCHEME" \
+  -destination "generic/platform=$PLATFORM" \
   -archivePath "$ARCHIVE" \
   -allowProvisioningUpdates \
   ${AUTH_ARGS[@]+"${AUTH_ARGS[@]}"} \
   CURRENT_PROJECT_VERSION="$BUILD_NUMBER"
 
 [ -d "$ARCHIVE" ] || die "Archive was not produced."
+
+# Check the signed products before the upload step, not just Xcode settings.
+APP_PATH="$(plutil -extract ApplicationProperties.ApplicationPath raw "$ARCHIVE/Info.plist")"
+APP="$ARCHIVE/Products/$APP_PATH"
+check_product() {
+  local product="$1" expected_id="$2" info="$1/Info.plist"
+  [ -f "$info" ] || die "Missing app: $product"
+  [ "$(plutil -extract CFBundleIdentifier raw "$info")" = "$expected_id" ] || die "Wrong bundle: $product"
+  [ "$(plutil -extract CFBundleVersion raw "$info")" = "$BUILD_NUMBER" ] || die "Wrong build number: $product"
+  codesign --verify --strict "$product"
+}
+check_product "$APP" com.mcchord.glider
+if [ "$PLATFORM" = iOS ]; then
+  WATCH="$APP/Watch/GliderWatch.app"
+  check_product "$WATCH" com.mcchord.glider.watchkitapp
+  [ "$(plutil -extract WKCompanionAppBundleIdentifier raw "$WATCH/Info.plist")" = com.mcchord.glider ] ||
+    die "Watch companion ID does not match Glider."
+  [ "$(plutil -extract CFBundleShortVersionString raw "$WATCH/Info.plist")" = \
+    "$(plutil -extract CFBundleShortVersionString raw "$APP/Info.plist")" ] ||
+    die "Watch and iOS versions do not match."
+fi
 
 # ---------------------------------------------------------------------------
 # 2. Export and upload to App Store Connect

@@ -155,7 +155,8 @@ xcodebuild -project Glider.xcodeproj -scheme Glider-iOS \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build
 ```
 
-Apple Watch (watchOS 10+) is a standalone app. Apple TV requires tvOS 17+.
+Apple Watch (watchOS 10+) runs independently and ships in the iOS build.
+Apple TV requires tvOS 17+.
 Use the following schemes with their respective simulator runtimes:
 
 ```bash
@@ -165,9 +166,10 @@ xcodebuild -project Glider.xcodeproj -scheme Glider-TV \
   -destination 'generic/platform=tvOS Simulator' build
 ```
 
-`Tools/testflight.sh` archives only the iOS app and uploads it to App Store
-Connect for TestFlight distribution (requires the team's signing
-credentials); `Tools/notarize.sh` produces a notarized macOS zip.
+From the project root, `Tools/testflight.sh iOS` uploads the iPhone, iPad
+and Apple Watch build to TestFlight. `Tools/testflight.sh tvOS` uploads
+the Apple TV build. Both require the team's signing credentials.
+`Tools/notarize.sh` produces a notarized macOS zip.
 
 ## Regenerating game assets
 

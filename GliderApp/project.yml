@@ -32,6 +32,7 @@ targetTemplates:
       base:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Glider
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: 7PTN7E8EDS
 targets:
@@ -46,8 +47,9 @@ targets:
         PRODUCT_NAME: GliderWatch
         PRODUCT_BUNDLE_IDENTIFIER: com.mcchord.glider.watchkitapp
         INFOPLIST_KEY_WKApplication: YES
-        INFOPLIST_KEY_WKWatchOnly: YES
-        SKIP_INSTALL: NO
+        INFOPLIST_KEY_WKCompanionAppBundleIdentifier: com.mcchord.glider
+        INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp: YES
+        SKIP_INSTALL: YES
   Glider-TV:
     templates: [Console]
     platform: tvOS
@@ -92,6 +94,10 @@ targets:
   Glider-iOS:
     type: application
     platform: iOS
+    dependencies:
+      - target: Glider-Watch
+        embed: true
+        link: false
     sources:
       - path: Sources/iOS
       - path: Sources/Engine
