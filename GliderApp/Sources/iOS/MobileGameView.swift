@@ -81,8 +81,8 @@ struct MobileGameView: View {
                         menuBridge.handleCancelControl?() ?? false
                     }
                 )
-                MobileScoreboardView(session: session, stacked: layout.scoreboardHeight > 60,
-                                     showsLabels: layout.showsMetricLabels, narrow: layout.scoreboardHeight > 100)
+                MobileScoreboardView(session: session, rows: layout.scoreboardRows,
+                                     showsLabels: layout.showsMetricLabels)
                     .frame(width: layout.scoreboardRect.width, height: layout.scoreboardHeight)
                     .position(x: layout.scoreboardRect.midX, y: layout.scoreboardRect.midY)
             }

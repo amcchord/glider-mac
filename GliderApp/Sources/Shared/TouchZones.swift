@@ -85,6 +85,18 @@ struct TouchLayout: Equatable {
     var gameRect: CGRect { scoreboardRect.union(roomRect) }
     var gameSize: CGSize { gameRect.size }
     var scoreboardHeight: CGFloat { scoreboardRect.height }
+    enum ScoreboardRows { case single, stacked, pairs, compactPairs, column }
+
+    /// Keep SwiftUI's row heights and the reserved geometry in agreement.
+    var scoreboardRows: ScoreboardRows {
+        if scoreboardRect.width < 220 { return .column }
+        if scoreboardHeight >= 132 { return .pairs }
+        if scoreboardHeight >= 88 {
+            if scoreboardRect.width < 360 { return .compactPairs }
+            return .stacked
+        }
+        return .single
+    }
     var padTop: CGFloat { padBounds.minY }
     var controlsBottom: CGFloat { padBounds.maxY }
     var fireEndY: CGFloat { padTop + padBounds.height * fireFraction }
@@ -129,8 +141,15 @@ struct TouchLayout: Equatable {
         let spacious = min(usable.width, usable.height) >= 520
         // In short, nearly square windows a lower bank would take most of
         // the height. Side controls leave substantially more room to fly.
-        var below = usable.width < usable.height
+        var below = usable.height >= 320 && usable.width < usable.height
         if usable.height >= 440 { below = usable.width < usable.height * 1.3 }
+        let safe = regions.preferredPane(safeEdgeInsets: safeEdgeInsets)
+        if !below {
+            // A camera already removed by unobstructed() needs no further
+            // horizontal offset. The remaining insets are local to this pane.
+            result.safeEdgeInsets.leading = max(0, safe.minX - usable.minX)
+            result.safeEdgeInsets.trailing = max(0, usable.maxX - safe.maxX)
+        }
         result.isLowerBank = below
 
         var stackedAtSides = false
@@ -171,14 +190,10 @@ struct TouchLayout: Equatable {
                 result.padWidth = min(190, max(44, pads.width * 0.36), maxHalf)
             } else {
                 stackedAtSides = true
-                let baseGutter = min(48, stage.width * 0.25)
-                let leftGutter = max(baseGutter, min(safeEdgeInsets.leading, stage.width * 0.20))
-                let rightGutter = max(baseGutter, min(safeEdgeInsets.trailing, stage.width * 0.20))
-                stage = CGRect(
-                    x: stage.minX + leftGutter,
-                    y: stage.minY,
-                    width: max(0, stage.width - leftGutter - rightGutter),
-                    height: stage.height)
+                // Both pads have the same width. Reserve the larger inset
+                // plus a 44-point visible glyph area and the four-point gap.
+                let margin = max(result.safeEdgeInsets.leading, result.safeEdgeInsets.trailing)
+                stage = stage.insetBy(dx: min(48 + margin, stage.width * 0.25), dy: 0)
                 if spacious {
                     stage = stage.insetBy(dx: 0, dy: 16)
                     let height = min(380, pads.height * 0.54)
@@ -187,15 +202,7 @@ struct TouchLayout: Equatable {
                 }
             }
         } else if !below {
-            let leftSafe = min(safeEdgeInsets.leading, stage.width * 0.20)
-            let rightSafe = min(safeEdgeInsets.trailing, stage.width * 0.20)
-            if leftSafe > 0 || rightSafe > 0 {
-                stage = CGRect(
-                    x: stage.minX + leftSafe,
-                    y: stage.minY,
-                    width: max(0, stage.width - leftSafe - rightSafe),
-                    height: stage.height)
-            }
+            stage = safe
         }
 
         guard !stage.isEmpty else { return result }
@@ -209,7 +216,10 @@ struct TouchLayout: Equatable {
         if spacious { header = 56 }
         if stage.width < 490 { header = 88 }
         if stage.width < 360 { header = 132 }
-        header = min(header, stage.height * 0.7)
+        // The native rows have fixed heights. A fractional header can spill
+        // onto the room; use two compact counter rows in a short window.
+        if stage.width >= 220 && stage.width < 360 && stage.height < 220 { header = 88 }
+        header = min(header, stage.height)
         let fit = min(stage.width / width, (stage.height - header) / height)
         var scale = fit
         // Snap to whole physical display pixels only on spacious full-size
@@ -295,7 +305,8 @@ struct TouchLayout: Equatable {
         if deck.height >= header + 132 {
             return deck.width >= 120
         }
-        return deck.width >= 308
+        // A single-column status card can sit between two 44-point pads.
+        return deck.width >= 120 + 2 * 44
     }
 
     private static func laptopHeaderHeight(forWidth width: CGFloat) -> CGFloat {
@@ -365,7 +376,8 @@ struct TouchLayout: Equatable {
                 height: height)
         } else {
             // A short window has no space for a strip above three touch rows.
-            // Keep the three-row scoreboard between the two thumb columns.
+            // Keep the status card between thumbs; below 308 points wide its
+            // metrics stack individually instead of sharing two rows.
             padWidth = min(padWidth, max(44, (deck.width - 220) / 2))
             let height = min(132, deck.height)
             scoreboardRect = CGRect(x: deck.minX + padWidth, y: deck.midY - height / 2,
