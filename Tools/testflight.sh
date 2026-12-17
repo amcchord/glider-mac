@@ -3,6 +3,8 @@
 # testflight.sh [iOS|tvOS] - Archive with App Store distribution signing
 # and upload the build to App Store Connect, where it lands in TestFlight.
 # The iOS archive also contains the independently runnable Apple Watch app.
+# GLIDER_SIGN_ON_EXPORT=1 defers signing to the App Store Connect export,
+# for platforms without a device registered for local development.
 #
 # Prerequisites (one-time):
 #   - Apple Developer Program membership for team 7PTN7E8EDS.
@@ -91,18 +93,24 @@ fi
 # ---------------------------------------------------------------------------
 log "Archiving $SCHEME (build number $BUILD_NUMBER)"
 mkdir -p "$DIST_DIR"
+ARCHIVE_SETTINGS=()
+if [ "${GLIDER_SIGN_ON_EXPORT:-0}" = 1 ]; then
+  log "Deferring App Store signing to Xcode's distribution export"
+  ARCHIVE_SETTINGS=(CODE_SIGNING_ALLOWED=NO)
+fi
 xcodebuild archive \
   -project "$PROJECT_DIR/Glider.xcodeproj" \
   -scheme "$SCHEME" \
   -destination "generic/platform=$PLATFORM" \
   -archivePath "$ARCHIVE" \
   -allowProvisioningUpdates \
+  ${ARCHIVE_SETTINGS[@]+"${ARCHIVE_SETTINGS[@]}"} \
   ${AUTH_ARGS[@]+"${AUTH_ARGS[@]}"} \
   CURRENT_PROJECT_VERSION="$BUILD_NUMBER"
 
 [ -d "$ARCHIVE" ] || die "Archive was not produced."
 
-# Check the signed products before the upload step, not just Xcode settings.
+# Check the archived products before export, not just Xcode settings.
 APP_PATH="$(plutil -extract ApplicationProperties.ApplicationPath raw "$ARCHIVE/Info.plist")"
 APP="$ARCHIVE/Products/$APP_PATH"
 check_product() {
@@ -110,7 +118,9 @@ check_product() {
   [ -f "$info" ] || die "Missing app: $product"
   [ "$(plutil -extract CFBundleIdentifier raw "$info")" = "$expected_id" ] || die "Wrong bundle: $product"
   [ "$(plutil -extract CFBundleVersion raw "$info")" = "$BUILD_NUMBER" ] || die "Wrong build number: $product"
-  codesign --verify --strict "$product"
+  if [ "${GLIDER_SIGN_ON_EXPORT:-0}" != 1 ]; then
+    codesign --verify --strict "$product"
+  fi
 }
 check_product "$APP" com.mcchord.glider
 if [ "$PLATFORM" = iOS ]; then
@@ -136,6 +146,8 @@ cat > "$EXPORT_PLIST" <<PLIST
 	<string>app-store-connect</string>
 	<key>destination</key>
 	<string>upload</string>
+	<key>signingStyle</key>
+	<string>automatic</string>
 	<key>teamID</key>
 	<string>$TEAM_ID</string>
 	<key>manageAppVersionAndBuildNumber</key>
