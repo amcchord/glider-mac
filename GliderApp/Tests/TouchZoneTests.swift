@@ -101,6 +101,31 @@ final class TouchZoneTests: XCTestCase {
         }
     }
 
+    func testShortBookKeepsFullStatusCardAndUsableThumbTargets() {
+        for height: CGFloat in [144, 200, 254, 288, 320] {
+            let size = CGSize(width: 620, height: height)
+            let hinge = CGRect(x: 290, y: 0, width: 40, height: height)
+            let flight = TouchLayout.standard(for: size, displayScale: 3, divisions: [hinge])
+            assertFits(flight, outside: [hinge])
+            XCTAssertGreaterThanOrEqual(flight.padWidth, 44)
+            XCTAssertGreaterThan(flight.roomRect.height, 90)
+            XCTAssertEqual(flight.scoreboardHeight, 132)
+            XCTAssertLessThanOrEqual(flight.roomRect.maxX, hinge.minX)
+            XCTAssertGreaterThanOrEqual(flight.scoreboardRect.minX, hinge.maxX)
+        }
+    }
+
+    func testBookBottomOcclusionCannotPushBothPadsOntoOnePage() {
+        let size = CGSize(width: 650, height: 500)
+        let hinge = CGRect(x: 280, y: 0, width: 40, height: 500)
+        let camera = CGRect(x: 180, y: 410, width: 90, height: 90)
+        let flight = TouchLayout.standard(for: size, divisions: [hinge], occlusions: [camera])
+        assertFits(flight, outside: [hinge, camera])
+        XCTAssertGreaterThanOrEqual(flight.padWidth, 44)
+        XCTAssertEqual(flight.rect(of: .moveLeft).minX, 0)
+        XCTAssertEqual(flight.rect(of: .moveRight).maxX, size.width)
+    }
+
     func testShortLaptopDeckFitsCountersBetweenThumbsAndKeepsCameraClear() {
         let size = CGSize(width: 400, height: 450)
         let hinge = CGRect(x: 0, y: 270, width: 400, height: 20)
@@ -433,6 +458,17 @@ final class TouchZoneTests: XCTestCase {
         XCTAssertFalse(state.touchEnded("edge", at: 7.1).wasPauseTap)
     }
 
+    func testOverlappingRoomTouchesNeverCountAsSingleFingerPause() {
+        let room = CGPoint(x: layout.roomRect.midX, y: layout.roomRect.midY)
+        var state = TouchZoneState()
+        state.touchBegan(1, at: room, in: layout)
+        state.touchBegan(2, at: room, in: layout)
+        XCTAssertFalse(state.touchEnded(2).wasPauseTap)
+        XCTAssertFalse(state.touchEnded(1).wasPauseTap)
+        state.touchBegan(3, at: room, in: layout)
+        XCTAssertTrue(state.touchEnded(3).wasPauseTap)
+    }
+
     func testAlwaysShowTouchControlsOverrideLayout() {
         let size = CGSize(width: 1210, height: 834)
         let hidden = TouchLayout.standard(for: size, displayScale: 2, keyboardAttached: true)
@@ -644,5 +680,18 @@ final class TouchZoneTests: XCTestCase {
         XCTAssertEqual(phonePane.minX, 62, accuracy: 0.5)
         XCTAssertEqual(phonePane.width, 750, accuracy: 0.5)
         XCTAssertEqual(phonePane.minY, 0, accuracy: 0.5)
+    }
+
+    func testClippedBookDialogInsetsRemainInWindowCoordinates() {
+        let size = CGSize(width: 640, height: 540)
+        let margins = TouchEdgeInsets(leading: 20, trailing: 32)
+        for x: CGFloat in [24, 570] {
+            let cut = CGRect(x: x, y: 0, width: 40, height: size.height)
+            let regions = MobileDisplayRegions(size: size, divisions: [cut])
+            let pane = regions.preferredPane(safeEdgeInsets: margins)
+            XCTAssertNil(regions.panes)
+            XCTAssertEqual(pane.minX, max(margins.leading, regions.bounds.minX))
+            XCTAssertEqual(pane.maxX, min(size.width - margins.trailing, regions.bounds.maxX))
+        }
     }
 }
