@@ -1,23 +1,19 @@
 # Glider — December 18, 2026
 
 [Web player and editor](https://mcchord.net/glider/) deployed from
-`32f1617`. 32 hosted houses; local files, drafts and checkpoints stay
+`af95f0a`. 32 hosted houses; local files, drafts and checkpoints stay
 in the current browser. See [build](../../Web/README.md) and
 [operations](../operations/RUNBOOK.md#web-deployment).
 
-Choose Houses → New house to open the [builder](../../evidence/2026-12-18/web-builder.png).
-The [room map](../../evidence/2026-12-18/web-builder-map.png) and
-[flight bar](../../evidence/2026-12-18/web-flight-bar.png) are live.
-52 browser tests passed on the public site; the all-house sweep runs
-only on desktop (two mobile skips). 242 Mac tests passed locally.
-See the [journal](JOURNAL.md) for verification and rollback.
-
-Local main `af95f0a` adds Glider 4 creation and touch placement. The
+Choose Houses → New house for [Glider 4 or Glider PRO](../../evidence/2026-12-18/web-house-format.png).
+Glider 4 links files after every 40 rooms. The
 [phone magnifier](../../evidence/2026-12-18/web-touch-place.png) and
-[tablet palette](../../evidence/2026-12-18/web-builder-tablet.png) are
-in the local web build only. 58 browser tests passed (two mobile skips).
-Eight drag tests passed on iPhone and iPad simulators. No hardware run.
-Next: confirm GitHub push and site publication.
+[tablet palette](../../evidence/2026-12-18/web-builder-tablet.png) are live.
+58 public browser tests passed (two intentional mobile skips). Verified
+a 63-room linked ZIP on the public site in mobile WebKit. Eight local
+drag tests passed on iPhone and iPad simulators. See the
+[journal](JOURNAL.md) for verification and rollback.
+Next: check finger placement on physical iPhone and iPad hardware.
 
 ## Native 1.7
 

@@ -645,3 +645,23 @@ and haptic checks when hardware is available.
   (phone4.xcresult); iPad 11 4/4 (pad3.xcresult). Simulators only.
 - No GitHub push or production change. Next: confirm publication, then
   check finger placement on physical devices.
+
+## 2026-12-18 — Published touch placement and linked Glider 4 authoring
+
+- Pushed main through `3e4e1f5` (documentation and captures) and published
+  the tested static build from `af95f0a70f2773e4ac444598cdef796288755d7c`
+  to https://mcchord.net/glider/. Web/check.mjs passed. Confirmed the
+  engine matched the tested WASM and all 14 changed web files matched
+  the source archive. Source ZIP SHA-256:
+  `efffef2c212fc9df7642f8e811ddded9c6220c5ad8ab55d9b4b0a4ded63d0c04`.
+- Checked 45 SHA-256 hashes for each release before and after the
+  same-volume switch. For rollback, verify and move the live directory
+  aside per the runbook, then rename
+  `/tmp/glider-32f1617-backup.FOoy8B4m/glider` into place. Verified local
+  copy: `DerivedData/Web/site-32f1617`.
+- Root 200; /glider 301 then 200. All 45 public files matched the
+  tested build byte for byte. Catalog: 32 houses, 4,756 rooms.
+  Public Playwright: 58 passed, two intentional mobile skips. Separately
+  created 63 rooms in a 390×844 WebKit session, downloaded a ZIP of two
+  13,830-byte files (40 + 23 rooms) and reopened all 63 rooms.
+  Next: test on physical phones and tablets.
