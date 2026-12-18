@@ -208,7 +208,7 @@ body.flight{background:var(--screen);overflow:hidden;user-select:none;overscroll
 .pad{display:grid;height:100%;grid-template-rows:1fr 1.25fr 1fr;touch-action:none}
 .pad button,.pad button:hover:not(:disabled){background:#272738;border-radius:0;border:none;color:#efefff;font-size:clamp(.9rem,1.9vw,1.3rem);box-shadow:none;padding:0;touch-action:none;position:relative}
 .pad button+button:before{content:"";position:absolute;top:0;left:15%;width:70%;height:1px;background:#ffffff52}
-.pad button:nth-child(2){color:white;font-size:2.1rem}
+.pad button:nth-child(2),.pad button:nth-child(2):hover{color:white;font-size:2.1rem}
 .pad .sprite{display:block;margin:0 auto 7px;height:25px;width:auto}
 @media(max-height:450px){.pad .sprite{height:20px;margin-bottom:2px}}
 .pad button.down,.pad button.down:hover:not(:disabled){background:var(--gold);color:var(--ink)}
@@ -283,7 +283,7 @@ body.flight{background:var(--screen);overflow:hidden;user-select:none;overscroll
   #mast .plane{display:none}
   #mast nav{justify-content:space-between}
   #sound{margin-left:0}
-  #mast{gap:1px}
+  #mast{gap:11px;padding-left:6px}
   .summary .plane{display:none}
   #mast button{font-size:.78rem;padding-inline:4px}
 }
