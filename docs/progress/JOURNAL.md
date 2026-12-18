@@ -724,3 +724,23 @@ and haptic checks when hardware is available.
   [rendered the live URL](../../evidence/2026-12-18/web-link-preview.png).
   No messages were sent. Public Playwright: 69 passed, three intentional
   skips. Next: check a fresh share after preview caches refresh.
+
+## 2026-12-18 — House link previews
+
+- Published `c56a684fef43ff6454d7a85f1d98ffc64a1651b0` from main to
+  https://mcchord.net/glider/. The PHP index selects a packed page for
+  each of 32 houses, including aliases. The general card is unchanged.
+  The screenshot is the authored entrance, lit for three dark starts.
+- Confirmed PHP-FPM and same-device staging. Checked all 48 live files
+  before swapping and all 112 new files before and after. Roll back per
+  the runbook using `/tmp/glider-660bc14-backup.dzOTubfu/glider`
+  (`660bc14`, verified; local copy `DerivedData/Web/site-660bc14`).
+  No service, database or game changes. Redirect and site root passed.
+  Verified 110 public hashes, source contents, and 32 read-only boards.
+- PHP lint, engine/editor checks, isolated score tests, nine focused
+  local browser tests and the local and public preview checks passed.
+  Slack-style request: title and image in the first 2 KB. Apple rendered
+  [The House](../../evidence/2026-12-18/web-link-the-house.png) and
+  [Slumberland](../../evidence/2026-12-18/web-link-slumberland.png).
+  No messages sent. Public Playwright: 69 passed, three intentional skips.
+  Web only; no native rebuild. Next: share a fresh link from Houses.

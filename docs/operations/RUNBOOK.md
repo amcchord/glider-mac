@@ -230,13 +230,17 @@ only the files below. Compare each staged SHA-256 with the local output
 using the remote `sha256sum` with the same files under STAGE.
 
 ```sh
-shasum -a 256 index.html style.css app.js art.zip classic.zip engine.gz houses.json 128.png 129.png 140.png 141.png 210.png glider-share.png glider-icon.png source.zip scores.php houses/*.zip
-rsync -rtR --chmod=D755,F644 -e 'ssh -o BatchMode=yes -o StrictHostKeyChecking=yes' index.html style.css app.js art.zip classic.zip engine.gz houses.json 128.png 129.png 140.png 141.png 210.png glider-share.png glider-icon.png source.zip scores.php houses/*.zip mcchord.net:STAGE/
+shasum -a 256 index.php style.css app.js art.zip classic.zip engine.gz houses.json 128.png 129.png 140.png 141.png 210.png glider-share.png glider-icon.png source.zip scores.php houses/*.zip previews/*.html previews/*.png
+rsync -rtR --chmod=D755,F644 -e 'ssh -o BatchMode=yes -o StrictHostKeyChecking=yes' index.php style.css app.js art.zip classic.zip engine.gz houses.json 128.png 129.png 140.png 141.png 210.png glider-share.png glider-icon.png source.zip scores.php houses/*.zip previews/*.html previews/*.png mcchord.net:STAGE/
 ```
 
 The title screen uses the sprite sheet and mask (128.png and 129.png),
 folding guides (140.png and 141.png) and center art (210.png). Expect
-48 files for 32 catalog entries. For `5590ffa`, omit `glider-share.png`
+112 files for 32 catalog entries. Deploy `index.php` and both preview
+files per house. Do not deploy the static fallback `index.html`: Apache
+would serve it before PHP and all shared houses would have the same card.
+For `660bc14`, use `index.html` instead of `index.php` and omit the
+previews directory (48 files). For `5590ffa`, also omit `glider-share.png`
 and `glider-icon.png` (46 files). For the static `af95f0a` release also omit
 `scores.php` (45 files). Release 212fc19 has 42 files, omitting
 the last three images. Neither release includes the old title.png.
@@ -256,10 +260,11 @@ Health checks from the repository root:
 curl -fsSIL https://mcchord.net/glider
 curl -fsS https://mcchord.net/glider/houses.json | jq 'length, (map(.rooms) | add)'
 curl -fsS https://mcchord.net/glider/source.zip | shasum -a 256
+GLIDER_URL=https://mcchord.net/glider/ node Web/check-previews.mjs
 GLIDER_URL=https://mcchord.net/glider/ npm --prefix Web test -- --reporter=line
 ```
 
-For a score-enabled release, check the script hash via SSH only. Verify
+Check PHP file hashes via SSH only. For a score-enabled release, verify
 the public response with a read-only GET and do not post test entries:
 
 ```sh
@@ -273,6 +278,13 @@ previous directory by rename. For the initial deployment the previous
 state is no directory (404). Recheck the URL and the site root.
 
 ### Link previews
+
+See [capture instructions](../../Web/README.md#house-link-previews) to
+refresh the PNGs after an opening room changes. Test `index.php` on the
+local PHP server and run `node Web/check-previews.mjs` before deploying.
+It checks each catalog ID, name, short link, PNG size and fallback card.
+Apple Link Presentation examples: [The House](../../evidence/2026-12-18/web-link-the-house.png)
+and [Slumberland](../../evidence/2026-12-18/web-link-slumberland.png).
 
 The share card and touch icon are packaged PNGs. To regenerate them
 from the TV shelf vector from the repository root, use:
@@ -288,6 +300,7 @@ Keep the title and absolute image URL in the initial HTML. Test with
 
 ```sh
 curl -fsS --range 0-2047 -A 'Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)' https://mcchord.net/glider/
+curl -fsS --range 0-2047 -A 'Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)' 'https://mcchord.net/glider/?house=classic-the-house'
 curl -fsSI https://mcchord.net/glider/glider-share.png
 ```
 

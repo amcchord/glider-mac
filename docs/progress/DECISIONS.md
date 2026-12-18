@@ -109,3 +109,12 @@ In wide, short touch windows, put the instruments above the pads instead
 of shrinking or cropping the room. Both use the same safe-area container.
 Use the horizontal bar in taller windows. Keep the same keyboard defaults
 and use separate browser storage for primary and alternate keys.
+
+## 2026-12-18 — House link previews
+
+Keep existing `?house=` links. Clients that fetch only HTML cannot use
+titles or images set by app.js. The packer builds each card from the
+catalog and a captured starting room. PHP selects a page by catalog ID
+without rendering a room or reading saves or scores. Use the library’s
+lit view for dark entrances. A static host can still serve the general
+card. Revisit the dispatch step if hosting moves away from PHP.

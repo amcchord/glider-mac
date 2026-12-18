@@ -21,8 +21,10 @@ the global top 25 for each bundled house and a separate local board.
 
 The [Glider 4 web update](docs/progress/WEB-QUALITY.md) opens on the
 original color title with The House selected. Choose Houses to browse,
-import or edit. Published to McChord.net from `660bc14` with a
-[link preview](evidence/2026-12-18/web-link-preview.png). Direct links:
+import or edit. Published to McChord.net from `c56a684`. The
+[general preview](evidence/2026-12-18/web-link-preview.png) shows the
+paper plane. [House previews](evidence/2026-12-18/web-link-slumberland.png)
+show the name and starting room. Direct links:
 [The House](https://mcchord.net/glider/?house=classic-the-house) and
 [Slumberland](https://mcchord.net/glider/?house=pro-slumberland).
 
