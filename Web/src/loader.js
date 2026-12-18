@@ -41,13 +41,14 @@ export async function prepare(house) {
   const sprites = new Map([...common.sprites,...extra?.sprites||[],...custom])
   const audio = soundtrack({...common.files,...extra?.files,...house.resources},house.classic)
   const screen = Object.assign(document.createElement("canvas"),{width:512,height:322,ariaLabel:"Room"})
-  const run = await runtime(engine,renderer(screen,audio,sprites))
-  const {parts,sidecar,bounds,name} = house
-  const view = run("open",{parts,sidecar,bounds,name})
+  const preview = document.createElement("canvas")
+  const run = await runtime(engine,renderer(screen,audio,sprites,preview))
+  const {parts,sidecar,bounds,name,vents} = house
+  const view = run("open",{parts,sidecar,bounds,name,vents})
   const resources = {...extra?.files,...house.resources}
   delete resources["images/-128.png"]
   delete resources["images/-129.png"]
-  return {view,run,screen,audio,resources,baseSprites:common.sprites}
+  return {view,run,screen,preview,audio,resources,baseSprites:common.sprites}
 }
 export async function hosted(info) {
   return parse(unpack(await fetchBytes(info.url)),info.name)

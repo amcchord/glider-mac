@@ -22,6 +22,22 @@ when browser storage is available. Use the arrow keys or A/D to move,
 Shift to energize, Space to fire and Escape or P to pause or resume.
 Pause saves progress when possible. Choose Continue to return to it.
 
+## Build a house
+
+In Houses, choose New house. The lit entryway opens to the right.
+Leave **Add starter vents** on for lift or uncheck it for a blank floor.
+Click a plus on the map to add a neighbor. The adjoining side walls open
+together unless you uncheck that option. Undo reverses the entire addition.
+For separate floors, link stairs or ducts.
+
+Choose **Expand map** to search by room name or number, zoom or fit the
+whole house. Select a room to edit it. Cyan lines join matching openings;
+orange marks show open walls without a matching passage.
+
+Find an object by name in Add. Click or tap to insert it, or drag it from
+the palette. Drag the starting glider to change its position. Test room
+opens the current room; pause and choose Editor to return.
+
 ## Build from the repository or the source archive
 
 Run at the directory containing GliderApp and Web. Requires Node.js 24+

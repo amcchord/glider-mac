@@ -59,7 +59,8 @@
 </main>
 <footer><span>Glider by John Calhoun</span> <a href="source.zip" download>Source &amp; licenses</a></footer>
 <main id="workshop" hidden>
-  <div class="bar tools"><button id="exit">‹ Houses</button><h2 id="draft"></h2>
+  <div class="bar tools"><button id="exit">Houses</button>
+    <div class="draftInfo"><h2 id="draft"></h2><div id="saved" role="status"></div></div>
     <button id="undo">Undo</button><button id="redo">Redo</button>
     <button id="download">Download</button><button id="test" class="primary">Test room</button>
   </div>
@@ -68,7 +69,10 @@
       <div id="rooms" class="bar"></div>
       <div id="board" class="frame"><div id="overlay"></div></div>
       <div id="details" class="bar"></div>
-      <div id="saved" role="status"></div>
+      <div class="houseMap">
+        <div id="mapTools"></div>
+        <div id="mapStrip" class="mapViewport"></div>
+      </div>
     </section>
     <aside><nav id="tabs"></nav><div id="panel"></div></aside>
   </div>

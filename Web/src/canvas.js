@@ -55,7 +55,7 @@ export function masked(art,mask,x,y,w,h,a,b,white) {
   return ctx
 }
 
-export function renderer(screen,audio,sprites) {
+export function renderer(screen,audio,sprites,preview) {
   const contexts = new Map(), cache = new Map()
   let next = -1000000
   const decoder = new TextDecoder()
@@ -141,6 +141,10 @@ export function renderer(screen,audio,sprites) {
       case 27: output.drawImage(ctx.canvas,0,id,512,322,0,0,512,322); break
       case 28: audio.room(); break
       case 29: audio.music(!!target); break
+      case 30:
+        if (preview.width!==512) { preview.width=512; preview.height=322 }
+        preview.getContext("2d").drawImage(ctx.canvas,0,0)
+        break
     }
     return 0
   }

@@ -188,14 +188,16 @@ function edit() {
 }
 function create() {
   const name = node("input","",{maxLength:60,value:"Untitled house"})
+  const vents = node("input","",{type:"checkbox",checked:true})
   const submit = () => {
     if (!name.value.trim()) return name.focus()
     close()
     const info = {id:crypto.randomUUID(),name:name.value.trim(),classic:false,draft:true}
-    openHouse(info,{name:info.name,resources:{}},true)
+    openHouse(info,{name:info.name,resources:{},vents:vents.checked},true)
   }
   name.onkeydown = e => { if (e.key==="Enter") submit() }
-  modal("New house",field("House name",name),row(button("Cancel",close),button("Create",submit,"primary")))
+  modal("New house",field("House name",name),field("Add starter vents",vents),
+    row(button("Cancel",close),button("Create",submit,"primary")))
   name.select()
 }
 async function importHouse(entries) {

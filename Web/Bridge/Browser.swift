@@ -18,6 +18,8 @@ private func answer<T: Encodable>(_ value: T) {
 }
 
 private var document: EditorModel?
+private var mapPreview: EditorModel?
+private var objectPreview: EditorModel?
 private var game: GamePlay?
 private var bounds: [Int: [Int]] = [:]
 private var picture = ""
@@ -29,6 +31,8 @@ private struct Command: Decodable {
     var x: Int?
     var y: Int?
     var id: Int?
+    var connect: Bool?
+    var vents: Bool?
     var bytes: [UInt8]?
     var parts: [Data]?
     var sidecar: Data?
@@ -81,6 +85,7 @@ private struct RoomView: Encodable {
     let name: String
     let floor: Int16
     let suite: Int16
+    let exits: [Bool]
 }
 
 private struct ViewState: Encodable {
@@ -110,7 +115,9 @@ private func describe(_ editor: EditorModel) {
     let house = rt.house
     let rooms = house.rooms.enumerated().compactMap { index, r -> RoomView? in
         if Int(r.suite) == GC.roomIsEmpty { return nil }
-        return RoomView(id: index, name: r.name.string, floor: r.floor, suite: r.suite)
+        let sides = rt.openings(for: r)
+        return RoomView(id: index, name: r.name.string, floor: r.floor, suite: r.suite,
+                        exits: [sides.leftOpen, sides.topOpen, sides.rightOpen, sides.bottomOpen])
     }
     let objects = room.objects.enumerated().compactMap { slot, o -> ObjectView? in
         guard let o else { return nil }
@@ -140,7 +147,7 @@ private func open(_ command: Command) throws -> EditorModel {
     guard let parts = command.parts, let data = parts.first else {
         picture = ""
         bounds = [:]
-        return .newHouse(name: name)
+        return .newHouse(name: name, openRight: true, vents: command.vents == true)
     }
     let house: House
     if Glider4Importer.looksLikeGlider4House(data) {
@@ -168,6 +175,37 @@ private struct Target: Encodable {
     let name: String
 }
 
+// Render thumbnails offscreen. Browsing the map or palette must never move
+// the edit selection, mutate a draft or add to the user's undo history.
+private func thumbnail(_ editor: EditorModel, room: Int) {
+    guard editor.house.rooms.indices.contains(room),
+          Int(editor.house.rooms[room].suite) != GC.roomIsEmpty else { return }
+    if mapPreview == nil {
+        mapPreview = EditorModel(newHouse: editor.house, name: "", bounds: bounds, metadata: editor.rt.glider4Rooms)
+    }
+    guard let sample = mapPreview else { return }
+    sample.rt.house = editor.house
+    sample.rt.glider4Rooms = editor.rt.glider4Rooms
+    sample.setRoom(room)
+    if let image = sample.preview { brush(30, image.handle) }
+    answer(true)
+}
+
+private func objectIcon(_ id: Int) {
+    guard let what = Int16(exactly: id), ObjectCatalog.entries.contains(where: { $0.what == what }) else { return }
+    if objectPreview == nil { objectPreview = .newHouse() }
+    guard let sample = objectPreview else { return }
+    var item = ObjectCatalog.defaultObject(what: what)
+    let size = SrcRects.object[what] ?? .zero
+    item.data = EditorModel.offsetData(item.data, dh: -size.width / 2, dv: -size.height / 2)
+    sample.rt.house.rooms[0].objects[0] = item
+    sample.rt.house.rooms[0].objectsDidChange()
+    sample.refreshPreview()
+    guard let image = sample.preview, let rect = sample.objectRect(0) else { return }
+    brush(30, image.handle)
+    answer(rect)
+}
+
 private func edit(_ cmd: Command, _ e: EditorModel) throws {
     e.clearStatus()
     let x = cmd.x ?? 0
@@ -178,7 +216,9 @@ private func edit(_ cmd: Command, _ e: EditorModel) throws {
     case "room": e.setRoom(id)
     case "name": e.setRoomName(cmd.text ?? "")
     case "first": e.setFirstRoom(e.roomIndex)
-    case "room+": _ = e.addRoom(floor: y, suite: x)
+    case "room+":
+        _ = e.addRoom(floor: y, suite: x, name: cmd.name ?? "Untitled Room",
+                      lit: true, vents: cmd.vents == true, connect: cmd.connect == true)
     case "room-": e.deleteCurrentRoom()
     case "house": e.setHouseInfo(banner: cmd.name ?? "", trailer: cmd.text ?? "", initialH: x, initialV: y)
     case "background": e.setRoomBackground(id)
@@ -346,10 +386,14 @@ public func perform() {
         }
         if cmd.op == "open" {
             game = nil
+            mapPreview = nil
+            objectPreview = nil
             document = try open(cmd)
         }
         guard let e = document else { return answer(["failure":"Open a house first."]) }
         switch cmd.op {
+        case "thumbnail": thumbnail(e, room: cmd.id ?? -1)
+        case "icon": objectIcon(cmd.id ?? -1)
         case "play": try playHouse(cmd, e)
         case "airflow": game?.showAirflow = cmd.x == 1
         case "music":

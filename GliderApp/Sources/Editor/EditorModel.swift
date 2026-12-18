@@ -181,12 +181,19 @@ final class EditorModel: ObservableObject {
     #endif
 
     /// Creates a blank editable house with one starter lit room ready to build on.
-    static func newHouse(name: String = "Untitled House") -> EditorModel {
+    static func newHouse(name: String = "Untitled House", openRight: Bool = false, vents: Bool = false) -> EditorModel {
         var house = House.empty(name: name)
         house.initial = QDPoint(v: 64, h: 64)
         house.firstRoom = 0
+        var room = blankRoom(name: "Entryway", floor: 0, suite: 0, lit: true, vents: vents)
+        if openRight { room.tiles[GC.numTiles - 1] = 1 }
+        house.rooms = [room]
+        return EditorModel(newHouse: house, name: name)
+    }
+
+    private static func blankRoom(name: String, floor: Int, suite: Int, lit: Bool, vents: Bool) -> Room {
         var room = Room(
-            name: PascalString("Entryway", capacity: 28),
+            name: PascalString(name, capacity: 28),
             bounds: 0,
             leftStart: 32,
             rightStart: 32,
@@ -194,20 +201,30 @@ final class EditorModel: ObservableObject {
             visited: 0,
             background: Int16(GC.simpleRoom),
             tiles: initialTiles(for: GC.simpleRoom),
-            floor: 0,
-            suite: 0,
+            floor: Int16(floor),
+            suite: Int16(suite),
             openings: 0,
             numObjects: 0,
             objects: [HouseObject?](repeating: nil, count: GC.maxRoomObs),
             rawObjectSlots: []
         )
-        room.objects[0] = HouseObject(
-            what: ObjectWhat.ceilingLight,
-            data: .light(topLeft: QDPoint(v: 8, h: 224), length: 64, byte0: 0, byte1: 0, initial: 1, state: 1)
-        )
+        if lit {
+            room.objects[0] = HouseObject(
+                what: ObjectWhat.ceilingLight,
+                data: .light(topLeft: QDPoint(v: 8, h: 224), length: 64, byte0: 0, byte1: 0, initial: 1, state: 1)
+            )
+        }
+        if vents {
+            for (slot, x) in [112, 340].enumerated() {
+                room.objects[slot + 1] = HouseObject(
+                    what: ObjectWhat.floorVent,
+                    data: .blower(topLeft: QDPoint(v: 295, h: Int16(x)), distance: 240,
+                                  initial: 1, state: 1, vector: 1, tall: 8)
+                )
+            }
+        }
         room.objectsDidChange()
-        house.rooms = [room]
-        return EditorModel(newHouse: house, name: name)
+        return room
     }
 
     #if !os(WASI)
@@ -1068,30 +1085,26 @@ final class EditorModel: ObservableObject {
         refreshPreview()
     }
 
-    func setLeftWallOpen(_ open: Bool) {
-        guard let room = currentRoom else { return }
+    func setLeftWallOpen(_ open: Bool) { setSide(isLeft: true, open: open) }
+    func setRightWallOpen(_ open: Bool) { setSide(isLeft: false, open: open) }
+
+    private func setSide(isLeft: Bool, open: Bool) {
+        guard currentRoom != nil else { return }
         beginUndoGroup()
-        if Int(room.background) >= GC.userBackground {
-            let o = rt.openings(for: room)
-            applyCustomWallFlags(leftOpen: open, topOpen: o.topOpen, rightOpen: o.rightOpen, bottomOpen: o.bottomOpen)
-        } else {
-            applyBuiltInWall(isLeft: true, open: open)
-        }
+        applySide(isLeft: isLeft, open: open)
         markDirty()
         refreshPreview()
     }
 
-    func setRightWallOpen(_ open: Bool) {
+    private func applySide(isLeft: Bool, open: Bool) {
         guard let room = currentRoom else { return }
-        beginUndoGroup()
         if Int(room.background) >= GC.userBackground {
-            let o = rt.openings(for: room)
-            applyCustomWallFlags(leftOpen: o.leftOpen, topOpen: o.topOpen, rightOpen: open, bottomOpen: o.bottomOpen)
+            var o = rt.openings(for: room)
+            if isLeft { o.leftOpen = open } else { o.rightOpen = open }
+            applyCustomWallFlags(leftOpen: o.leftOpen, topOpen: o.topOpen, rightOpen: o.rightOpen, bottomOpen: o.bottomOpen)
         } else {
-            applyBuiltInWall(isLeft: false, open: open)
+            applyBuiltInWall(isLeft: isLeft, open: open)
         }
-        markDirty()
-        refreshPreview()
     }
 
     func setTopOpen(_ open: Bool) {
@@ -1225,7 +1238,8 @@ final class EditorModel: ObservableObject {
     // MARK: - Rooms
 
     @discardableResult
-    func addRoom(floor: Int, suite: Int) -> Bool {
+    func addRoom(floor: Int, suite: Int, name: String = "Untitled Room",
+                 lit: Bool = false, vents: Bool = false, connect: Bool = false) -> Bool {
         guard Self.isValidCoordinates(floor: floor, suite: suite) else {
             setStatus("Valid room range is floor \(Self.minFloor)…\(Self.maxFloor), suite \(Self.minSuite)…\(Self.maxSuite).", isError: true)
             return false
@@ -1235,16 +1249,17 @@ final class EditorModel: ObservableObject {
             return false
         }
         beginUndoGroup()
-        var room = Room(
-            name: PascalString("Untitled Room", capacity: 28),
-            bounds: 0, leftStart: 32, rightStart: 32, unusedByte: 0, visited: 0,
-            background: Int16(GC.simpleRoom),
-            tiles: Self.initialTiles(for: GC.simpleRoom),
-            floor: Int16(floor), suite: Int16(suite), openings: 0, numObjects: 0,
-            objects: [HouseObject?](repeating: nil, count: GC.maxRoomObs),
-            rawObjectSlots: []
-        )
-        room.objectsDidChange()
+        // Opening both sides belongs to the same undo step as the new room.
+        var joinLeft = false, joinRight = false
+        if connect, let from = currentRoom, Int(from.floor) == floor {
+            joinLeft = suite == Int(from.suite) + 1
+            joinRight = suite == Int(from.suite) - 1
+            if joinLeft || joinRight { applySide(isLeft: joinRight, open: true) }
+        }
+        let title = Self.sanitizeMacRoman(name, maxBytes: 27)
+        var room = Self.blankRoom(name: title, floor: floor, suite: suite, lit: lit, vents: vents)
+        if joinLeft { room.tiles[0] = 1 }
+        if joinRight { room.tiles[GC.numTiles - 1] = 1 }
         // Reuse an empty slot if one exists.
         if let empty = rt.house.rooms.firstIndex(where: { Int($0.suite) == GC.roomIsEmpty }) {
             rt.house.rooms[empty] = room
