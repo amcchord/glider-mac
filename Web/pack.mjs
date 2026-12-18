@@ -1,5 +1,6 @@
 import { readFileSync as read, writeFileSync as write, mkdirSync, readdirSync, statSync } from "node:fs"
 import { fileURLToPath } from "node:url"
+import { createHash } from "node:crypto"
 import { gzipSync } from "node:zlib"
 import { zipSync } from "fflate"
 import { build } from "esbuild"
@@ -69,7 +70,10 @@ for (const file of ["style.css","scores.php"]) write(out+file,read("Web/"+file))
 // Render the same head for static hosts and PHP, which selects a complete
 // page before a link preview client (or browser) runs any JavaScript.
 const base="https://mcchord.net/glider/"
-const template=read("Web/index.html","utf8")
+// Load matching styles and input handlers even when Safari has a cached build.
+const revision=createHash("sha256").update(read(out+"style.css")).update(read(out+"app.js"))
+  .digest("hex").slice(0,12)
+const template=read("Web/index.html","utf8").replaceAll("{{revision}}",revision)
 function page(card) {
   return template.replace(/{{(\w+)}}/g,(_,key)=>{
     if (card[key]===undefined) throw Error("Missing card field: "+key)

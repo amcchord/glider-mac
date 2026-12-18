@@ -60,15 +60,30 @@ export function start(session,test,resume,back) {
   const {screen,audio,run,info,progress:book} = session
   $("display").replaceChildren(screen)
   const held = new Map()
+  const contacts = new Map()
   const listeners = new AbortController()
-  const on = (target,event,fn) => target.addEventListener(event,fn,{signal:listeners.signal})
+  const on = (target,event,fn,options) => target.addEventListener(event,fn,{...options,signal:listeners.signal})
   let paused = false, ranked = !test, status, raf, last, debt, startHeld = false
   const checkpoint = book.save
   const save = () => progress(info.id,book).catch(e=>notify(e.message))
   const update = scoreboard(session)
   function clear() {
     held.clear()
-    for (const pad of document.querySelectorAll(".pad button")) pad.classList.remove("down")
+    for (const pad of contacts.values()) pad.classList.remove("down")
+    contacts.clear()
+  }
+  function release(id) {
+    const pad = contacts.get(id)
+    if (!pad) return
+    contacts.delete(id)
+    held.delete(id)
+    if (![...contacts.values()].includes(pad)) pad.classList.remove("down")
+  }
+  function press(id,pad,action) {
+    release(id)
+    contacts.set(id,pad)
+    held.set(id,action)
+    pad.classList.add("down")
   }
   function halt() {
     paused = true
@@ -286,6 +301,24 @@ export function start(session,test,resume,back) {
   on(window,"resize",clear)
   on(document,"visibilitychange",() => {if (document.hidden) pause()})
   on(window,"pagehide",pause)
+  for (const type of ["contextmenu","selectstart","dragstart"]) {
+    on($("flight"),type,e=>e.preventDefault())
+  }
+  // Touch identifiers stay with the original pad even if a thumb drifts.
+  // Reconcile the full list in case Safari swallowed an earlier release.
+  function syncTouches(e) {
+    if (!contacts.size) return
+    const active = new Set(Array.from(e.touches,t=>t.identifier))
+    for (const id of contacts.keys()) {
+      if (typeof id==="number" && !active.has(id)) release(id)
+    }
+  }
+  for (const type of ["touchstart","touchend","touchcancel"]) {
+    on(window,type,syncTouches,{capture:true,passive:true})
+  }
+  for (const type of ["pointerup","pointercancel","lostpointercapture"]) {
+    on(window,type,e=>release("pointer:"+e.pointerId),{capture:true})
+  }
   on($("pause"),"click",pause)
   on(screen,"click",pause)
   dialog.oncancel = e => {
@@ -303,17 +336,22 @@ export function start(session,test,resume,back) {
       if (action===8) pad.prepend(sprite("bands"))
       if (action>16) pad.prepend(sprite("battery"))
       pad.ariaLabel = label+" "+side
-      pad.onpointerdown = e => {
+      // Cancel the native long press at touch-down, only on flight pads.
+      // Do not also register the pointer event sent for the same finger.
+      on(pad,"touchstart",e=>{
         if (paused) return
         e.preventDefault()
+        for (const touch of e.changedTouches) {
+          if (pad.contains(touch.target)) press(touch.identifier,pad,action)
+        }
+      },{passive:false})
+      on(pad,"pointerdown",e=>{
+        if (paused || e.button!==0) return
+        if (e.pointerType==="touch" && "ontouchstart" in window) return
+        e.preventDefault()
         pad.setPointerCapture(e.pointerId)
-        pad.classList.add("down")
-        held.set(e.pointerId,action)
-      }
-      pad.onpointerup = pad.onpointercancel = pad.onlostpointercapture = e => {
-        held.delete(e.pointerId)
-        pad.classList.remove("down")
-      }
+        press("pointer:"+e.pointerId,pad,action)
+      })
       buttons.push(pad)
     }
     $(side).replaceChildren(...buttons)

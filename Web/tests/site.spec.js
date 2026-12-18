@@ -131,6 +131,114 @@ test("public links, offline scores and private browser history",async ({page})=>
   await expect(page.locator("dialog h2")).toHaveText("Paused")
 })
 
+test("flight pads block text selection and release each finger independently",async ({page},info)=>{
+  if (info.project.name==="desktop") {
+    const client=await page.context().newCDPSession(page)
+    await client.send("Emulation.setTouchEmulationEnabled",{enabled:true})
+  }
+  await page.locator("#play").click()
+  const right=page.locator("#right button").nth(1)
+  const energy=page.locator("#left button").last()
+  await expect(right).toBeVisible()
+  const protection=await page.locator(".pad button,.pad canvas").evaluateAll(nodes=>nodes.every(el=>{
+    const css=getComputedStyle(el)
+    if ((css.webkitUserSelect || css.userSelect)!=="none") return false
+    if (el.tagName==="CANVAS" && css.pointerEvents!=="none") return false
+    return ["selectstart","contextmenu","dragstart"].every(type=>
+      !el.dispatchEvent(new Event(type,{bubbles:true,cancelable:true})))
+  }))
+  expect(protection).toBe(true)
+
+  // WebKit doesn't expose a Touch constructor. Model the browser's contact
+  // lists, including a release retargeted outside the original button.
+  const states=await page.evaluate(()=>{
+    const steer=document.querySelector("#right button:nth-child(2)")
+    const boost=document.querySelector("#left button:last-child")
+    const log=[]
+    function send(target,type,changed,active) {
+      const contacts=ids=>ids.map(identifier=>({identifier,target}))
+      const e=Object.assign(new Event(type,{bubbles:true,cancelable:true}),{
+        changedTouches:contacts(changed),touches:contacts(active)
+      })
+      target.dispatchEvent(e)
+      if (type==="touchstart" && !e.defaultPrevented) throw Error("Unprotected hold")
+      log.push([steer,boost].map(pad=>pad.classList.contains("down")))
+    }
+    send(steer,"touchstart",[1],[1])
+    send(boost,"touchstart",[2],[1,2])
+    send(steer,"touchstart",[3],[1,2,3])
+    send(document,"touchend",[1],[2,3])
+    send(document,"touchcancel",[2],[3])
+    send(document,"touchend",[3],[])
+    // Missing final release: on the next contact, only that pad is down.
+    send(steer,"touchstart",[4],[4])
+    send(boost,"touchstart",[5],[5])
+    return log
+  })
+  expect(states).toEqual([[true,false],[true,true],[true,true],[true,true],
+    [true,false],[false,false],[true,false],[false,true]])
+  await page.locator("#pause").click()
+  await expect(page.locator(".pad .down")).toHaveCount(0)
+  await page.getByRole("button",{name:"Resume",exact:true}).click()
+  await expect(energy).toBeVisible()
+  await expect(page.locator(".pad .down")).toHaveCount(0)
+})
+
+test("thumb holds survive drift and stop on release or cancellation",async ({page},info)=>{
+  await page.setViewportSize({width:844,height:390})
+  const steer=page.locator("#right button").nth(1)
+  const energy=page.locator("#left button").last()
+  const down=page.locator(".pad .down")
+  if (info.project.name!=="desktop") {
+    await page.locator("#play").tap()
+    // Observe a real WebKit touch before the tap helper lifts the finger.
+    await page.evaluate(()=>{
+      window.holds=[]
+      window.addEventListener("touchstart",e=>{
+        window.holds.push([e.defaultPrevented,document.querySelectorAll(".pad .down").length])
+      })
+    })
+    for (const pad of await page.locator(".pad button").all()) {
+      await pad.tap()
+      await expect(down).toHaveCount(0)
+    }
+    expect(await page.evaluate(()=>window.holds)).toEqual(Array(6).fill([true,1]))
+    await page.locator("#display canvas").tap()
+    await expect(page.locator("dialog h2")).toHaveText("Paused")
+    return
+  }
+  const client=await page.context().newCDPSession(page)
+  await client.send("Emulation.setTouchEmulationEnabled",{enabled:true})
+  await page.click("#play")
+  const center=async (pad,id)=>{
+    const {x,y,width,height}=await pad.boundingBox()
+    return {x:x+width/2,y:y+height/2,id}
+  }
+  const right=await center(steer,1),left=await center(energy,2)
+  const room=await center(page.locator("#display"),1)
+  const fingers=(type,...touchPoints)=>client.send("Input.dispatchTouchEvent",{type,touchPoints})
+  await fingers("touchStart",right)
+  await fingers("touchStart",right,left)
+  await fingers("touchMove",room,left)
+  await expect(steer).toHaveClass(/down/)
+  await expect(energy).toHaveClass(/down/)
+  await fingers("touchEnd")
+  await expect(down).toHaveCount(0)
+  await expect(page.locator("dialog")).toBeHidden()
+  await fingers("touchStart",right,left)
+  await expect(down).toHaveCount(2)
+  await fingers("touchCancel")
+  await expect(down).toHaveCount(0)
+
+  // Mouse/trackpad pointer capture must still work on a hybrid device.
+  await page.mouse.move(right.x,right.y)
+  await page.mouse.down()
+  await page.mouse.move(room.x,room.y)
+  await expect(steer).toHaveClass(/down/)
+  await page.mouse.up()
+  await expect(down).toHaveCount(0)
+})
+
 test("short touch landscapes use the full height between the controls",async ({page},info)=>{
   test.skip(info.project.name==="desktop")
   await page.click("#play")

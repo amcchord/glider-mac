@@ -27,6 +27,11 @@ Choose **How to play → Keyboard** or **Pause → Keyboard** to assign
 primary and alternate keys. Press Backspace to clear an alternate.
 Escape always pauses. **Reset keys** restores the defaults.
 
+Hold an arrow to steer. Your thumb can drift off the button without
+changing direction. Use the other thumb on either Energy pad to boost
+in that direction, or hold Fire to shoot. Lift to release. Tap the room
+to pause.
+
 In wide landscape phone windows, room and score sit above the left
 pad. Pause and supplies sit above the right. The entire room stays
 visible between your thumbs.

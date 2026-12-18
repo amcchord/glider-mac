@@ -393,7 +393,10 @@ input[type=range]:focus-visible{outline-offset:0}
 kbd{background:#101024;color:var(--ice);border:var(--frame);border-radius:3px;white-space:nowrap;font:bold .82rem Geneva,Arial,sans-serif;padding:2px 6px}
 .summary~.row small{flex:1.5;text-align:right}
 
-body.flight{padding-top:0;background:var(--screen);overflow:hidden;user-select:none;overscroll-behavior:none;-webkit-touch-callout:none}
+body.flight{padding-top:0;background:var(--screen);overflow:hidden;overscroll-behavior:none}
+/* Safari can select a button label even when its parent is unselectable.
+   Scope this to the play surface so dialogs retain native text editing. */
+#flight,#flight *{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-user-drag:none}
 #flight{position:relative;container:flight / size;height:calc(100dvh - env(safe-area-inset-bottom));padding-top:env(safe-area-inset-top);display:flex;flex-direction:column;color:white;touch-action:none}
 /* One instrument strip, aligned with the room on wide displays. */
 #hud{
@@ -457,11 +460,11 @@ body.flight{padding-top:0;background:var(--screen);overflow:hidden;user-select:n
 #pause:active{background:#0d1334;box-shadow:none}
 #controls{min-height:0;flex:1;display:grid;grid-template-columns:minmax(80px,1fr) auto minmax(80px,1fr);align-items:center;container-type:size}
 #display{width:min(100cqw - 164px,100cqh * 512/322)}
-.pad{display:grid;height:100%;grid-template-rows:1fr 1.25fr 1fr;touch-action:none}
+.pad{display:grid;height:100%;grid-template-rows:1fr 1.25fr 1fr;touch-action:none;-webkit-tap-highlight-color:transparent}
 .pad button,.pad button:hover:not(:disabled){background:#05050e;border-radius:0;border:none;color:#efefff;font-size:clamp(.9rem,1.9vw,1.3rem);box-shadow:none;padding:0;touch-action:none;position:relative}
 .pad button+button:before{content:"";position:absolute;top:0;left:15%;width:70%;height:1px;background:var(--line)}
 .pad button:nth-child(2),.pad button:nth-child(2):hover{color:white;font-size:2.1rem}
-.pad .sprite{display:block;margin:0 auto 7px;height:25px;width:auto}
+.pad .sprite{display:block;margin:0 auto 7px;height:25px;width:auto;pointer-events:none}
 @media(max-height:450px){.pad .sprite{height:20px;margin-bottom:2px}}
 .pad button.down,.pad button.down:hover:not(:disabled){background:#252586;color:white}
 @media(max-aspect-ratio:1/1),(max-width:610px) and (min-height:450px){
