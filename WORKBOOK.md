@@ -22,6 +22,10 @@ import or edit. Published to McChord.net from `512b700`. Direct links:
 In [wide, short windows](evidence/2026-12-18/web-saved-title.png),
 Continue and New game appear beside the title art.
 
+The local [flight bar](evidence/2026-12-18/web-flight-bar.png) groups
+the room, score and supplies. See [portrait](evidence/2026-12-18/web-flight-phone.png)
+and [landscape](evidence/2026-12-18/web-flight-landscape.png) phone layouts.
+
 [Play or edit a house](https://mcchord.net/glider/). The static site uses
 the same Swift engine and Mac editor model, compiled to WebAssembly.
 See [Web/README.md](Web/README.md) for the build and browser tests and

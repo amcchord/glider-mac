@@ -551,3 +551,21 @@ and haptic checks when hardware is available.
   deliberate mobile skips. The live 1834 × 552 WebKit screenshot matched
   the local capture byte for byte. Continue resumed the saved room.
   Next: check multitouch, sound interruptions and downloads on hardware.
+
+## 2026-12-18 — Web flight bar
+
+- Merged `codex/web-flight-bar` at `60a9761` into local main. Web now
+  shows the picker room number on ruled paper, the room name, a centered
+  score and labeled supply sprites. Narrow screens keep the counts and
+  a 44 px Pause target. The bridge holds the outgoing room number until
+  the Glider 4 time bonus ends, without changing checkpoint data.
+- Rebuilt WebAssembly and the 45-file site. `node Web/check.mjs` passed
+  round trips, undo/redo, resume and the first Glider 4 room transition.
+  Playwright: 46 passed, two mobile skips. Checked long names, a nine-digit
+  score and all PRO supplies at widths from 320 to 1568 px. Reviewed WebKit
+  captures from a test save of The House, room 5, at 1568 × 952, 390 × 844
+  and 844 × 390. No hardware tests; only the web player changed.
+- Verified source.zip integrity and SHA-256
+  `85662896ece938650cc90ff73ad626ad8dc5e9a0dfdf51d1ffa5414f6942900e`.
+  Kept the last live build locally at `DerivedData/Web/site-512b700`.
+  No push or production change. Next: confirm publication.

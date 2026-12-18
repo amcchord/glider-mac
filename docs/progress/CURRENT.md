@@ -5,10 +5,11 @@
 in the current browser. See [build](../../Web/README.md) and
 [operations](../operations/RUNBOOK.md#web-deployment).
 
-The [saved-game title fix](../../evidence/2026-12-18/web-saved-title.png)
-is live. Verified that The House stays on one line and Continue
-resumes a saved game in a 1834 × 552 WebKit window.
-Next: test multitouch, sound interruptions and downloads on hardware.
+Local main includes the [new flight bar](../../evidence/2026-12-18/web-flight-bar.png)
+from `60a9761`. The web build, bridge checks and 46 browser tests passed
+(two intentional skips). The previous local site is in
+`DerivedData/Web/site-512b700`.
+Next: confirm approval to push and publish the tested build.
 
 ## Native 1.7
 
