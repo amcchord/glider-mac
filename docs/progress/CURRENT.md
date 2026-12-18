@@ -9,7 +9,12 @@ The [flight bar](../../evidence/2026-12-18/web-flight-bar.png) is live.
 WebKit captures of room 5 in The House match the local desktop and
 phone previews in both orientations. See the [journal](JOURNAL.md)
 for the previous release and rollback path.
-Next: test multitouch, sound interruptions and downloads on hardware.
+
+Local main has the [web builder](../../evidence/2026-12-18/web-builder.png)
+and [room map](../../evidence/2026-12-18/web-builder-map.png) at `32f1617`.
+52 browser tests and 242 Mac tests passed. Two browser tests intentionally
+skip the all-house sweep on mobile. The previous live build is in
+`DerivedData/Web/site-60a9761`. Next: confirm publication of the builder.
 
 ## Native 1.7
 

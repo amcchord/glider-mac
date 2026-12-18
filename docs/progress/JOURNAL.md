@@ -584,3 +584,24 @@ and haptic checks when hardware is available.
   Public Playwright: 46 passed, two intentional mobile skips. Room 5
   WebKit screenshots matched all three local captures byte for byte.
   Next: check touch input and sound interruptions on hardware.
+
+## 2026-12-18 — Web house builder
+
+- Integrated `codex/web-house-builder` into local main: `fd20764` for the
+  editor, `32f1617` for the downloadable source. The editor has a room
+  strip, searchable floor plan, zoom and overview, rendered palette,
+  drag-and-drop placement and draggable start. The web starter opens
+  right with optional vents. Adding a neighboring room can open both
+  adjoining walls in one undo step. Existing houses and Mac defaults
+  are unchanged.
+- Built the WASM site and ran `node Web/check.mjs`, including flight to
+  the second room without losing a life, undo/redo, byte-exact export,
+  non-mutating previews and classic room transitions. Mac: 242/242 passed
+  (DerivedData/HouseBuilder-fd20764.xcresult). Final local Playwright:
+  52 passed, two intentional mobile skips. Reviewed WebKit desktop and
+  phone screenshots of the new builder and Slumberland's 383-room map.
+- Checked all 14 changed source files against source.zip and verified
+  ZIP integrity. SHA-256:
+  `8bb49f5eb96ec0f808da80d9cd1347d210107c64f3f2535bb9e2d700fc983e5b`.
+  Kept the live build in DerivedData/Web/site-60a9761. No builder push
+  or deployment. Next: confirm publication.

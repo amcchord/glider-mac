@@ -26,6 +26,11 @@ The [flight bar](evidence/2026-12-18/web-flight-bar.png) groups
 the room, score and supplies. See [portrait](evidence/2026-12-18/web-flight-phone.png)
 and [landscape](evidence/2026-12-18/web-flight-landscape.png) phone layouts.
 
+Local [web house builder](evidence/2026-12-18/web-builder.png):
+[instructions](Web/README.md#build-a-house), [phone](evidence/2026-12-18/web-builder-phone.png)
+and [expanded map](evidence/2026-12-18/web-builder-map.png). New entryways
+open to the right. Starter vents are optional.
+
 [Play or edit a house](https://mcchord.net/glider/). The static site uses
 the same Swift engine and Mac editor model, compiled to WebAssembly.
 See [Web/README.md](Web/README.md) for the build and browser tests and
