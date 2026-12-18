@@ -94,3 +94,18 @@ Only use native editing on reimport when the source records can round-trip
 without losing data. Preserve the existing converted ZIP workflow for
 other imports. Revisit if the native writer gains support for custom art,
 scores or arbitrary part boundaries.
+
+## 2026-12-18 — Public scores and landscape play
+
+Keep the game client-side. A same-origin PHP endpoint with PDO SQLite
+can use the host’s existing stack without a new service. Keep its state
+outside the release tree so swaps and rollbacks preserve boards. Only
+catalog IDs qualify. No accounts, private house uploads, checkpoint
+uploads or automatic publication. Ranking is transactional; signed
+tickets reduce duplicates but do not attest to client gameplay. Revisit
+if competition requires server-side replay verification.
+
+In wide, short touch windows, put the instruments above the pads instead
+of shrinking or cropping the room. Both use the same safe-area container.
+Use the horizontal bar in taller windows. Keep the same keyboard defaults
+and use separate browser storage for primary and alternate keys.

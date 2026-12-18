@@ -181,10 +181,38 @@ ship a corrected version from a reviewed commit.
 
 ## Web deployment
 
-Static files only. No server restart, Apache change, database or server-side
-build. Only deploy with authorization. See [Web](../../Web/README.md)
+The live `af95f0a` release is static. New builds also package a PHP score
+endpoint. No server restart, Apache change or server-side build. Only
+deploy with authorization. See [Web](../../Web/README.md)
 for toolchain, build, local server and tests. Use a clean output directory.
 Run the Mac tests as well for shared Swift changes.
+
+### Shared scores (requires explicit database approval)
+
+Read [the score guide](../development/scores.md). Before deployment, run
+`php -l Web/scores.php` and `node Web/check-scores.mjs` locally. Confirm
+the target serves PHP via its existing handler, uses PDO SQLite, and
+identify the PHP pool user. Stop if this requires a service change. Never
+put the database or a backup under the web root.
+
+First installation only: verify that `/var/lib/mcchord-glider` does not
+exist (including as a dangling link), the approved pool runs as www-data,
+and the verified staging directory is accessible to it. Substitute the
+exact staged path for STAGE. This is a proposed installation procedure;
+until provisioned, only the equivalent loopback flow has been tested.
+
+```sh
+install -d -m 0700 -o www-data -g www-data /var/lib/mcchord-glider
+runuser -u www-data -- php STAGE/scores.php init
+stat -c '%a %U %G' /var/lib/mcchord-glider/scores.sqlite
+```
+
+Expect 600 and the PHP user. For subsequent updates, preserve the
+database and signing secret. Use SQLite online backup to a new private
+path before any authorized schema migration. Do not reinitialize or
+delete data on web rollback.
+
+### Stage and verify
 
 Preflight (the existing SSH alias must have a known host key):
 
@@ -201,13 +229,14 @@ only the files below. Compare each staged SHA-256 with the local output
 using the remote `sha256sum` with the same files under STAGE.
 
 ```sh
-shasum -a 256 index.html style.css app.js art.zip classic.zip engine.gz houses.json 128.png 129.png 140.png 141.png 210.png source.zip houses/*.zip
-rsync -rtR --chmod=D755,F644 -e 'ssh -o BatchMode=yes -o StrictHostKeyChecking=yes' index.html style.css app.js art.zip classic.zip engine.gz houses.json 128.png 129.png 140.png 141.png 210.png source.zip houses/*.zip mcchord.net:STAGE/
+shasum -a 256 index.html style.css app.js art.zip classic.zip engine.gz houses.json 128.png 129.png 140.png 141.png 210.png source.zip scores.php houses/*.zip
+rsync -rtR --chmod=D755,F644 -e 'ssh -o BatchMode=yes -o StrictHostKeyChecking=yes' index.html style.css app.js art.zip classic.zip engine.gz houses.json 128.png 129.png 140.png 141.png 210.png source.zip scores.php houses/*.zip mcchord.net:STAGE/
 ```
 
 The title screen uses the sprite sheet and mask (128.png and 129.png),
 folding guides (140.png and 141.png) and center art (210.png). Expect
-45 files for 32 catalog entries. Release 212fc19 has 42 files, omitting
+46 files for 32 catalog entries. For the static `af95f0a` release omit
+`scores.php` (45 files). Release 212fc19 has 42 files, omitting
 the last three images. Neither release includes the old title.png.
 Check the previous release with its own manifest before a deployment;
 do not mix files from the two builds.
@@ -226,6 +255,13 @@ curl -fsSIL https://mcchord.net/glider
 curl -fsS https://mcchord.net/glider/houses.json | jq 'length, (map(.rooms) | add)'
 curl -fsS https://mcchord.net/glider/source.zip | shasum -a 256
 GLIDER_URL=https://mcchord.net/glider/ npm --prefix Web test -- --reporter=line
+```
+
+For a score-enabled release, check the script hash via SSH only. Verify
+the public response with a read-only GET and do not post test entries:
+
+```sh
+curl -fsS 'https://mcchord.net/glider/scores.php?house=classic-the-house' | jq -e '(.scores | type == "array" and length <= 25)'
 ```
 
 Expect 301 then 200, a matching catalog, source digest and passing

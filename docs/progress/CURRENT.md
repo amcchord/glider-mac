@@ -1,5 +1,16 @@
 # Glider — December 18, 2026
 
+## Ready for review
+
+The repo is public. See the [handbook](../README.md), [platform
+screenshots](../guide/platforms.md) and [controls](../guide/play.md).
+New browser changes: landscape side instruments, keyboard mapping,
+credits and opt-in top 25 per hosted house. Verified on loopback, not
+yet deployed. Next: confirm production database setup and publication
+of this build before following the [runbook](../operations/RUNBOOK.md#web-deployment).
+
+## Live web release
+
 [Web player and editor](https://mcchord.net/glider/) deployed from
 `af95f0a`. 32 hosted houses; local files, drafts and checkpoints stay
 in the current browser. See [build](../../Web/README.md) and
@@ -13,7 +24,7 @@ Glider 4 links files after every 40 rooms. The
 a 63-room linked ZIP on the public site in mobile WebKit. Eight local
 drag tests passed on iPhone and iPad simulators. See the
 [journal](JOURNAL.md) for verification and rollback.
-Next: check finger placement on physical iPhone and iPad hardware.
+Physical iPhone and iPad finger placement remains unverified.
 
 ## Native 1.7
 

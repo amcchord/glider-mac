@@ -665,3 +665,24 @@ and haptic checks when hardware is available.
   created 63 rooms in a 390×844 WebKit session, downloaded a ZIP of two
   13,830-byte files (40 + 23 rooms) and reopened all 63 rooms.
   Next: test on physical phones and tablets.
+
+## 2026-12-18 — Browser controls, global boards and public handbook
+
+- Main `5590ffa`: added keyboard bindings, the public GitHub and original
+  source links, landscape instruments, a compact Pause menu and optional
+  per-house global boards. Browser scores stay separate. No new production
+  changes; `af95f0a` remains live. Next: confirm database provisioning and
+  web publication. Keep the SQLite file out of the release directory.
+- Local PHP lint, Web/check.mjs and Web/check-scores.mjs passed. Checked
+  rank 25, ties, invalid and expired tickets, an exponent-like random ID,
+  duplicate posts, game-over name entry, practice and a second browser.
+  Playwright: 66 passed, three device-specific skips against loopback.
+  With simulated 62px side insets and 21px bottom inset, WebKit gave the
+  room 505.66 × 318 CSS pixels, up from about 416 × 262. No physical
+  Safari test. All 11 changed Web files match source.zip (SHA-256
+  `f586e93f58e2b40073a1b13dfafa0560766c54dc6e38e09535c436f1c2c87975`).
+- Confirmed the repository is public. Added a short README, two 15 fps
+  recordings of the WebAssembly game, player and development guides, and
+  platform screenshots. The Mac Slumberland render test passed. Reused
+  simulator captures and captured WebKit locally. Verified 99 local links
+  and media references. No native changes or TestFlight submission.

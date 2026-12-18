@@ -8,10 +8,16 @@ release commands are in `AGENTS.md` and `Tools/testflight.sh`.
 
 1.7 build 20261218001159: full-height rooms with a side score panel,
 optional full-width play, house previews and remote navigation. See
-[controls](README.md#apple-tv), [HD and 4K captures](evidence/2026-12-17/README.md)
+[controls](docs/guide/platforms.md#apple-tv), [HD and 4K captures](evidence/2026-12-17/README.md)
 and [TestFlight status](docs/progress/CURRENT.md#native-17).
 
 ## Web — 2026-12-18
+
+The public [handbook](docs/README.md) covers all native platforms and
+the browser, including [flight controls and scores](docs/guide/play.md),
+[landscape screenshots](docs/guide/platforms.md#web) and the
+[optional score server](docs/development/scores.md). The new web build
+requires a separate approval for production database setup.
 
 The [Glider 4 web update](docs/progress/WEB-QUALITY.md) opens on the
 original color title with The House selected. Choose Houses to browse,
@@ -49,7 +55,7 @@ mobile source changes. The follow-up [iOS TestFlight build](https://appstoreconn
 1.7 (20261217023919) is in internal testing for iPhone, Duo and iPad.
 Follow-up 1.7 uploads: iOS build 20261217031257 adds Apple Watch
 (independent play, packaged with iOS); build 20261217031556 is for
-Apple TV. See [controls and builds](README.md#apple-watch).
+Apple TV. See [controls](docs/guide/platforms.md#apple-watch) and [builds](docs/development/build.md).
 
 See [current status](docs/progress/CURRENT.md), [quality checklist](docs/progress/QUALITY-1.7.md),
 [implementation decisions](docs/progress/DECISIONS.md),
