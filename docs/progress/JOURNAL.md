@@ -479,3 +479,20 @@ and haptic checks when hardware is available.
   changes or native test runs. Left unrelated local tool changes alone.
   No production deployment, release or TestFlight action. Next: request
   permission to update the public site and test on physical devices.
+
+## 2026-12-17 — Publish web player 212fc19
+
+- With approval, published main's tested Web build
+  `212fc1970372be812e8834d8342368da9e7edd22` at https://mcchord.net/glider/.
+  Confirmed all 41 live files matched c420775. Verified all 42 staged
+  checksums and used same-volume, no-clobber renames. Only the Glider
+  directory changed. All live and backup files matched their manifests.
+- Rollback: verify the live release, move it aside and restore the
+  previous tree from `/tmp/glider-c420775-backup.cpNdlxCO/glider`
+  using the runbook. The local snapshot also remains in
+  DerivedData/Web/site-c420775.
+- Site root 200; /glider 301 then 200. Verified the public source.zip
+  digest against the build above, 32 houses, 4,756 rooms, default
+  The House and Slumberland links. Public Playwright: 37 passed, two
+  intentional skips. Next: align the presentation to the supplied
+  title-screen reference.

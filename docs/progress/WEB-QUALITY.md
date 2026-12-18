@@ -65,4 +65,5 @@ Scope: the browser shell, not game physics. Tested the local build at
   gains. They do not measure speaker output. Browser emulation does not
   verify simultaneous physical touches, Bluetooth gamepads or device
   audio interruptions. Test those on hardware, along with mobile file
-  downloads. No physical or public-site testing is claimed for this build.
+  downloads. After deployment, the same suite passed on the public site
+  (37 passed, two deliberate mobile skips). Hardware checks remain open.
