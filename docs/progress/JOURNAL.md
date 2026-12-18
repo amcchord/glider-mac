@@ -569,3 +569,18 @@ and haptic checks when hardware is available.
   `85662896ece938650cc90ff73ad626ad8dc5e9a0dfdf51d1ffa5414f6942900e`.
   Kept the last live build locally at `DerivedData/Web/site-512b700`.
   No push or production change. Next: confirm publication.
+
+## 2026-12-18 — Publish the web flight bar
+
+- With approval, pushed main through `0df297b` to GitHub and published
+  the tested site from `60a9761cff0a0111473a8c7c4c1f64309d1e2024`
+  at https://mcchord.net/glider/. Compared all 45 SHA-256 checksums for
+  each release before and after the same-volume directory switch.
+- To roll back, verify and move the live directory aside per the runbook,
+  then restore `/tmp/glider-512b700-backup.OpCsdhFn/glider`. The previous
+  build is also in DerivedData/Web/site-512b700.
+- Root 200; /glider 301 then 200. Public HTML, CSS, JS, engine, catalog
+  and source.zip matched local checksums. Verified 32 houses, 4,756 rooms.
+  Public Playwright: 46 passed, two intentional mobile skips. Room 5
+  WebKit screenshots matched all three local captures byte for byte.
+  Next: check touch input and sound interruptions on hardware.

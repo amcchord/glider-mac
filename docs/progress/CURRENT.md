@@ -1,15 +1,15 @@
 # Glider — December 18, 2026
 
 [Web player and editor](https://mcchord.net/glider/) deployed from
-`512b700`. 32 hosted houses; local files, drafts and checkpoints stay
+`60a9761`. 32 hosted houses; local files, drafts and checkpoints stay
 in the current browser. See [build](../../Web/README.md) and
 [operations](../operations/RUNBOOK.md#web-deployment).
 
-Local main includes the [new flight bar](../../evidence/2026-12-18/web-flight-bar.png)
-from `60a9761`. The web build, bridge checks and 46 browser tests passed
-(two intentional skips). The previous local site is in
-`DerivedData/Web/site-512b700`.
-Next: confirm approval to push and publish the tested build.
+The [flight bar](../../evidence/2026-12-18/web-flight-bar.png) is live.
+WebKit captures of room 5 in The House match the local desktop and
+phone previews in both orientations. See the [journal](JOURNAL.md)
+for the previous release and rollback path.
+Next: test multitouch, sound interruptions and downloads on hardware.
 
 ## Native 1.7
 
