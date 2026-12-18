@@ -118,3 +118,12 @@ catalog and a captured starting room. PHP selects a page by catalog ID
 without rendering a room or reading saves or scores. Use the library’s
 lit view for dark entrances. A static host can still serve the general
 card. Revisit the dispatch step if hosting moves away from PHP.
+
+## 2026-12-18 — Safari flight controls
+
+Use a non-passive touch start on flight pads and track the original
+pad by touch identifier. Pointer capture alone did not stop Safari
+from selecting button text on a long press. Reconcile remaining fingers
+on start, end and cancel, even outside the pad. Use pointer capture for
+mouse, pen and pointer-only browsers. Keep selection restrictions inside
+the flight surface, away from dialogs and the editor.

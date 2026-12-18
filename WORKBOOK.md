@@ -21,7 +21,7 @@ the global top 25 for each bundled house and a separate local board.
 
 The [Glider 4 web update](docs/progress/WEB-QUALITY.md) opens on the
 original color title with The House selected. Choose Houses to browse,
-import or edit. Published to McChord.net from `c56a684`. The
+import or edit. Published to McChord.net from `5652a09`. The
 [general preview](evidence/2026-12-18/web-link-preview.png) shows the
 paper plane. [House previews](evidence/2026-12-18/web-link-slumberland.png)
 show the name and starting room. Direct links:
@@ -34,6 +34,8 @@ Continue and New game appear beside the title art.
 The [flight bar](evidence/2026-12-18/web-flight-bar.png) groups
 the room, score and supplies. See [portrait](evidence/2026-12-18/web-flight-phone.png)
 and [landscape](docs/media/web-landscape.png) phone layouts.
+Safari: [hold](evidence/2026-12-18/web-safari-hold.png) and
+[release](evidence/2026-12-18/web-safari-release.png) a flight control.
 
 The [web house builder](evidence/2026-12-18/web-builder.png):
 [instructions](Web/README.md#build-a-house), [phone](evidence/2026-12-18/web-builder-phone.png)

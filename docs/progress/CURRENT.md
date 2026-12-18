@@ -9,7 +9,10 @@ credits and an opt-in top 25 per hosted house. PHP and SQLite are live.
 Keep the database outside the release tree on future updates.
 
 [Web player and editor](https://mcchord.net/glider/) deployed from
-`c56a684`. All 32 house links show the name and opening room
+`5652a09`. Holding a pad in Safari no longer selects text.
+Verified [hold](../../evidence/2026-12-18/web-safari-hold.png) and
+[release](../../evidence/2026-12-18/web-safari-release.png) in the
+iPhone 17 Pro simulator. All 32 house links show the name and opening room
 ([example](../../evidence/2026-12-18/web-link-the-house.png)); the
 [general card](../../evidence/2026-12-18/web-link-preview.png) is unchanged.
 Local files, drafts and checkpoints stay

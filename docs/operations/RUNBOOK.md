@@ -277,6 +277,20 @@ directory aside with `mv -nT` to a fresh private backup and restore the
 previous directory by rename. For the initial deployment the previous
 state is no directory (404). Recheck the URL and the site root.
 
+### Safari touch checks
+
+Run `npm --prefix Web test -- -g 'flight pads|thumb holds'` with the
+local web server running. In iPhone Safari open The House, tap Play,
+then hold an arrow, Energy and Fire for at least 1.5 seconds each.
+Check both orientations. The pad should highlight without selecting
+text. Slide off an arrow into the room, then lift. It must release
+without pausing. Try a second thumb on Energy while steering.
+Lift Energy and verify only steering stays active. Tap the room to
+pause. Resume with no inputs held.
+
+The packed HTML uses matching content revisions for app.js and
+style.css. Check both versioned URLs when testing a cached device.
+
 ### Link previews
 
 See [capture instructions](../../Web/README.md#house-link-previews) to

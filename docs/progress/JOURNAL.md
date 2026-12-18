@@ -744,3 +744,25 @@ and haptic checks when hardware is available.
   [Slumberland](../../evidence/2026-12-18/web-link-slumberland.png).
   No messages sent. Public Playwright: 69 passed, three intentional skips.
   Web only; no native rebuild. Next: share a fresh link from Houses.
+
+## 2026-12-18 — Mobile Safari pad holds
+
+- Reproduced [text selection](../../evidence/2026-12-18/web-safari-selection.png)
+  in iOS 26.5 Simulator Safari on iPhone 17 Pro. The old build failed
+  long presses on the arrow, Energy and Fire. Verified the fix with
+  XCUITest in portrait and landscape locally, then landscape on the
+  live site: [held](../../evidence/2026-12-18/web-safari-hold.png) and
+  [released](../../evidence/2026-12-18/web-safari-release.png). Dragging
+  into the room did not pause. The Pause button still worked.
+- Published `5652a09d8985f5216931bf71d25e28329fc310e8` on main to
+  https://mcchord.net/glider/. Verified PHP-FPM, same-device staging,
+  all 112 files before and after the swap, 110 public asset hashes and
+  both revisioned URLs. Roll back per the runbook from
+  `/tmp/glider-c56a684-backup.iLcgRixE/glider` (`c56a684`;
+  local copy `DerivedData/Web/site-c56a684`). No server configuration,
+  database or native app changes.
+- PHP lint, engine/editor checks, isolated score checks and focused
+  browser tests (20 passed, one skipped) passed. All 32 previews,
+  boards, redirects, site root and source archive verified.
+  Public Playwright: 75 passed, three intentional skips. Next: check
+  two-thumb steering and interruptions on physical iPhone and iPad.
