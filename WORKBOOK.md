@@ -15,7 +15,7 @@ and [TestFlight status](docs/progress/CURRENT.md#native-17).
 
 The [Glider 4 web update](docs/progress/WEB-QUALITY.md) opens on the
 original color title with The House selected. Choose Houses to browse,
-import or edit. Published to McChord.net from `60a9761`. Direct links:
+import or edit. Published to McChord.net from `32f1617`. Direct links:
 [The House](https://mcchord.net/glider/?house=classic-the-house) and
 [Slumberland](https://mcchord.net/glider/?house=pro-slumberland).
 
@@ -26,7 +26,7 @@ The [flight bar](evidence/2026-12-18/web-flight-bar.png) groups
 the room, score and supplies. See [portrait](evidence/2026-12-18/web-flight-phone.png)
 and [landscape](evidence/2026-12-18/web-flight-landscape.png) phone layouts.
 
-Local [web house builder](evidence/2026-12-18/web-builder.png):
+The [web house builder](evidence/2026-12-18/web-builder.png):
 [instructions](Web/README.md#build-a-house), [phone](evidence/2026-12-18/web-builder-phone.png)
 and [expanded map](evidence/2026-12-18/web-builder-map.png). New entryways
 open to the right. Starter vents are optional.

@@ -1,20 +1,17 @@
 # Glider — December 18, 2026
 
 [Web player and editor](https://mcchord.net/glider/) deployed from
-`60a9761`. 32 hosted houses; local files, drafts and checkpoints stay
+`32f1617`. 32 hosted houses; local files, drafts and checkpoints stay
 in the current browser. See [build](../../Web/README.md) and
 [operations](../operations/RUNBOOK.md#web-deployment).
 
-The [flight bar](../../evidence/2026-12-18/web-flight-bar.png) is live.
-WebKit captures of room 5 in The House match the local desktop and
-phone previews in both orientations. See the [journal](JOURNAL.md)
-for the previous release and rollback path.
-
-Local main has the [web builder](../../evidence/2026-12-18/web-builder.png)
-and [room map](../../evidence/2026-12-18/web-builder-map.png) at `32f1617`.
-52 browser tests and 242 Mac tests passed. Two browser tests intentionally
-skip the all-house sweep on mobile. The previous live build is in
-`DerivedData/Web/site-60a9761`. Next: confirm publication of the builder.
+Choose Houses → New house to open the [builder](../../evidence/2026-12-18/web-builder.png).
+The [room map](../../evidence/2026-12-18/web-builder-map.png) and
+[flight bar](../../evidence/2026-12-18/web-flight-bar.png) are live.
+52 browser tests passed on the public site; the all-house sweep runs
+only on desktop (two mobile skips). 242 Mac tests passed locally.
+See the [journal](JOURNAL.md) for verification and rollback.
+Next: check touch placement and dragging on physical phones and tablets.
 
 ## Native 1.7
 

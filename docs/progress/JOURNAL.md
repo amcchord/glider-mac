@@ -605,3 +605,23 @@ and haptic checks when hardware is available.
   `8bb49f5eb96ec0f808da80d9cd1347d210107c64f3f2535bb9e2d700fc983e5b`.
   Kept the live build in DerivedData/Web/site-60a9761. No builder push
   or deployment. Next: confirm publication.
+
+## 2026-12-18 — Published web house builder
+
+- Pushed the editor (`fd20764`), source packaging (`32f1617`) and test
+  evidence (`1d866de`) to GitHub main. Published the tested build from
+  `32f16177fa56d74cc06503cdd60b2e7add39a1a9` at https://mcchord.net/glider/.
+- Verified all 45 SHA-256 checksums for each release before and after
+  the same-volume directory switch. To roll back, verify and move the
+  live directory aside per the runbook, then rename
+  `/tmp/glider-60a9761-backup.qPepyez1/glider` into place. Local copy:
+  `DerivedData/Web/site-60a9761`.
+- Root 200; /glider 301 then 200. Public HTML, CSS, JS, engine, art
+  archives, catalog (32 houses, 4,756 rooms) and source.zip matched the
+  tested build. Source ZIP SHA-256:
+  `8bb49f5eb96ec0f808da80d9cd1347d210107c64f3f2535bb9e2d700fc983e5b`.
+- Public Playwright: 52 passed, two intentional mobile skips. Built a
+  three-room house. With the in-game clocks set to the same time, WebKit
+  captures of the builder at 1280×800 and 390×844 and the Slumberland
+  map at 1280×800 matched the local images byte for byte.
+  Next: check touch placement and dragging on physical devices.
