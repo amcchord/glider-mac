@@ -13,7 +13,8 @@ Choose **Houses** or press ↓ to browse, open a file or create a house.
 Use **Copy link** to share a bundled house. The query `?house=classic-the-house` or
 `?house=pro-slumberland` selects that house on any static host. The
 address bar follows the selection. Short names such as `?house=slumberland`
-also work. The link opens the preview, never another player’s save.
+also work. On mcchord.net, shared links show the house name and a screenshot
+of its starting room. The link opens the preview, never another player’s save.
 Local files and edited copies have no public link.
 
 Play starts the music. Adjust **Sound effects** and **Music** independently
@@ -101,6 +102,23 @@ The build writes the player and optional scores.php to DerivedData/Web/site.
 Serve that folder at a URL ending in a slash, including the source archive.
 To test another deployment set GLIDER_URL to its full URL with trailing slash.
 The shell can be repacked with npm --prefix Web run pack after JS/CSS changes.
+
+## House link previews
+
+Static servers use index.html and show the general Glider card. For per-house
+cards, serve the packed index.php as the directory index and include previews/.
+Omit index.html if the server would prefer it over PHP. The handler matches
+only catalog entries. Unknown links keep the general card.
+
+Each PNG shows the starting room selected by the game, which is not always
+room 1. For houses that start in darkness, use the library's lights-on view.
+To refresh the images from a packed build with Playwright Chromium installed:
+
+    node Web/capture-previews.mjs
+    npm --prefix Web run pack
+
+Run `node Web/check-previews.mjs` against the PHP server below or set
+`GLIDER_URL` to check another deployment. This reads pages and images only.
 
 ## Global score server
 

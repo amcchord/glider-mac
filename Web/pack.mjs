@@ -64,15 +64,53 @@ for (const [name,bytes] of Object.entries(webArt)) write(out+name,bytes)
 write(out + "engine.gz", gzipSync(read("DerivedData/Web/glider.wasm"), {level:9}))
 console.log(catalog.length, "houses /", catalog.reduce((n,v) => n + v.rooms, 0), "rooms")
 await build({absWorkingDir:process.cwd(),entryPoints:["Web/src/app.js"],bundle:true,minify:true,outfile:out+"app.js",legalComments:"inline"})
-for (const file of ["index.html","style.css","scores.php"]) write(out+file,read("Web/"+file))
+for (const file of ["style.css","scores.php"]) write(out+file,read("Web/"+file))
+
+// Render the same head for static hosts and PHP, which selects a complete
+// page before a link preview client (or browser) runs any JavaScript.
+const base="https://mcchord.net/glider/"
+const template=read("Web/index.html","utf8")
+function page(card) {
+  return template.replace(/{{(\w+)}}/g,(_,key)=>{
+    if (card[key]===undefined) throw Error("Missing card field: "+key)
+    return String(card[key]).replaceAll("&","&amp;").replaceAll('"',"&quot;")
+      .replaceAll("<","&lt;").replaceAll(">","&gt;")
+  })
+}
+const home=page({
+  title:"Play Glider 4 and Glider PRO in your browser",
+  description:"Fly a paper airplane through 32 houses in John Calhoun’s classic Mac games. Ride the vents, dodge darts, or build your own house.",
+  url:base,image:base+"glider-share.png",width:1200,height:630,
+  alt:"Glider’s white paper airplane flying across a striped orange sunset."
+})
+write(out+"index.html",home)
+write(out+"index.php",read("Web/index.php","utf8").trimEnd()+"\n"+home)
+mkdirSync(out+"previews",{recursive:true})
+for (const house of catalog) {
+  const {id,name,rooms}=house
+  const png="previews/"+id+".png"
+  const bytes=read("Web/art/"+png)
+  let game="Glider PRO"
+  if (house.classic) game="Glider 4"
+  webArt[png]=bytes
+  write(out+png,bytes)
+  write(out+"previews/"+id+".html",page({
+    title:name+" · "+game,
+    description:"Fly a paper airplane through "+rooms+" rooms in "+name+". Play "+game+" in your browser.",
+    url:base+"?house="+id,image:base+png,width:1024,height:644,
+    alt:"Opening room of "+name+" in "+game+"."
+  }))
+}
 
 // Publish the corresponding source, not a copy of the development tree.
 const source = {}
 source["Web/scores.php"] = read("Web/scores.php")
+source["Web/index.php"] = read("Web/index.php")
+source["Web/capture-previews.mjs"] = read("Web/capture-previews.mjs")
 function include(dir,pattern) {
   for (const [path,bytes] of Object.entries(collect(dir,pattern))) source[dir+path] = bytes
 }
-include("Web/",/^(Bridge\/\w+\.swift|(src|tests)\/[\w.-]+\.js|build\.sh|check(-scores)?\.mjs|pack\.mjs|index\.html|style\.css|package(-lock)?\.json|playwright\.config\.js|README\.md)$/)
+include("Web/",/^(Bridge\/\w+\.swift|(src|tests)\/[\w.-]+\.js|build\.sh|check(-(scores|previews))?\.mjs|pack\.mjs|index\.html|style\.css|package(-lock)?\.json|playwright\.config\.js|README\.md)$/)
 for (const file of readdirSync("Web/src")) {
   if (file.endsWith(".js") && !source["Web/src/"+file]) throw Error("Missing source file: "+file)
 }
