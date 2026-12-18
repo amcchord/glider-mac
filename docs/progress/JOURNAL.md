@@ -625,3 +625,23 @@ and haptic checks when hardware is available.
   captures of the builder at 1280×800 and 390×844 and the Slumberland
   map at 1280×800 matched the local images byte for byte.
   Next: check touch placement and dragging on physical devices.
+
+## 2026-12-18 — Web touch controls and linked Glider 4 authoring
+
+- Local main `af95f0a` in Glider. Added the format choice, linked Pascal
+  writer and classic tools in Web/Bridge and Web/src. The editor keeps
+  the board visible, supports tap placement and direct drags, previews
+  the landing point with magnification and offers one-pixel movement.
+- Checked the original RoomEditor_103 Pascal defaults and The House's
+  40 + 23 files. Built with Web/build.sh and the Swift/WASI kit from
+  worktrees/dec-shell/DerivedData/WebSDK. Web/check.mjs passed: 36 classic
+  tools, linked ZIP reimport, byte comparison, flight from room 40 to 41,
+  room 63 exit, undo, link renumbering and the object limit. All 14 changed
+  Web files matched source.zip. No native engine or Xcode project changes.
+- Local Playwright: 58 passed, two intentional mobile skips. Checked
+  cancellation, live positions and narrow layouts. A temporary WKWebView
+  test host in DerivedData/WebTouchQA drove palette and room drags then
+  tapped the object, both formats and orientations. iPhone 17 Pro 4/4
+  (phone4.xcresult); iPad 11 4/4 (pad3.xcresult). Simulators only.
+- No GitHub push or production change. Next: confirm publication, then
+  check finger placement on physical devices.

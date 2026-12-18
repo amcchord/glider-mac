@@ -31,6 +31,11 @@ The [web house builder](evidence/2026-12-18/web-builder.png):
 and [expanded map](evidence/2026-12-18/web-builder-map.png). New entryways
 open to the right. Starter vents are optional.
 
+Local build `af95f0a` adds a [format choice](evidence/2026-12-18/web-house-format.png),
+[touch placement](evidence/2026-12-18/web-touch-place.png) and an
+[iPad layout](evidence/2026-12-18/web-builder-tablet.png). New Glider 4
+houses link files automatically after each group of 40 rooms.
+
 [Play or edit a house](https://mcchord.net/glider/). The static site uses
 the same Swift engine and Mac editor model, compiled to WebAssembly.
 See [Web/README.md](Web/README.md) for the build and browser tests and

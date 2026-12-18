@@ -83,3 +83,14 @@ survive resizing and the buttons stay usable. Houses opens the library
 and editor tools. Keep the tips and planes static under Reduce Motion.
 Ship the original decoded images in both the site and source archive
 so a rebuild needs no local reference checkout.
+
+## 2026-12-18 — Glider 4 authoring
+
+Keep authored Pascal records in the web bridge. Convert them with the
+existing importer for previews and play. Synthetic lights, stair triggers
+and final exits belong only in the runtime. Recreate the forward and
+first-file links every 40 rooms; the engine supports 328 rooms in a chain.
+Only use native editing on reimport when the source records can round-trip
+without losing data. Preserve the existing converted ZIP workflow for
+other imports. Revisit if the native writer gains support for custom art,
+scores or arbitrary part boundaries.

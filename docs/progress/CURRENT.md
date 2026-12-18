@@ -11,7 +11,13 @@ The [room map](../../evidence/2026-12-18/web-builder-map.png) and
 52 browser tests passed on the public site; the all-house sweep runs
 only on desktop (two mobile skips). 242 Mac tests passed locally.
 See the [journal](JOURNAL.md) for verification and rollback.
-Next: check touch placement and dragging on physical phones and tablets.
+
+Local main `af95f0a` adds Glider 4 creation and touch placement. The
+[phone magnifier](../../evidence/2026-12-18/web-touch-place.png) and
+[tablet palette](../../evidence/2026-12-18/web-builder-tablet.png) are
+in the local web build only. 58 browser tests passed (two mobile skips).
+Eight drag tests passed on iPhone and iPad simulators. No hardware run.
+Next: confirm GitHub push and site publication.
 
 ## Native 1.7
 
