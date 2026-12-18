@@ -77,6 +77,24 @@ test("classic linked rooms, controls, pause and continue",async ({page},info)=>{
   await page.click("#resume")
   await expect(page.locator("#roomName")).toContainText("Welcome")
 })
+test("saved title fits wide, short windows after reload and resize",async ({page})=>{
+  await fly(page)
+  await expect(page.locator("dialog small").first()).toContainText("Saved")
+  await page.setViewportSize({width:1834,height:552})
+  await page.reload()
+  await expect(page.locator("#resume")).toBeVisible()
+  const title = page.locator("#title")
+  await expect(title).toHaveText("The House")
+  for (const [width,height] of [[1834,552],[1280,600],[940,530],[1024,768]]) {
+    await page.setViewportSize({width,height})
+    await fits(page)
+    expect(await title.evaluate(el=>el.getBoundingClientRect().height /
+      parseFloat(getComputedStyle(el).lineHeight))).toBeCloseTo(1,1)
+    for (const id of ["title","resume","play","commands"])
+      await expect(page.locator("#"+id)).toBeInViewport({ratio:1})
+  }
+})
+
 test("create, drag, undo, add a room, test, download and reopen",async ({page})=>{
   await page.click("#houses")
   await page.click("#create")

@@ -41,8 +41,13 @@ nav,.bar,.row,.actions,footer{display:flex;gap:10px;align-items:center}
 
 /* The 640 × 342 color title: PICT 210 between the two folding guides. */
 #library:not(.choosing){
-  width:min(100%,1280px,max(600px,(100svh - 204px)*640/342));
-  margin:max(0px,(100svh - 204px - min(100vw,1280px)*342/640)/2) auto 0;
+  /* Height can limit the title even on a wide monitor. Size the row
+     and its buttons against the artwork, not the browser window. */
+  container-type:inline-size;
+  --title-row:clamp(80%,560px,94%);
+  --art-height:calc(100svh - 214px);
+  width:min(100%,1280px,max(600px,var(--art-height)*640/342));
+  margin:max(0px,(var(--art-height) - min(100vw,1280px)*342/640)/2) auto 0;
   background:black;padding-bottom:4px;
 }
 #mast{display:grid;grid-template-columns:10% 80% 10%;background:black;align-items:center}
@@ -82,22 +87,23 @@ nav,.bar,.row,.actions,footer{display:flex;gap:10px;align-items:center}
 #library:not(.choosing) :is(aside,#houseTools,#browse,#edit),#library.choosing :is(#mast,#houses){display:none}
 #detail{position:relative;min-width:0}
 #library:not(.choosing) #detail{
-  margin:auto;width:80%;display:grid;grid-template-columns:clamp(100px,11vw,134px) 1fr auto;
+  margin:auto;width:var(--title-row);display:grid;grid-template-columns:clamp(100px,12cqw,134px) 1fr auto;
   align-items:center;gap:16px;padding:17px 0;
 }
 #library:not(.choosing) #preview{grid-column:1;grid-row:1}
 .meta{min-width:0}
 .meta h2{color:white;margin-bottom:5px}
+:where(#library:not(.choosing)) .meta h2{font-size:clamp(1.65rem,2.75cqw,2.15rem)}
 #era{font:normal 1.06rem/1.1 var(--title);color:var(--blue)}
 #private{display:block}
-#commands{border-top:var(--frame);width:80%;margin:auto;justify-content:space-between;gap:4px}
-#commands button{background:none;border:0;color:#a4bfff;padding:6px;font-size:clamp(1rem,1.7vw,1.3rem)}
+#commands{border-top:var(--frame);width:var(--title-row);margin:auto;justify-content:space-between;gap:4px}
+#commands button{background:none;border:0;color:#a4bfff;padding:6px;font-size:clamp(1rem,1.7cqw,1.3rem)}
 #commands button:hover{color:white;text-decoration:underline;text-underline-offset:4px}
 #commands #houses{font-weight:bold;color:var(--ice)}
 #houses:after{content:" ▸"}
 .actions button{flex:1}
 #play,#resume{display:flex;gap:10px;align-items:center;justify-content:center;min-height:50px;white-space:nowrap}
-.actions button.primary{min-width:clamp(132px,16vw,210px);font-size:1.4rem}
+.actions button.primary{min-width:clamp(132px,16cqw,210px);font-size:1.4rem}
 #play:not(.primary) .plane{display:none}
 #resume{container-type:inline-size}
 @container (width < 162px){#resume .plane{display:none}}
@@ -340,9 +346,17 @@ body.flight{padding-top:0;background:var(--screen);overflow:hidden;user-select:n
   footer{font-size:.78rem}
 }
 @media(min-width:520px) and (max-height:510px){
+  #library:not(.choosing){--landscape-space:56px}
+  #modal{gap:6px}
+  .summary~.row label{min-height:32px}
+}
+/* Use the free space beside the artwork in short desktop windows too. */
+@media(min-width:520px) and (max-height:510px),(min-aspect-ratio:2/1) and (510px < height <= 670px){
   #library:not(.choosing){
-    display:grid;grid-template-columns:minmax(0,1fr) clamp(155px,25vw,236px);
-    width:min(100%,(100svh - 56px - env(safe-area-inset-top))*640/342 + clamp(155px,25vw,236px));
+    --art-height:calc(100svh - var(--landscape-space,96px) - env(safe-area-inset-top));
+    --panel:clamp(155px,25vw,236px);
+    display:grid;grid-template-columns:minmax(0,1fr) var(--panel);
+    width:min(100%,var(--art-height)*640/342 + var(--panel));
     padding:0;margin:0 auto;align-items:center
   }
   #library:not(.choosing) #detail{
@@ -351,10 +365,8 @@ body.flight{padding-top:0;background:var(--screen);overflow:hidden;user-select:n
   #library:not(.choosing) #preview{order:-1;width:min(38cqh,86%,160px)}
   #library:not(.choosing) .actions{width:100%;flex-direction:column;gap:6px}
   #library:not(.choosing) .actions button{width:100%;min-width:0;min-height:44px}
-  .meta h2{font-size:1.32rem}
-  #era{font-size:.9rem}
+  #library:not(.choosing) .meta h2{font-size:1.32rem}
+  #library:not(.choosing) #era{font-size:.9rem}
   #commands{width:100%;grid-column:1/-1;justify-content:space-evenly}
   #commands button{padding:4px;font-size:1rem}
-  #modal{gap:6px}
-  .summary~.row label{min-height:32px}
 }
