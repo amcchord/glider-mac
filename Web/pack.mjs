@@ -59,7 +59,8 @@ write(out + "classic.zip", zipSync(classic))
 // Keep the original Glider 4 object sheet and mask available to the
 // menus, including when a PRO link skips the classic house archive.
 for (const id of [128,129]) write(out + id + ".png",game["Glider4/images/"+id+".png"])
-for (const id of [140,141,210]) write(out+id+".png",read("Web/art/"+id+".png"))
+const webArt=collect("Web/art/",/^(140|141|210|glider-share|glider-icon)\.png$/)
+for (const [name,bytes] of Object.entries(webArt)) write(out+name,bytes)
 write(out + "engine.gz", gzipSync(read("DerivedData/Web/glider.wasm"), {level:9}))
 console.log(catalog.length, "houses /", catalog.reduce((n,v) => n + v.rooms, 0), "rooms")
 await build({absWorkingDir:process.cwd(),entryPoints:["Web/src/app.js"],bundle:true,minify:true,outfile:out+"app.js",legalComments:"inline"})
@@ -77,7 +78,7 @@ for (const file of readdirSync("Web/src")) {
 }
 include("GliderApp/Sources/",/^(Engine\/(?!PixelMap|SpriteStore)\w+|Editor\/EditorModel|Shared\/Glider4Bundle)\.swift$/)
 include("GliderApp/Resources/Licenses/",/^Glider(PRO-GPLv2\.md|4-MIT\.txt)$/)
-include("Web/",/^art\/(140|141|210)\.png$/)
+for (const [name,bytes] of Object.entries(webArt)) source["Web/art/"+name]=bytes
 source["GliderApp/Resources/Licenses/fflate-MIT.txt"] = read("Web/node_modules/fflate/LICENSE")
 for (const [path,bytes] of Object.entries(game)) source[assets+path] = bytes
 write(out+"source.zip",zipSync(source))

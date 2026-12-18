@@ -1,0 +1,4 @@
+/* Export the existing shelf mark inside the central square of the web card. */
+svg > g {
+  transform: translate(117px, 60px) scale(.75);
+}
