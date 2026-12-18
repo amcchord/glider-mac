@@ -1,18 +1,15 @@
 # Glider — December 18, 2026
 
-## Ready for review
+## Live web release
 
 The repo is public. See the [handbook](../README.md), [platform
 screenshots](../guide/platforms.md) and [controls](../guide/play.md).
-New browser changes: landscape side instruments, keyboard mapping,
-credits and opt-in top 25 per hosted house. Verified on loopback, not
-yet deployed. Next: confirm production database setup and publication
-of this build before following the [runbook](../operations/RUNBOOK.md#web-deployment).
-
-## Live web release
+The browser now supports landscape side instruments, keyboard mapping,
+credits and an opt-in top 25 per hosted house. PHP and SQLite are live.
+Keep the database outside the release tree on future updates.
 
 [Web player and editor](https://mcchord.net/glider/) deployed from
-`af95f0a`. 32 hosted houses; local files, drafts and checkpoints stay
+`5590ffa`. 32 hosted houses; local files, drafts and checkpoints stay
 in the current browser. See [build](../../Web/README.md) and
 [operations](../operations/RUNBOOK.md#web-deployment).
 
@@ -20,11 +17,10 @@ Choose Houses → New house for [Glider 4 or Glider PRO](../../evidence/2026-12-
 Glider 4 links files after every 40 rooms. The
 [phone magnifier](../../evidence/2026-12-18/web-touch-place.png) and
 [tablet palette](../../evidence/2026-12-18/web-builder-tablet.png) are live.
-58 public browser tests passed (two intentional mobile skips). Verified
-a 63-room linked ZIP on the public site in mobile WebKit. Eight local
-drag tests passed on iPhone and iPad simulators. See the
-[journal](JOURNAL.md) for verification and rollback.
-Physical iPhone and iPad finger placement remains unverified.
+All 32 public boards responded. Verified a qualifying flight and Skip
+in mobile WebKit without posting a score. See the [journal](JOURNAL.md)
+for verification and rollback. Next: check the landscape controls and
+editor on physical iPhone and iPad hardware.
 
 ## Native 1.7
 

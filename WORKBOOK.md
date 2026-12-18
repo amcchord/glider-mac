@@ -16,12 +16,12 @@ and [TestFlight status](docs/progress/CURRENT.md#native-17).
 The public [handbook](docs/README.md) covers all native platforms and
 the browser, including [flight controls and scores](docs/guide/play.md),
 [landscape screenshots](docs/guide/platforms.md#web) and the
-[optional score server](docs/development/scores.md). The new web build
-requires a separate approval for production database setup.
+[score server](docs/development/scores.md). High scores now shows
+the global top 25 for each bundled house and a separate local board.
 
 The [Glider 4 web update](docs/progress/WEB-QUALITY.md) opens on the
 original color title with The House selected. Choose Houses to browse,
-import or edit. Published to McChord.net from `af95f0a`. Direct links:
+import or edit. Published to McChord.net from `5590ffa`. Direct links:
 [The House](https://mcchord.net/glider/?house=classic-the-house) and
 [Slumberland](https://mcchord.net/glider/?house=pro-slumberland).
 
@@ -30,7 +30,7 @@ Continue and New game appear beside the title art.
 
 The [flight bar](evidence/2026-12-18/web-flight-bar.png) groups
 the room, score and supplies. See [portrait](evidence/2026-12-18/web-flight-phone.png)
-and [landscape](evidence/2026-12-18/web-flight-landscape.png) phone layouts.
+and [landscape](docs/media/web-landscape.png) phone layouts.
 
 The [web house builder](evidence/2026-12-18/web-builder.png):
 [instructions](Web/README.md#build-a-house), [phone](evidence/2026-12-18/web-builder-phone.png)
@@ -42,7 +42,7 @@ Houses → New house offers a [format choice](evidence/2026-12-18/web-house-form
 [iPad layout](evidence/2026-12-18/web-builder-tablet.png). New Glider 4
 houses link files automatically after each group of 40 rooms.
 
-[Play or edit a house](https://mcchord.net/glider/). The static site uses
+[Play or edit a house](https://mcchord.net/glider/). The browser uses
 the same Swift engine and Mac editor model, compiled to WebAssembly.
 See [Web/README.md](Web/README.md) for the build and browser tests and
 [the runbook](docs/operations/RUNBOOK.md#web-deployment) for deployment.

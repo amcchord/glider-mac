@@ -686,3 +686,23 @@ and haptic checks when hardware is available.
   platform screenshots. The Mac Slumberland render test passed. Reused
   simulator captures and captured WebKit locally. Verified 99 local links
   and media references. No native changes or TestFlight submission.
+
+## 2026-12-18 — Published the web player and shared scores
+
+- Published `5590ffa879338ef77aa94ba69f4bdd41e92d319d` from main
+  (identical Web tree at `b39724f`) to https://mcchord.net/glider/.
+  Rechecked PHP syntax, isolated score integration, Web/check.mjs,
+  source ZIP and the contents of all 32 house archives before staging.
+- Verified existing PHP-FPM and PDO SQLite. Created the private score
+  directory and database as in the runbook (700/600, www-data).
+  SQLite quick checks passed. No configuration or service changes.
+- Verified all 45 previous and 46 new SHA-256 hashes before and after
+  the swap. For rollback, follow the runbook and restore
+  `/tmp/glider-af95f0a-backup.L0Dl5PXI/glider` (af95f0a).
+  Keep the database intact. Local fallback: `DerivedData/Web/site-af95f0a`.
+- Root 200, /glider 301 then 200. All 45 static HTTP hashes matched,
+  including source.zip. All 32 score endpoints returned uncached JSON.
+  Public browser tests: 66 passed, three intentional skips. Mobile
+  WebKit also confirmed a full-height room, start ticket, qualifying
+  name prompt and Skip. No synthetic score posted to production.
+  Next: check landscape controls and editor on physical devices.

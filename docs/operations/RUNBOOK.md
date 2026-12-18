@@ -181,8 +181,8 @@ ship a corrected version from a reviewed commit.
 
 ## Web deployment
 
-The live `af95f0a` release is static. New builds also package a PHP score
-endpoint. No server restart, Apache change or server-side build. Only
+Release `5590ffa` added the PHP score endpoint. Keep the existing private
+database across deployments. No server restart, Apache change or server-side build. Only
 deploy with authorization. See [Web](../../Web/README.md)
 for toolchain, build, local server and tests. Use a clean output directory.
 Run the Mac tests as well for shared Swift changes.
@@ -198,8 +198,9 @@ put the database or a backup under the web root.
 First installation only: verify that `/var/lib/mcchord-glider` does not
 exist (including as a dangling link), the approved pool runs as www-data,
 and the verified staging directory is accessible to it. Substitute the
-exact staged path for STAGE. This is a proposed installation procedure;
-until provisioned, only the equivalent loopback flow has been tested.
+exact staged path for STAGE. After checking its manifest, the staging
+directory needs mode 755 for www-data to read the script. These steps
+were completed on 2026-12-18. Skip them on routine deployments.
 
 ```sh
 install -d -m 0700 -o www-data -g www-data /var/lib/mcchord-glider
