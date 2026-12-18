@@ -6,6 +6,21 @@ no upload service. IndexedDB stores imported houses, editable copies,
 checkpoints and high scores per origin. Download an edited house before
 clearing browser data. Unzip .glider-house packages to use them in the Mac app.
 
+## Play and share
+
+The plain site opens **Glider 4 → The House**. Choose a bundled house
+and use **Copy link**. The query `?house=classic-the-house` or
+`?house=pro-slumberland` selects that house on any static host. The
+address bar follows the selection. Short names such as `?house=slumberland`
+also work. The link opens the preview, never another player’s save.
+Local files and edited copies have no public link.
+
+Play starts the music. Adjust **Sound effects** and **Music** independently
+in Sound or Pause. Zero mutes that channel. Levels are saved locally
+when browser storage is available. Use the arrow keys or A/D to move,
+Shift to energize, Space to fire and Escape or P to pause or resume.
+Pause saves progress when possible. Choose Continue to return to it.
+
 ## Build from the repository or the source archive
 
 Run at the directory containing GliderApp and Web. Requires Node.js 24+

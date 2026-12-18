@@ -36,7 +36,7 @@ export async function images(resources) {
   return map
 }
 
-function masked(art,mask,x,y,w,h,a,b,white) {
+export function masked(art,mask,x,y,w,h,a,b,white) {
   const ctx = surface(w,h,true)
   ctx.drawImage(art,-x,-y)
   const frame = ctx.getImageData(0,0,w,h)

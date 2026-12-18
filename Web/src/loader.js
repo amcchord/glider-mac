@@ -19,14 +19,19 @@ async function compile() {
   if (wasm[0]===31) return WebAssembly.compile(gunzipSync(wasm))
   return WebAssembly.compile(wasm)
 }
-export async function prepare(house) {
+// Start these alongside the catalog. Share the same promises with the
+// selected house; separate preload tags can double-download in WebKit.
+export function warmup() {
   base ||= art("art.zip")
   module ||= compile()
+  return Promise.all([module,base])
+}
+export async function prepare(house) {
   if (house.classic) classic ||= art("classic.zip")
   let engine,common,extra,custom
   try {
-    [engine,common,extra,custom] = await Promise.all([
-      module,base,house.classic && classic,images(house.resources)
+    [[engine,common],extra,custom] = await Promise.all([
+      warmup(),house.classic && classic,images(house.resources)
     ])
   } catch (error) {
     // Do not cache rejected downloads; a later selection can retry.

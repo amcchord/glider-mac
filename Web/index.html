@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#172e42">
+<meta name="theme-color" content="#d6d6d6">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'">
 <title>Glider · House library</title>
 <link rel="stylesheet" href="style.css">
@@ -11,34 +11,45 @@
 </head>
 <body>
 <header id="mast">
-  <h1><svg viewBox="0 0 64 38" width="51" aria-hidden="true"><path fill="#ffb65b" d="M1 15 63 1 29 37l-7-12z"/><path fill="#fffbee" d="m1 15 62-14-41 24z"/><path fill="#bd6835" d="m22 25 41-24-35 28-4 6z"/></svg>Glider</h1>
-  <nav><button id="help">How to play</button><button id="import">Open file</button><button id="create" class="primary">+ New house</button></nav>
+  <h1>Glider</h1>
+  <nav aria-label="Game">
+    <button id="import">Open file</button><button id="create">New house</button>
+    <button id="help" aria-label="How to play"><span>How to play</span></button>
+    <button id="sound" aria-label="Sound settings" title="Sound settings">
+      <svg width="22" height="20" viewBox="0 0 22 20" aria-hidden="true"><path fill="currentColor" d="M1 7H5L11 2V18L5 13H1Z"/><path d="M14 6q4 4 0 8M17 3q7 7 0 14" stroke="currentColor" stroke-width="2" fill="none"/></svg>
+      <span>Sound</span>
+    </button>
+  </nav>
   <input type="file" id="files" multiple hidden>
 </header>
 <main id="library">
   <aside>
-    <div class="bar"><h2>Houses</h2><span id="total"></span></div>
+    <h2 class="stripe">Houses <span id="total"></span></h2>
     <input id="search" type="search" placeholder="Find a house" aria-label="Find a house">
     <nav id="filters" aria-label="Filter houses">
-      <button aria-pressed="true">All</button><button>PRO</button><button>Glider 4</button><button>Local</button>
+      <button aria-pressed="true">All</button><button>Glider 4</button><button>PRO</button><button>Local</button>
     </nav>
-    <div id="list"></div>
+    <div id="list" role="group" aria-label="House list"></div>
     <div class="drop">Drop a house or ZIP here</div>
   </aside>
   <section id="detail" aria-busy="true">
-    <div class="bar"><h2 id="title">Glider</h2><small id="era"></small></div>
-    <div id="preview" class="frame"><img src="title.png" alt="Glider PRO" id="splash"></div>
+    <h2 class="stripe"><span id="title">Glider</span></h2>
+    <div class="bar meta"><span id="era"></span>
+      <button id="share" disabled><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 6l3-3a3.5 3.5 0 0 1 5 5l-3 3M6 7l-3 3a3.5 3.5 0 0 0 5 5l3-3M6 12l6-6"/></svg>Copy link</button>
+      <small id="private" hidden>Only in this browser</small>
+    </div>
+    <div id="preview" class="frame"></div>
     <div id="browse" class="bar"></div>
     <div class="actions">
-      <button id="play" class="primary" disabled>Play</button>
-      <button id="resume" hidden>Continue</button>
+      <button id="resume" class="primary" hidden>Continue</button>
+      <button id="play" class="primary" disabled><span id="playLabel">Play</span></button>
       <button id="edit" disabled>Edit copy</button>
       <button id="scores">Scores</button>
     </div>
     <div id="loading" role="status">Loading game…</div>
   </section>
 </main>
-<footer>Glider by John Calhoun <a href="source.zip" download>Source &amp; licenses</a></footer>
+<footer><span>Glider by John Calhoun</span> <a href="source.zip" download>Source &amp; licenses</a></footer>
 <main id="workshop" hidden>
   <div class="bar tools"><button id="exit">‹ Houses</button><h2 id="draft"></h2>
     <button id="undo">Undo</button><button id="redo">Redo</button>
@@ -62,7 +73,7 @@
     <div id="display" class="frame"></div><div id="right" class="pad"></div>
   </div>
 </main>
-<dialog><div id="modal"></div></dialog>
+<dialog aria-labelledby="dialog-title"><div id="modal"></div></dialog>
 <div id="notice" role="alert" hidden></div>
 <noscript>Enable JavaScript to play Glider.</noscript>
 </body>

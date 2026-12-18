@@ -56,10 +56,12 @@ for (const paths of chains(game)) {
 write(out + "houses.json", JSON.stringify(catalog))
 write(out + "art.zip", zipSync(common))
 write(out + "classic.zip", zipSync(classic))
-write(out + "title.png", common["images/1000.png"])
+// Keep the original Glider 4 object sheet and mask available to the
+// menus, including when a PRO link skips the classic house archive.
+for (const id of [128,129]) write(out + id + ".png",game["Glider4/images/"+id+".png"])
 write(out + "engine.gz", gzipSync(read("DerivedData/Web/glider.wasm"), {level:9}))
 console.log(catalog.length, "houses /", catalog.reduce((n,v) => n + v.rooms, 0), "rooms")
-await build({entryPoints:["Web/src/app.js"],bundle:true,minify:true,outfile:out+"app.js",legalComments:"inline"})
+await build({absWorkingDir:process.cwd(),entryPoints:["Web/src/app.js"],bundle:true,minify:true,outfile:out+"app.js",legalComments:"inline"})
 for (const file of ["index.html","style.css"]) write(out+file,read("Web/"+file))
 
 // Publish the corresponding source, not a copy of the development tree.

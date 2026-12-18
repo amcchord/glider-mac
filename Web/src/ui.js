@@ -25,8 +25,9 @@ export function row(...nodes) {
 export const dialog = document.querySelector("dialog")
 export const close = () => dialog.close()
 export function modal(title,...nodes) {
-  $("modal").replaceChildren(node("h2",title),...nodes)
-  dialog.showModal()
+  $("modal").replaceChildren(node("h2",title,{className:"stripe",id:"dialog-title"}),...nodes)
+  if (!dialog.open) dialog.showModal()
+  dialog.scrollTop = 0
 }
 let timeout
 export function notify(text) {
@@ -39,6 +40,7 @@ export function notify(text) {
   timeout = setTimeout(() => el.hidden = true, 5000)
 }
 export function navigation(target, view, change) {
+  const focused = [...target.children].indexOf(document.activeElement)
   const i = view.rooms.findIndex(room => room.id===view.room)
   const prev = button("‹",() => change(view.rooms[i-1].id))
   prev.disabled = !i
@@ -48,4 +50,9 @@ export function navigation(target, view, change) {
   next.ariaLabel = "Next room"
   const list = view.rooms.map((room,k) => [room.id,(k+1) + ". " + (room.name || "Untitled")])
   target.replaceChildren(prev,select("Room",list,view.room,id => change(+id)),next)
+  if (focused>=0 && target.children[focused]) {
+    let nextFocus = target.children[focused]
+    if (nextFocus.disabled) nextFocus = target.querySelector("select")
+    nextFocus.focus({preventScroll:true})
+  }
 }

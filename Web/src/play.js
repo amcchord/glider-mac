@@ -1,12 +1,39 @@
 import { $, button, close, dialog, field, modal, node, notify, row } from "./ui.js"
-import { unlock } from "./audio.js"
+import { levels, setVolume, unlock } from "./audio.js"
+import { sprite } from "./sprites.js"
 import { progress } from "./storage.js"
 
-let sound = true, music = false, airflow = true
+let airflow = true
+function mixer(audio) {
+  const group = node("div","",{className:"mixer"})
+  for (const [channel,label] of [["effects","Sound effects"],["music","Music"]]) {
+    const input = node("input","",{type:"range",min:0,max:100,value:levels[channel],ariaLabel:label})
+    const level = node("span","",{className:"level"})
+    const show = () => {
+      input.style.setProperty("--level",input.value+"%")
+      let text = input.value+"%"
+      if (+input.value===0) text = "Off"
+      level.textContent = text
+      input.setAttribute("aria-valuetext",text)
+    }
+    show()
+    input.oninput = () => { setVolume(channel,+input.value); show() }
+    input.onchange = () => audio?.sample(channel)
+    const control = field(label,input)
+    control.append(level)
+    group.append(control)
+  }
+  return group
+}
+export function soundSettings(audio) {
+  modal("Sound",mixer(audio),button("Done",close,"primary"))
+  dialog.addEventListener("close",()=>audio?.quietPreview(),{once:true})
+}
 const controls = [
   "Fly through rooms, ride vents and avoid hazards. Collect every star in PRO or find the last exit in Glider 4.",
-  "Move: ← → or A D. Energize: Shift. Fire: Space. Pause: Escape or P. Gamepad: D-pad or stick, A to fire, B to energize, Start to pause.",
-  "Touch: hold an arrow to move. Hold either energy button to boost in that direction. Tap the room to pause."
+  "Keyboard: ← → or A and D to move, Shift to energize, Space to fire. Escape or P pauses and resumes.",
+  "Touch: hold an arrow to move. Press either Energy pad to boost while steering, or press it alone to boost to that side. Tap the room to pause.",
+  "Gamepad: steer with the D-pad or stick. A fires, B energizes and Start pauses or resumes."
 ]
 export function help() {
   modal("How to play", ...controls.map(t => node("p",t)),
@@ -14,10 +41,18 @@ export function help() {
     button("Done",close,"primary"))
 }
 export function leaderboard({info,progress}) {
-  const list = node("ol","")
-  for (const score of progress.scores || []) list.append(node("li",score.points+" · "+score.title+" · "+new Date(score.date).toLocaleDateString()))
-  if (!list.childElementCount) list.append(node("p","No scores on this device yet."))
-  modal("High scores",node("h3",info.name),list,button("Done",close))
+  const list = node("ol","",{className:"scores"})
+  for (const score of progress.scores || []) {
+    const entry = node("li","")
+    entry.append(node("span",score.title),node("small",new Date(score.date).toLocaleDateString()),
+      node("b",score.points.toLocaleString()))
+    list.append(entry)
+  }
+  const title = node("h3",info.name)
+  title.prepend(sprite("plane"))
+  let board = list
+  if (!list.childElementCount) board = node("p","No scores for this house in this browser yet.")
+  modal("High scores",title,board,button("Done",close,"primary"))
 }
 function padInput() {
   const pad = Array.from(navigator.getGamepads?.() || []).find(Boolean)
@@ -39,15 +74,32 @@ export function start(session,test,resume,back) {
   const listeners = new AbortController()
   const on = (target,event,fn) => target.addEventListener(event,fn,{signal:listeners.signal})
   let paused = false, ranked = !test, status, raf, last, debt, startHeld = false
-  let checkpoint = book.save
+  const checkpoint = book.save
   const save = () => progress(info.id,book).catch(e=>notify(e.message))
-  function update() {
-    $("roomName").textContent = status.title
-    $("points").textContent = "Score " + status.score
-    let counts = ["Gliders " + Math.max(0,status.lives),"Energy "+status.energy,"Bands "+status.bands]
-    if (status.foil) counts.push("Foil "+status.foil)
-    if (!info.classic) counts.push("★ "+status.stars)
-    $("counters").textContent = counts.join(" · ")
+  const meters = {}
+  $("counters").replaceChildren()
+  for (const [key,label,icon] of [["lives","Gliders","spare"],["energy","Energy","battery"],
+      ["bands","Bands","bands"],["foil","Foil"],["stars","Stars"]]) {
+    if (key==="stars" && info.classic) continue
+    const meter = node("span","",{className:key,title:label})
+    if (icon) meter.append(sprite(icon))
+    else meter.append(node("span",label))
+    const number = node("b","")
+    meter.append(number)
+    $("counters").append(meter)
+    meters[key] = {meter,label,number}
+  }
+  function update(previous) {
+    if (previous?.title!==status.title) $("roomName").textContent = status.title
+    if (previous?.score!==status.score) $("points").textContent = "Score " + status.score
+    for (const [key,{meter,label,number}] of Object.entries(meters)) {
+      if (previous?.[key]===status[key]) continue
+      let text = String(Math.max(0,status[key]))
+      if (key==="energy" && status.energy<0) text="He "+Math.abs(status.energy)
+      number.textContent = text
+      meter.hidden = key==="foil" && !status.foil
+      meter.setAttribute("aria-label",label+" "+text)
+    }
   }
   function clear() {
     held.clear()
@@ -68,18 +120,24 @@ export function start(session,test,resume,back) {
     back()
   }
 
-  function go() {
-    if (paused) run("music",{x:Number(music)})
+  let musicBeforePause, pausePanel
+  function go(continuing=false) {
+    cancelAnimationFrame(raf)
+    pausePanel = undefined
+    if (continuing && musicBeforePause !== (levels.music>0)) {
+      run("music",{x:Number(levels.music>0)})
+      audio.music(levels.music>0)
+    }
     close()
     unlock()
     paused = false
-    audio.start(sound,music)
+    audio.start(continuing)
     last = performance.now()
     debt = 0
     raf = requestAnimationFrame(frame)
   }
   function begin() {
-    const args = {x:Number(airflow),y:Number(music)}
+    const args = {x:Number(airflow),y:Number(levels.music>0)}
     if (test) args.id = session.view.room
     if (resume) {
       args.checkpoint = checkpoint
@@ -96,13 +154,22 @@ export function start(session,test,resume,back) {
     resume = false
     begin()
   }
+  function confirmRestart() {
+    pausePanel = "restart"
+    audio.quietPreview()
+    const cancel = button("Cancel",showPause)
+    let prompt = "Start again from the beginning of "+info.name+"?"
+    if (test) prompt = "Start this room test again?"
+    modal("Restart?",node("p",prompt),row(cancel,button("Restart",again,"danger")))
+    cancel.focus()
+  }
   let exitText = "Houses"
   if (test) exitText = "Editor"
   function ended() {
     halt()
     let title = "Out of gliders"
     if (status.state==="won") title = "House complete"
-    const nodes = [node("p",status.title+" · Score "+status.score)]
+    const nodes = [flightSummary()]
     if (!test) {
       if (ranked && status.score>0) {
         const score = {date:Date.now(),title:status.title,points:status.score}
@@ -121,29 +188,60 @@ export function start(session,test,resume,back) {
     }
     modal(title,...nodes,row(button("Restart",again),button(exitText,leave)))
   }
-  function toggle(label,value,change) {
-    return field(label,node("input","",{type:"checkbox",checked:value,onchange:e=>change(e.target.checked)}))
-  }
+  let saved
   function pause() {
-    if (paused) return
-    halt()
-    const nodes = []
+    if (paused) return audio.quietPreview()
+    paused = true
+    cancelAnimationFrame(raf)
+    clear()
+    audio.pause()
+    musicBeforePause = levels.music>0
+    saved = node("small","Room test · No saves or scores")
     if (!test) {
       try {
         book.save = run("save")
         book.practice = !ranked
-        const saved = node("small","Saving…")
-        nodes.push(saved)
-        progress(info.id,book).then(()=> saved.textContent="Saved in this browser.").catch(()=> saved.textContent="Couldn’t save in this browser.")
-      } catch { nodes.push(node("small","Cannot save during a transition.")) }
+        const message = saved
+        message.textContent = "Saving…"
+        progress(info.id,book).then(()=> {
+          message.textContent = "Saved in this browser."
+          if (!ranked) message.textContent += " Practice only."
+        }).catch(()=> message.textContent="Not saved. Browser storage unavailable.")
+      } catch { saved.textContent = "Not saved. Resume and pause again in flight." }
     }
-    modal("Paused",node("p",status.title),...nodes,
-      row(toggle("Sound",sound,v=>sound=v),toggle("Music",music,v=>music=v),
-        toggle("Airflow",airflow,v=>{airflow=v;run("airflow",{x:Number(v)})})),
-      node("small","← → Move · Shift Energize · Space Fire"),
-      row(button(exitText,leave),button("Restart",again),button("Resume",go,"primary")))
+    showPause()
+    raf = requestAnimationFrame(pausedPad)
+  }
+  function pausedPad() {
+    const pressed = !!(padInput() & 16)
+    const resume = pausePanel==="pause" && pressed && !startHeld && document.hasFocus()
+    startHeld = pressed
+    if (resume) return go(true)
+    raf = requestAnimationFrame(pausedPad)
+  }
+  function flightSummary() {
+    const location = node("div","",{className:"where"})
+    location.append(node("b",info.name),node("span",status.title))
+    const summary = node("div","",{className:"summary"})
+    summary.append(sprite("plane"),location,node("b","Score "+status.score))
+    return summary
+  }
+  function showPause() {
+    pausePanel = "pause"
+    const resume = button("Resume",()=>go(true),"primary")
+    const air = field("Show airflow",node("input","",{type:"checkbox",checked:airflow,onchange:e=>{
+      airflow=e.target.checked
+      run("airflow",{x:Number(airflow)})
+    }}))
+    const hint = node("div","",{className:"hint"})
+    for (const [key,action] of [["← →","Move"],["Shift","Energize"],["Space","Fire"]])
+      hint.append(node("kbd",key),node("span",action))
+    modal("Paused",flightSummary(),mixer(audio),row(air,saved),hint,
+      row(button(exitText,leave),button("Restart",confirmRestart),resume))
+    resume.focus({preventScroll:true})
   }
   function failed(error) {
+    pausePanel = undefined
     halt()
     console.error(error)
     modal("Can’t play this room",node("p","Check the house file or choose another room."),button(exitText,leave))
@@ -171,13 +269,18 @@ export function start(session,test,resume,back) {
       catch(error) { return failed(error) }
       if (status.state!=="flying") { update(); return ended() }
     }
-    if (previous !== status) update()
+    if (previous !== status) update(previous)
     raf = requestAnimationFrame(frame)
   }
 
   const keyboard = {ArrowLeft:1,KeyA:1,ArrowRight:2,KeyD:2,ShiftLeft:4,ShiftRight:4,Space:8}
   on(window,"keydown",e => {
-    if (paused || e.ctrlKey || e.metaKey || e.altKey) return
+    if (e.ctrlKey || e.metaKey || e.altKey) return
+    if (paused) {
+      if (pausePanel==="pause" && e.code==="KeyP" && !e.repeat) go(true)
+      if (e.code==="Space" && e.repeat) e.preventDefault()
+      return
+    }
     if (["Escape","KeyP"].includes(e.code)) {
       e.preventDefault()
       if (!e.repeat) pause()
@@ -196,13 +299,16 @@ export function start(session,test,resume,back) {
   on(screen,"click",pause)
   dialog.oncancel = e => {
     e.preventDefault()
-    if (status?.state==="flying") go()
+    if (pausePanel==="pause") go(true)
+    else if (pausePanel==="restart") showPause()
     else leave()
   }
   for (const [side,dir,arrow] of [["left",1,"←"],["right",2,"→"]]) {
     const buttons = []
     for (const [label,action] of [["Fire",8],[arrow,dir],["Energy",16+dir]]) {
       const pad = button(label,null)
+      if (action===8) pad.prepend(sprite("bands"))
+      if (action>16) pad.prepend(sprite("battery"))
       pad.ariaLabel = label+" "+side
       pad.onpointerdown = e => {
         if (paused) return
