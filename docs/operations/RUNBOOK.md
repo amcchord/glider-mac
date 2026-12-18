@@ -230,13 +230,14 @@ only the files below. Compare each staged SHA-256 with the local output
 using the remote `sha256sum` with the same files under STAGE.
 
 ```sh
-shasum -a 256 index.html style.css app.js art.zip classic.zip engine.gz houses.json 128.png 129.png 140.png 141.png 210.png source.zip scores.php houses/*.zip
-rsync -rtR --chmod=D755,F644 -e 'ssh -o BatchMode=yes -o StrictHostKeyChecking=yes' index.html style.css app.js art.zip classic.zip engine.gz houses.json 128.png 129.png 140.png 141.png 210.png source.zip scores.php houses/*.zip mcchord.net:STAGE/
+shasum -a 256 index.html style.css app.js art.zip classic.zip engine.gz houses.json 128.png 129.png 140.png 141.png 210.png glider-share.png glider-icon.png source.zip scores.php houses/*.zip
+rsync -rtR --chmod=D755,F644 -e 'ssh -o BatchMode=yes -o StrictHostKeyChecking=yes' index.html style.css app.js art.zip classic.zip engine.gz houses.json 128.png 129.png 140.png 141.png 210.png glider-share.png glider-icon.png source.zip scores.php houses/*.zip mcchord.net:STAGE/
 ```
 
 The title screen uses the sprite sheet and mask (128.png and 129.png),
 folding guides (140.png and 141.png) and center art (210.png). Expect
-46 files for 32 catalog entries. For the static `af95f0a` release omit
+48 files for 32 catalog entries. For `5590ffa`, omit `glider-share.png`
+and `glider-icon.png` (46 files). For the static `af95f0a` release also omit
 `scores.php` (45 files). Release 212fc19 has 42 files, omitting
 the last three images. Neither release includes the old title.png.
 Check the previous release with its own manifest before a deployment;
@@ -270,3 +271,25 @@ browser tests. On failure verify the exact live release, move only that
 directory aside with `mv -nT` to a fresh private backup and restore the
 previous directory by rename. For the initial deployment the previous
 state is no directory (404). Recheck the URL and the site root.
+
+### Link previews
+
+The share card and touch icon are packaged PNGs. To regenerate them
+from the TV shelf vector from the repository root, use:
+
+```sh
+rsvg-convert --width=1680 --page-width=1200 --page-height=630 --left=-240 --top=0 -b "#ffca48" -s Tools/TVArtwork/Share.css -o Web/art/glider-share.png Tools/TVArtwork/Shelf1.svg
+rsvg-convert --width=480 --page-width=180 --page-height=180 --left=-150 --top=0 -b "#ffca48" -s Tools/TVArtwork/Share.css -o Web/art/glider-icon.png Tools/TVArtwork/Shelf1.svg
+npm --prefix Web run pack
+```
+
+Keep the title and absolute image URL in the initial HTML. Test with
+`Web/tests/preview.spec.js` and check the first 2 KB of the live page:
+
+```sh
+curl -fsS --range 0-2047 -A 'Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)' https://mcchord.net/glider/
+curl -fsSI https://mcchord.net/glider/glider-share.png
+```
+
+Expect Open Graph and Twitter tags, and HTTP 200 with an image/png
+response for the card. [Apple preview](../../evidence/2026-12-18/web-link-preview.png).

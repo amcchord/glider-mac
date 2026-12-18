@@ -9,7 +9,8 @@ credits and an opt-in top 25 per hosted house. PHP and SQLite are live.
 Keep the database outside the release tree on future updates.
 
 [Web player and editor](https://mcchord.net/glider/) deployed from
-`5590ffa`. 32 hosted houses; local files, drafts and checkpoints stay
+`660bc14` with a [link preview](../../evidence/2026-12-18/web-link-preview.png).
+32 hosted houses; local files, drafts and checkpoints stay
 in the current browser. See [build](../../Web/README.md) and
 [operations](../operations/RUNBOOK.md#web-deployment).
 

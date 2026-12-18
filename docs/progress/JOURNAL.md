@@ -706,3 +706,21 @@ and haptic checks when hardware is available.
   WebKit also confirmed a full-height room, start ticket, qualifying
   name prompt and Skip. No synthetic score posted to production.
   Next: check landscape controls and editor on physical devices.
+
+## 2026-12-18 — Glider link previews
+
+- Published `660bc14cf7b7074b727afc2374e319e1ee5445ee` from main to
+  https://mcchord.net/glider/. The static page now includes Open Graph
+  and large-image card tags, a 1200 × 630 TV shelf export and an icon.
+  The player, house data, score endpoint and database are unchanged.
+- Checked all 46 previous and 48 new release hashes on the host. Restore
+  `/tmp/glider-5590ffa-backup.hwEaHaAi/glider`
+  (`5590ffa`) per the runbook for rollback. Local copy:
+  `DerivedData/Web/site-5590ffa`. All 47 HTTP asset hashes matched,
+  the redirect and site root passed, and 32 boards returned JSON.
+- Nine focused local tests and the isolated score checks passed.
+  A Slack-style range request received the preview in the first 2 KB.
+  Apple's Link Presentation framework fetched the image and icon and
+  [rendered the live URL](../../evidence/2026-12-18/web-link-preview.png).
+  No messages were sent. Public Playwright: 69 passed, three intentional
+  skips. Next: check a fresh share after preview caches refresh.
