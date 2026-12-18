@@ -1,13 +1,14 @@
 # Glider — December 18, 2026
 
 [Web player and editor](https://mcchord.net/glider/) deployed from
-`2da5164`. 32 hosted houses; local files, drafts and checkpoints stay
+`512b700`. 32 hosted houses; local files, drafts and checkpoints stay
 in the current browser. See [build](../../Web/README.md) and
 [operations](../operations/RUNBOOK.md#web-deployment).
 
 The [saved-game title fix](../../evidence/2026-12-18/web-saved-title.png)
-is in main at `512b700`. The static build is in DerivedData/Web/site.
-Next: get approval to update mcchord.net/glider/ and verify the public site.
+is live. Verified that The House stays on one line and Continue
+resumes a saved game in a 1834 × 552 WebKit window.
+Next: test multitouch, sound interruptions and downloads on hardware.
 
 ## Native 1.7
 

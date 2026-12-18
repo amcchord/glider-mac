@@ -533,3 +533,21 @@ and haptic checks when hardware is available.
   bridge checks and source archive integrity passed. No native changes.
 - Repacked DerivedData/Web/site and preserved site-2da5164. No production
   changes. Next: confirm publication, then run the web deployment checks.
+
+## 2026-12-18 — Publish the saved-game title fix
+
+- With approval, pushed main through `5e19ae4` to GitHub and published
+  the tested build of `512b70080dbdac3066ea6a53070591828c3199a9`
+  to https://mcchord.net/glider/. The live 2da5164 tree and staged
+  512b700 tree each matched all 45 local SHA-256 checksums. Verified
+  both again after switching directories on the same volume.
+- For rollback, verify and move the current tree aside per the runbook,
+  then restore `/tmp/glider-2da5164-backup.oaFl9ACU/glider`. The prior
+  local build remains in DerivedData/Web/site-2da5164.
+- Site root 200; /glider 301 then 200. The public HTML, CSS and source
+  archive matched the build (source.zip SHA-256
+  `e87523962e279e93c2c11ee619e56f00e289b66536e875769432f94802b1295f`).
+  Catalog: 32 houses, 4,756 rooms. Public Playwright: 43 passed, two
+  deliberate mobile skips. The live 1834 × 552 WebKit screenshot matched
+  the local capture byte for byte. Continue resumed the saved room.
+  Next: check multitouch, sound interruptions and downloads on hardware.
