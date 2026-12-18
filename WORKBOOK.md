@@ -13,9 +13,9 @@ and [TestFlight status](docs/progress/CURRENT.md#native-17).
 
 ## Web — 2026-12-17
 
-The [Glider 4 web update](docs/progress/WEB-QUALITY.md) defaults to
-The House, adds catalog links and saves independent audio levels.
-Published to McChord.net from `212fc19`. Direct links:
+The [Glider 4 web update](docs/progress/WEB-QUALITY.md) opens on the
+original color title with The House selected. Choose Houses to browse,
+import or edit. Published to McChord.net from `2da5164`. Direct links:
 [The House](https://mcchord.net/glider/?house=classic-the-house) and
 [Slumberland](https://mcchord.net/glider/?house=pro-slumberland).
 

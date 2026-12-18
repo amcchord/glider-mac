@@ -1,9 +1,30 @@
 # Web game audit — December 17, 2026
 
-Scope: the browser shell, not game physics. Tested the local build at
-`212fc19`. [Build and test instructions](../../Web/README.md).
+Scope: the browser shell, not game physics.
+[Build and test instructions](../../Web/README.md).
 
-## Findings and fixes
+## Color title — 2da5164
+
+Replaced the striped window treatment with Glider 4's original 640 × 342
+title composition. The house chooser, editor, HUD, controls and dialogs
+now use a black background, fine blue outlines and blue or white text.
+The title keeps the current house and Play or Continue visible. Open
+Houses for the searchable list, room previews and file tools.
+
+[Desktop](../../evidence/2026-12-17/title-desktop.png) ·
+[Phone](../../evidence/2026-12-17/title-phone.png) ·
+[Landscape](../../evidence/2026-12-17/title-landscape.png) ·
+[Pause](../../evidence/2026-12-17/title-pause.png)
+
+Checked the title and saved-game controls at widths from 320 to 1280 px.
+Fixed a clipped Continue label on tablets, moved the landscape house
+list beside the preview, and restored the editor's drag overlay. Added
+checks for title art size, reduced motion, preserving the selected
+house and fitting Continue. Playwright on the local and public sites:
+40 passed and two deliberate skips on each. The bridge checks and
+source archive integrity passed.
+
+## Initial audit and fixes — 212fc19
 
 1. **Starting a game.** The site opened Slumberland and buried the original
    house below 21 PRO entries. The plain URL now opens the linked 63-room

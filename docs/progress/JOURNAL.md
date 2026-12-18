@@ -496,3 +496,24 @@ and haptic checks when hardware is available.
   The House and Slumberland links. Public Playwright: 37 passed, two
   intentional skips. Next: align the presentation to the supplied
   title-screen reference.
+
+## 2026-12-17 — Glider 4 color title and web publication
+
+- Merged codex/web-title (worktrees/dec-shell) into main by fast-forward,
+  `2da5164bb1035fe4686d855e39f6ad043a0cb9a5`. Added the decoded
+  Glider 4 title and folding guides, idle planes, tips and a separate
+  house chooser. Updated Web controls, dialogs, editor theme and tests.
+  See [screens and findings](WEB-QUALITY.md). No engine or native changes.
+- Repacked in the main checkout with the existing WebAssembly build.
+  The bridge and source archive checks passed. source.zip SHA-256:
+  `555c3ad777196578d25e3833ea8f9dcbb67b929b36c4ffb2070e918fa004447d`.
+- Published the corrected web player to https://mcchord.net/glider/.
+  Verified the prior 42 files, staged and verified 45 new files, then
+  used same-volume no-clobber renames. Both trees matched their expected
+  hashes after the update. For rollback follow the runbook and restore
+  `/tmp/glider-212fc19-backup.5UdqKOLW/glider`. The local copy
+  remains in DerivedData/Web/site-212fc19.
+- Site root 200, /glider 301 then 200; the public HTML and source
+  archive matched locally. 32 houses, 4,756 rooms. Playwright on local
+  and public builds: 40 passed each, two deliberate mobile skips each.
+  Next: check multitouch, sound interruptions and downloads on hardware.

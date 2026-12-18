@@ -1,11 +1,11 @@
 # Glider — December 17, 2026
 
 [Web player and editor](https://mcchord.net/glider/) deployed from
-`212fc19`. 32 hosted houses; local files, drafts and checkpoints stay
+`2da5164`. 32 hosted houses; local files, drafts and checkpoints stay
 in the current browser. See [build](../../Web/README.md) and
 [operations](../operations/RUNBOOK.md#web-deployment).
 
-The [Glider 4 theme, links and audio update](WEB-QUALITY.md) is live.
+The [Glider 4 title, house links and audio update](WEB-QUALITY.md) is live.
 Next: try simultaneous touches, audio interruptions and Safari downloads
 on a physical iPhone or iPad.
 

@@ -201,12 +201,14 @@ only the files below. Compare each staged SHA-256 with the local output
 using the remote `sha256sum` with the same files under STAGE.
 
 ```sh
-shasum -a 256 index.html style.css app.js art.zip classic.zip engine.gz houses.json 128.png 129.png source.zip houses/*.zip
-rsync -rtR --chmod=D755,F644 -e 'ssh -o BatchMode=yes -o StrictHostKeyChecking=yes' index.html style.css app.js art.zip classic.zip engine.gz houses.json 128.png 129.png source.zip houses/*.zip mcchord.net:STAGE/
+shasum -a 256 index.html style.css app.js art.zip classic.zip engine.gz houses.json 128.png 129.png 140.png 141.png 210.png source.zip houses/*.zip
+rsync -rtR --chmod=D755,F644 -e 'ssh -o BatchMode=yes -o StrictHostKeyChecking=yes' index.html style.css app.js art.zip classic.zip engine.gz houses.json 128.png 129.png 140.png 141.png 210.png source.zip houses/*.zip mcchord.net:STAGE/
 ```
 
-The Glider 4 theme ships the sprite sheet and mask (128.png and 129.png)
-instead of the former title.png. With 32 catalog entries expect 42 files.
+The title screen uses the sprite sheet and mask (128.png and 129.png),
+folding guides (140.png and 141.png) and center art (210.png). Expect
+45 files for 32 catalog entries. Release 212fc19 has 42 files, omitting
+the last three images. Neither release includes the old title.png.
 Check the previous release with its own manifest before a deployment;
 do not mix files from the two builds.
 

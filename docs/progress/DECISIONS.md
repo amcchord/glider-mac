@@ -73,3 +73,13 @@ activation and existing checkpoints. Independent gain nodes let a player
 silence effects without muting music. Keep preferences separate from the
 game's stereo switch state. Use the same clock for the room melody,
 pause offset and pulse timing even if the audio output stalls.
+
+## 2026-12-17 — Web title screen
+
+Use the Glider 4 color title itself as the launch screen. Keep the
+512 × 342 artwork and both 64-pixel folding guides together. Place
+interactive controls outside the artwork so the original proportions
+survive resizing and the buttons stay usable. Houses opens the library
+and editor tools. Keep the tips and planes static under Reduce Motion.
+Ship the original decoded images in both the site and source archive
+so a rebuild needs no local reference checkout.
