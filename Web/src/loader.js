@@ -47,7 +47,7 @@ export async function prepare(house) {
   const resources = {...extra?.files,...house.resources}
   delete resources["images/-128.png"]
   delete resources["images/-129.png"]
-  return {view,run,screen,audio,resources}
+  return {view,run,screen,audio,resources,baseSprites:common.sprites}
 }
 export async function hosted(info) {
   return parse(unpack(await fetchBytes(info.url)),info.name)

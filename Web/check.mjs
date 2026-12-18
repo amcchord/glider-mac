@@ -36,4 +36,15 @@ for (let i = 0; i < 12; i++) run("step", 2)
 const checkpoint = run("save")
 run("stop")
 assert.equal(run("play", {checkpoint}).room, checkpoint.room)
+// Keep the outgoing room number beside its name during the time bonus.
+let arrival
+for (let i = 0; i < 180; i++) {
+  const s = run("step",2)
+  assert.equal(classic.rooms[s.room].name,s.title)
+  if (s.room !== checkpoint.room) {
+    arrival = s
+    break
+  }
+}
+assert.equal(arrival?.room,1)
 console.log("Round trips, undo/redo and resume passed")

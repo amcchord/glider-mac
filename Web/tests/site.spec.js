@@ -76,6 +76,51 @@ test("classic linked rooms, controls, pause and continue",async ({page},info)=>{
   await select(page,"The House")
   await page.click("#resume")
   await expect(page.locator("#roomName")).toContainText("Welcome")
+  await expect(page.locator("#roomNumber")).toHaveAccessibleName("Room 1")
+  await expect(page.locator("#houseName")).toHaveText("The House")
+  await expect(page.locator("#score")).toHaveAccessibleName("Score 0")
+  await expect(page.locator("#counters .energy")).toHaveAccessibleName("Energy 0")
+  await expect(page.locator("#counters>span:visible")).toHaveCount(3)
+})
+test("scoreboard fits long names, large scores and all PRO supplies",async ({page})=>{
+  await select(page,"Slumberland")
+  await page.click("#play")
+  await page.click("#pause")
+  // Stress the widest combination without changing a checkpoint.
+  await page.evaluate(()=>{
+    const set = (selector,text)=>document.querySelector(selector).textContent = text
+    set("#roomName","Under the attic stairs and round the corner")
+    set("#roomNumber","379")
+    set("#points","123456789")
+    document.querySelector("#points").dataset.zeros = ""
+    document.querySelector("#counters .foil").hidden = false
+    document.querySelector("#counters .energy").classList.add("helium")
+    set("#counters .energy .caption","Helium")
+    for (const [key,value] of Object.entries({lives:99,energy:999,bands:999,foil:99,stars:999}))
+      set("#counters ."+key+" b",value)
+  })
+  await expect(page.locator("#counters .sprite:visible")).toHaveCount(5)
+  for (const [width,height] of [[1568,952],[1250,620],[1040,768],[844,390],[740,375],[739,375],[680,375],[390,844],[320,568]]) {
+    await page.setViewportSize({width,height})
+    const problems = await page.locator("#hud").evaluate(hud=>{
+      const issues = []
+      const elements = hud.querySelectorAll("#location,#score,#counters>span,#pause")
+      const bounds = hud.getBoundingClientRect()
+      const boxes = []
+      for (const el of elements) {
+        const box = el.getBoundingClientRect()
+        const label = el.id || el.className
+        if (box.left<bounds.left || box.right>bounds.right || box.bottom>bounds.bottom ||
+            box.top<bounds.top || el.scrollWidth>el.clientWidth+1) issues.push(label+" clipped")
+        if (boxes.some(b=>box.left<b.right && box.right>b.left && box.top<b.bottom && box.bottom>b.top))
+          issues.push(label+" overlaps")
+        if (el.id==="pause" && (box.width<44 || box.height<44 || box.width>120)) issues.push("Pause size")
+        boxes.push(box)
+      }
+      return issues
+    })
+    expect(problems,"width "+width).toEqual([])
+  }
 })
 test("saved title fits wide, short windows after reload and resize",async ({page})=>{
   await fly(page)
@@ -119,6 +164,7 @@ test("create, drag, undo, add a room, test, download and reopen",async ({page})=
   await expect(page.locator("#rooms option").last()).toContainText("East wing")
   await page.click("#test")
   await expect(page.locator("#roomName")).toContainText("East wing")
+  await expect(page.locator("#roomNumber")).toHaveAccessibleName("Room 2")
   await page.click("#pause")
   await page.getByRole("button",{name:"Editor",exact:true}).click()
   const download = page.waitForEvent("download")

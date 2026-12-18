@@ -269,14 +269,18 @@ private struct Status: Encodable {
     let state: String
 }
 
+// During the Glider 4 time bonus the engine has already entered the next
+// room, but the outgoing picture and title are still on screen.
+private var visibleRoom = 0
 private func present(_ play: GamePlay) {
     brush(27, play.finalMap.handle, GC.scoreboardTall)
+    if play.g4BonusPauseFrames == 0 { visibleRoom = play.thisRoomNumber }
     var state = "flying"
     if !play.playing {
         state = "lost"
         if case .wonHouse = play.outcome { state = "won" }
     }
-    answer(Status(title: play.displayedRoomName, room: play.thisRoomNumber, score: play.displayedScore,
+    answer(Status(title: play.displayedRoomName, room: visibleRoom, score: play.displayedScore,
                   lives: play.mortals, energy: play.batteryTotal, bands: play.bandsTotal, foil: play.foilTotal,
                   stars: play.numStarsRemaining, x: play.theGlider.dest.left, y: play.theGlider.dest.top, state: state))
 }

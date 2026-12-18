@@ -14,6 +14,16 @@ const sheets = Promise.all(["128.png","129.png"].map(async path => {
   return image
 })).catch(()=>null)
 const cache = new Map()
+// PRO bonus art from SrcRects.swift. Use the bundled sheets even when a
+// custom house replaces the sprites used inside the room.
+export function bonusIcon(sheets,name) {
+  const [x,y,w,h] = {stars:[48,31,32,31],foil:[0,228,55,15],helium:[32,270,56,16]}[name]
+  const icon = masked(sheets.get(4002),sheets.get(5002),x,y,w,h,x,y,false).canvas
+  icon.className = "sprite "+name+"Icon"
+  icon.setAttribute("aria-hidden","true")
+  return icon
+}
+
 export function sprite(name) {
   const [x,y,width,height] = rects[name]
   const icon = Object.assign(document.createElement("canvas"),{width,height,className:"sprite "+name})

@@ -74,9 +74,17 @@
   </div>
 </main>
 <main id="flight" hidden>
-  <div id="hud"><strong id="roomName"></strong><span id="points"></span>
-    <span id="counters"></span><button id="pause">Pause</button>
-  </div>
+  <header id="hud" aria-label="Flight status">
+    <div id="location">
+      <span id="roomNumber" role="img"></span>
+      <div><span class="caption" id="houseName"></span><strong id="roomName"></strong></div>
+    </div>
+    <div id="score" role="img"><span class="caption">Score</span><span id="points"></span></div>
+    <div id="supplies">
+      <div id="counters"></div>
+      <button id="pause" aria-label="Pause"><span>Pause</span></button>
+    </div>
+  </header>
   <div id="controls"><div id="left" class="pad"></div>
     <div id="display" class="frame"></div><div id="right" class="pad"></div>
   </div>

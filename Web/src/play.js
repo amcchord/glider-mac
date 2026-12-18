@@ -1,5 +1,6 @@
 import { $, button, close, dialog, field, modal, node, notify, row } from "./ui.js"
 import { levels, setVolume, unlock } from "./audio.js"
+import { scoreboard } from "./scoreboard.js"
 import { sprite } from "./sprites.js"
 import { progress } from "./storage.js"
 
@@ -76,31 +77,7 @@ export function start(session,test,resume,back) {
   let paused = false, ranked = !test, status, raf, last, debt, startHeld = false
   const checkpoint = book.save
   const save = () => progress(info.id,book).catch(e=>notify(e.message))
-  const meters = {}
-  $("counters").replaceChildren()
-  for (const [key,label,icon] of [["lives","Gliders","spare"],["energy","Energy","battery"],
-      ["bands","Bands","bands"],["foil","Foil"],["stars","Stars"]]) {
-    if (key==="stars" && info.classic) continue
-    const meter = node("span","",{className:key,title:label})
-    if (icon) meter.append(sprite(icon))
-    else meter.append(node("span",label))
-    const number = node("b","")
-    meter.append(number)
-    $("counters").append(meter)
-    meters[key] = {meter,label,number}
-  }
-  function update(previous) {
-    if (previous?.title!==status.title) $("roomName").textContent = status.title
-    if (previous?.score!==status.score) $("points").textContent = "Score " + status.score
-    for (const [key,{meter,label,number}] of Object.entries(meters)) {
-      if (previous?.[key]===status[key]) continue
-      let text = String(Math.max(0,status[key]))
-      if (key==="energy" && status.energy<0) text="He "+Math.abs(status.energy)
-      number.textContent = text
-      meter.hidden = key==="foil" && !status.foil
-      meter.setAttribute("aria-label",label+" "+text)
-    }
-  }
+  const update = scoreboard(session)
   function clear() {
     held.clear()
     for (const pad of document.querySelectorAll(".pad button")) pad.classList.remove("down")
@@ -145,7 +122,7 @@ export function start(session,test,resume,back) {
     }
     try {
       status = run("play",args)
-      update()
+      update(status)
       go()
     } catch(error) { failed(error) }
   }
@@ -267,9 +244,9 @@ export function start(session,test,resume,back) {
       debt -= 1000/30
       try { status = run("step",input) }
       catch(error) { return failed(error) }
-      if (status.state!=="flying") { update(); return ended() }
+      if (status.state!=="flying") { update(status); return ended() }
     }
-    if (previous !== status) update(previous)
+    if (previous !== status) update(status,previous)
     raf = requestAnimationFrame(frame)
   }
 
