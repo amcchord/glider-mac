@@ -13,6 +13,10 @@ and [TestFlight status](docs/progress/CURRENT.md#native-17).
 
 ## Web — 2026-12-17
 
+The [Glider 4 web update](docs/progress/WEB-QUALITY.md) defaults to
+The House, adds catalog links and saves independent audio levels.
+Tested locally at `212fc19`; not yet deployed.
+
 [Play or edit a house](https://mcchord.net/glider/). The static site uses
 the same Swift engine and Mac editor model, compiled to WebAssembly.
 See [Web/README.md](Web/README.md) for the build and browser tests and

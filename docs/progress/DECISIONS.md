@@ -62,3 +62,14 @@ when the author left the opening message blank. Play/Pause in the
 library bypasses that step, preferring the checkpoint. Render previews
 on an isolated actor without GameSession initialization, sound, saves
 or score-board writes. Cache opening rooms by URL, never checkpoints.
+
+## 2026-12-17 — Browser links and audio
+
+Share only catalog IDs through the house query parameter. Resolve against
+houses.json; never fetch an arbitrary URL. Replace the current history
+entry on selection so browsing many houses does not trap Back. No house
+parameter means The House. Keep the launch explicit to respect audio
+activation and existing checkpoints. Independent gain nodes let a player
+silence effects without muting music. Keep preferences separate from the
+game's stereo switch state. Use the same clock for the room melody,
+pause offset and pulse timing even if the audio output stalls.

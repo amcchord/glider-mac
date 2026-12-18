@@ -201,9 +201,14 @@ only the files below. Compare each staged SHA-256 with the local output
 using the remote `sha256sum` with the same files under STAGE.
 
 ```sh
-shasum -a 256 index.html style.css app.js art.zip classic.zip engine.gz houses.json title.png source.zip houses/*.zip
-rsync -rtR --chmod=D755,F644 -e 'ssh -o BatchMode=yes -o StrictHostKeyChecking=yes' index.html style.css app.js art.zip classic.zip engine.gz houses.json title.png source.zip houses/*.zip mcchord.net:STAGE/
+shasum -a 256 index.html style.css app.js art.zip classic.zip engine.gz houses.json 128.png 129.png source.zip houses/*.zip
+rsync -rtR --chmod=D755,F644 -e 'ssh -o BatchMode=yes -o StrictHostKeyChecking=yes' index.html style.css app.js art.zip classic.zip engine.gz houses.json 128.png 129.png source.zip houses/*.zip mcchord.net:STAGE/
 ```
+
+The Glider 4 theme ships the sprite sheet and mask (128.png and 129.png)
+instead of the former title.png. With 32 catalog entries expect 42 files.
+Check the previous release with its own manifest before a deployment;
+do not mix files from the two builds.
 
 First deployment (2026-12-17): the path was absent and returned 404.
 Only after verifying the uploaded files and absence of a file or symlink

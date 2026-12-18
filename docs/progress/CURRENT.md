@@ -4,8 +4,10 @@
 `c420775`. 32 hosted houses; local files, drafts and checkpoints stay
 in the current browser. See [build](../../Web/README.md) and
 [operations](../operations/RUNBOOK.md#web-deployment).
-Next: play and edit on physical iPhone and iPad hardware, especially
-simultaneous touches and Safari Files downloads.
+
+The [web theme, links and audio update](WEB-QUALITY.md) at `212fc19`
+passed local checks. It is not on the public site. Next: get approval
+before publishing it to McChord.net.
 
 ## Native 1.7
 

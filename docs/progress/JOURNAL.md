@@ -461,3 +461,21 @@ and haptic checks when hardware is available.
 - Next: on actual Apple TV hardware, check all four room edges, remote
   and gamepad release, audio, saving and Continue. Hardware was not
   available for this pass.
+
+## 2026-12-17 — Glider 4 web player audit
+
+- Fast-forwarded `codex/web-classic` from worktrees/dec-shell into main
+  (base `9f4c946`, changes `974a4a1`, final spacing `212fc1970372be812e8834d8342368da9e7edd22`).
+  Updated the library, links, game HUD, dialogs, audio mixer, loading,
+  packaging and Web/tests. [Findings and captures](WEB-QUALITY.md).
+- Built in the integration checkout with the cached Swift 6.4.4 compiler
+  and WASI SDK under worktrees/dec-shell/DerivedData/WebSDK. Preserved
+  the previous local build as DerivedData/Web/site-c420775. The final
+  42-file static site is under DerivedData/Web/site. source.zip passed
+  integrity checks; SHA-256
+  `e0a823fa3cc6f545bd2ff6c717973c48eb255b2399200d60256d714c480bc7e7`.
+- Node bridge checks passed. Playwright 37 passed, two intentional
+  skips on mobile; rechecked after final CSS changes. No native source
+  changes or native test runs. Left unrelated local tool changes alone.
+  No production deployment, release or TestFlight action. Next: request
+  permission to update the public site and test on physical devices.
