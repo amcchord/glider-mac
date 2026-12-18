@@ -70,7 +70,10 @@ const source = {}
 function include(dir,pattern) {
   for (const [path,bytes] of Object.entries(collect(dir,pattern))) source[dir+path] = bytes
 }
-include("Web/",/^(Bridge\/\w+\.swift|(src|tests)\/[\w.]+\.js|build\.sh|check\.mjs|pack\.mjs|index\.html|style\.css|package(-lock)?\.json|playwright\.config\.js|README\.md)$/)
+include("Web/",/^(Bridge\/\w+\.swift|(src|tests)\/[\w.-]+\.js|build\.sh|check\.mjs|pack\.mjs|index\.html|style\.css|package(-lock)?\.json|playwright\.config\.js|README\.md)$/)
+for (const file of readdirSync("Web/src")) {
+  if (file.endsWith(".js") && !source["Web/src/"+file]) throw Error("Missing source file: "+file)
+}
 include("GliderApp/Sources/",/^(Engine\/(?!PixelMap|SpriteStore)\w+|Editor\/EditorModel|Shared\/Glider4Bundle)\.swift$/)
 include("GliderApp/Resources/Licenses/",/^Glider(PRO-GPLv2\.md|4-MIT\.txt)$/)
 include("Web/",/^art\/(140|141|210)\.png$/)
