@@ -30,7 +30,14 @@ struct ConsoleLibrary: View {
                     self.session = nil
                 }
             } else {
+                #if os(tvOS)
+                TVHouseList(classic: Self.classic, pro: Self.pro, error: error) { house, launch in
+                    open(house, launch == .resume)
+                    if launch == .play { session?.beginPlay() }
+                }
+                #else
                 HouseList(classic: Self.classic, pro: Self.pro, error: error, open: open)
+                #endif
             }
         }
         .tint(.yellow)
@@ -45,7 +52,20 @@ struct ConsoleLibrary: View {
                   let house = (Self.classic + Self.pro).first(where: { $0.name == name }) else { return }
             open(house, false)
             if defaults.bool(forKey: "autoplay") { session?.beginPlay() }
+            if defaults.bool(forKey: "autoStatusPreview") { session?.prepareStatusPreview() }
             if defaults.bool(forKey: "autopause") { session?.togglePause() }
+            #if os(tvOS)
+            // Only simulator QA uses these outcomes. Drive the real game-over
+            // transition, score book and practice rules on the test device.
+            if let result = defaults.string(forKey: "autoTVResult"), let game = session {
+                game.play.theScore = 198_400
+                if result == "lost" {
+                    game.play.mortals = 0
+                    game.play.flagGameOver(.died)
+                }
+                if result == "won" { game.play.flagGameOver(.wonHouse) }
+            }
+            #endif
         }
         #endif
     }
@@ -55,11 +75,20 @@ struct ConsoleLibrary: View {
             error = "Couldn’t open \(house.name)."
             return
         }
+        #if os(tvOS)
+        // Even a house with no author message needs a chance to review
+        // controls and display settings before gravity takes over.
+        game.startNewGame(waitForStart: true)
+        #else
         game.startNewGame()
+        #endif
         if resume && !game.resumeSavedGame() {
             error = "Couldn’t resume \(house.name). Select the house to start again."
             return
         }
+        #if os(tvOS)
+        UserDefaults.standard.set(house.storageKey, forKey: "tvSelectedHouse")
+        #endif
         error = nil
         session = game
     }
@@ -67,12 +96,14 @@ struct ConsoleLibrary: View {
 
 struct RoomImage: View {
     @ObservedObject var frames: GameSession.FrameStore
+    var stretch = false
 
     var body: some View {
         let area = CGRect(x: 0, y: GC.scoreboardTall, width: GC.roomWide, height: GC.tileHigh)
         if let room = frames.image?.cropping(to: area) {
-            Image(decorative: room, scale: 1)
-                .resizable().interpolation(.none).scaledToFit()
+            let image = Image(decorative: room, scale: 1).resizable().interpolation(.none)
+            if stretch { image }
+            else { image.scaledToFit() }
         }
     }
 }

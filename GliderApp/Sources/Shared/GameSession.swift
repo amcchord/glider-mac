@@ -23,6 +23,7 @@ final class GameSession: ObservableObject {
     private struct HUDState: Equatable {
         var roomName = ""
         var displayedScore = 0
+        var stars = 0
         var bandsTotal = 0
         var batteryTotal = 0
         var mortals = 0
@@ -201,6 +202,7 @@ final class GameSession: ObservableObject {
         let current = HUDState(
             roomName: play.displayedRoomName,
             displayedScore: play.displayedScore,
+            stars: play.numStarsRemaining,
             bandsTotal: play.bandsTotal,
             batteryTotal: play.batteryTotal,
             mortals: play.mortals,
@@ -214,7 +216,7 @@ final class GameSession: ObservableObject {
 
     /// Sets up a fresh game and shows the house banner; call `beginPlay`
     /// to start the action.
-    func startNewGame() {
+    func startNewGame(waitForStart: Bool = false) {
         stopTimer()
         #if DEBUG && (os(watchOS) || os(tvOS))
         furthestX = 0
@@ -239,7 +241,7 @@ final class GameSession: ObservableObject {
         publishFrame()
         refreshHUDIfNeeded()
         phase = .banner
-        if bannerText.isEmpty && !hasSavedGame {
+        if !waitForStart && bannerText.isEmpty && !hasSavedGame {
             beginPlay()
         }
     }

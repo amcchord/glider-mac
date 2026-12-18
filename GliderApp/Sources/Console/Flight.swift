@@ -18,16 +18,13 @@ struct Flight: View {
     }
 }
 
+#if os(watchOS)
 struct Instruments: View {
     @ObservedObject var session: GameSession
 
     var body: some View {
         let play = session.play
         HStack(spacing: 0) {
-            #if os(tvOS)
-            Text(play.displayedRoomName).lineLimit(1).truncationMode(.tail)
-            Spacer(minLength: 24)
-            #endif
             HStack {
                 Text(String(play.displayedScore)).foregroundStyle(.yellow)
                     .accessibilityLabel("Score \(play.displayedScore)")
@@ -57,3 +54,4 @@ struct Instruments: View {
         .accessibilityLabel("\(label) \(max(0, value))")
     }
 }
+#endif

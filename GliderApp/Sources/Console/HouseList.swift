@@ -1,3 +1,4 @@
+#if os(watchOS)
 import SwiftUI
 import ImageIO
 
@@ -23,33 +24,15 @@ struct HouseList: View {
     }
 
     var body: some View {
-        #if os(tvOS)
-        HStack(spacing: 100) {
-            VStack(alignment: .leading, spacing: 36) {
-                artwork
-                ControlGuide()
-            }
-            .frame(maxWidth: 790)
-            VStack(alignment: .leading) {
-                Text("Choose a house").font(.title2.bold())
-                houses
-            }
-        }
-        .padding(.horizontal, 48)
-        .background(Color.flightInk.ignoresSafeArea())
-        #else
         houses
-        #endif
     }
 
     private var houses: some View {
         let state = SavedGameStore.standard.pickerState(for: classic + pro)
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: listSpacing) {
-                #if os(watchOS)
                 artwork
                     .frame(maxHeight: 60).frame(maxWidth: .infinity)
-                #endif
                 if let error { Text(error).foregroundStyle(.orange) }
                 if let last = state.continueHouse {
                     Button { open(last, true) } label: {
@@ -64,20 +47,12 @@ struct HouseList: View {
                 section("Glider 4", classic, saved: state.savedKeys)
                 section("Glider PRO", pro, saved: state.savedKeys)
             }
-            #if os(tvOS)
-            .padding(40)
-            #else
             .padding(.horizontal, 7)
-            #endif
         }
     }
 
     private var listSpacing: CGFloat {
-        #if os(tvOS)
-        return 28
-        #else
         return 6
-        #endif
     }
 
     @ViewBuilder
@@ -104,29 +79,8 @@ extension Color {
 
 struct ControlGuide: View {
     var body: some View {
-        #if os(tvOS)
-        VStack(alignment: .leading, spacing: 10) {
-            Label("Left / Right to steer", systemImage: "arrow.left.and.right")
-            Label("Select to energize", systemImage: "bolt.fill")
-            Label("Play/Pause to fire a band", systemImage: "playpause.fill")
-            Label("Back to pause", systemImage: "chevron.backward")
-        }
-        .font(.callout)
-        .labelStyle(FlightLabelStyle())
-        #else
         Text("Hold an arrow or turn the Crown to steer. Slide to the bolt to energize or the ring to fire. Tap the room to pause.")
             .font(.footnote).foregroundStyle(.secondary)
-        #endif
-    }
-}
-
-#if os(tvOS)
-private struct FlightLabelStyle: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 22) {
-            configuration.icon.foregroundStyle(.yellow).frame(width: 46)
-            configuration.title
-        }
     }
 }
 #endif
