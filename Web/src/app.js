@@ -1,7 +1,8 @@
 import { $, button, close, field, modal, navigation, node, notify, row } from "./ui.js"
 import { dropped, hosted, importFiles, prepare, warmup } from "./loader.js"
 import { connect, load, persist } from "./storage.js"
-import { start, leaderboard, help, soundSettings } from "./play.js"
+import { start, help, soundSettings } from "./play.js"
+import { leaderboard } from "./scores.js"
 import { address, initialHouse, copyLink } from "./links.js"
 import { sprite } from "./sprites.js"
 import { titleScene } from "./title.js"
@@ -159,7 +160,7 @@ async function openHouse(info, incoming, make=false, initial=false) {
     if (storage && !incoming) progress = await load("progress",info.id) || {}
     if (ticket !== acquiring) return
     info.rooms = session.view.rooms.length
-    current = {...session,info,house,progress}
+    current = {...session,info,house,progress,catalog}
     if (incoming && !make) remember(info,house).catch(e=> notify(e.message))
     if (!initial || new URL(location.href).searchParams.has("house")) address(info)
     library()

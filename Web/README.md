@@ -1,8 +1,8 @@
 # Glider for the web
 
-This is a static single-page app. It runs the Swift game engine and Mac house
-editor model in WebAssembly, with Canvas 2D and Web Audio adapters. There is
-no upload service. IndexedDB stores imported houses, editable copies,
+The player runs the Swift game engine and Mac house editor model in
+WebAssembly, with Canvas 2D and Web Audio adapters. The optional PHP
+endpoint handles public scores only. IndexedDB stores imported houses, editable copies,
 checkpoints and high scores per origin. Download an edited house before
 clearing browser data. Unzip .glider-house packages to use them in the Mac app.
 
@@ -21,6 +21,20 @@ in Sound or Pause. Zero mutes that channel. Levels are saved locally
 when browser storage is available. Use the arrow keys or A/D to move,
 Shift to energize, Space to fire and Escape or P to pause or resume.
 Pause saves progress when possible. Choose Continue to return to it.
+
+Choose **How to play → Keyboard** or **Pause → Keyboard** to assign
+primary and alternate keys. Press Backspace to clear an alternate.
+Escape always pauses. **Reset keys** restores the defaults.
+
+In wide landscape phone windows, room and score sit above the left
+pad. Pause and supplies sit above the right. The entire room stays
+visible between your thumbs.
+
+**High scores** opens from the title, Pause or results. **This browser**
+keeps ten scores for the active house. On a PHP host, **Global top 25**
+lets you browse all bundled houses. When a score qualifies, posting a
+display name, score and room is optional. Earlier posts win ties. Local
+houses, practice retries and editor tests never submit public scores.
 
 ## Build a house
 
@@ -83,15 +97,31 @@ To test with the server running:
     Web/node_modules/.bin/playwright install chromium webkit
     npm --prefix Web test
 
-The build writes only static application files to DerivedData/Web/site.
+The build writes the player and optional scores.php to DerivedData/Web/site.
 Serve that folder at a URL ending in a slash, including the source archive.
 To test another deployment set GLIDER_URL to its full URL with trailing slash.
 The shell can be repacked with npm --prefix Web run pack after JS/CSS changes.
 
+## Global score server
+
+For a local board, stop the static server. Use PHP 8.3+ with PDO SQLite.
+Keep the database outside the site and set the same location for the
+CLI and server processes:
+
+    mkdir -p -m 700 DerivedData/Web/local-scores
+    export GLIDER_SCORE_DB="$PWD/DerivedData/Web/local-scores/scores.sqlite"
+    php DerivedData/Web/site/scores.php init
+    php -S 127.0.0.1:8767 -t DerivedData/Web/site
+
+`node Web/check-scores.mjs` tests a separate temporary database on
+loopback. The static server supports local scores only. For API details
+and hosting notes, see the [score guide](https://github.com/amcchord/glider-mac/blob/main/docs/development/scores.md).
+
 ## Credits
 
 Glider PRO and Glider 4 by John Calhoun, originally published by Casady &
-Greene. This modified Swift and browser port (December 2026) includes
+Greene. Adapted for the web by Austin McChord.
+This modified Swift and browser port (December 2026) includes
 the original artwork, sounds and houses. The title screen uses Glider 4
 PICT 210 with the folding guides from PICTs 140 and 141. The flight mask
 and idle planes follow G-IdleUtils.p. Glider PRO and this port are

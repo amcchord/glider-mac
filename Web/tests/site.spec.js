@@ -82,6 +82,81 @@ test("classic linked rooms, controls, pause and continue",async ({page},info)=>{
   await expect(page.locator("#counters .energy")).toHaveAccessibleName("Energy 0")
   await expect(page.locator("#counters>span:visible")).toHaveCount(3)
 })
+test("keys swap, persist and reset without triggering play under a dialog",async ({page})=>{
+  const control = name=>page.getByRole("button",{name,exact:true})
+  await page.click("#help")
+  await control("Keyboard").click()
+  await control("Move left alternate: A").click()
+  await page.keyboard.press("d")
+  await expect(control("Move right alternate: A")).toBeVisible()
+  await control("Fire alternate: —").click()
+  await page.keyboard.press("Escape")
+  await expect(control("Fire alternate: —")).toBeVisible()
+  await control("Pause primary: P").click()
+  await page.keyboard.press("k")
+  await control("Done").click()
+  await control("Done").click()
+  await page.reload()
+  await page.click("#play")
+  await page.keyboard.press("p")
+  await expect(page.locator("dialog")).toBeHidden()
+  await page.keyboard.press("k")
+  await control("Keyboard").click()
+  await control("Move right alternate: A").click()
+  await page.keyboard.press("Backspace")
+  await expect(control("Move right alternate: —")).toBeVisible()
+  await control("Reset keys").click()
+  await expect(control("Pause primary: P")).toBeVisible()
+  await control("Done").click()
+  await control("Resume").click()
+  await page.keyboard.press("p")
+  await expect(page.locator("dialog h2")).toHaveText("Paused")
+})
+
+test("public links, offline scores and private browser history",async ({page})=>{
+  await expect(page.locator("footer")).toContainText("Adapted for the web by Austin McChord")
+  for (const path of ["amcchord/glider-mac","softdorothy/Glider4","softdorothy/GliderPRO"]) {
+    await expect(page.locator('footer a[href="https://github.com/'+path+'"]')).toBeVisible()
+  }
+  await page.route("**/scores.php?*",route=>route.abort())
+  await page.click("#scores")
+  await expect(page.getByLabel("High scores for")).toHaveValue("classic-the-house")
+  await expect(page.getByText("Global scores are unavailable.")).toBeVisible()
+  await page.getByRole("button",{name:"This browser"}).click()
+  await expect(page.locator(".boardList")).toContainText("No scores")
+  await page.getByRole("button",{name:"Done"}).click()
+  await fly(page)
+  await page.getByRole("dialog").getByText("High scores",{exact:true}).click()
+  await page.getByRole("button",{name:"Back"}).click()
+  await expect(page.locator("dialog h2")).toHaveText("Paused")
+})
+
+test("short touch landscapes use the full height between the controls",async ({page},info)=>{
+  test.skip(info.project.name==="desktop")
+  await page.click("#play")
+  for (const [width,height] of [[750,318],[844,390],[678,288],[930,430]]) {
+    await page.setViewportSize({width,height})
+    const room=await page.locator("#display canvas").boundingBox()
+    expect(room.height).toBeGreaterThan(height-1)
+    expect(room.width/room.height).toBeCloseTo(512/322,2)
+    for (const pad of await page.locator(".pad button,#pause").all()) {
+      const box=await pad.boundingBox()
+      expect(box.width).toBeGreaterThanOrEqual(44)
+      expect(box.height).toBeGreaterThanOrEqual(44)
+      expect(box.x+box.width<=room.x+1 || box.x>=room.x+room.width-1).toBeTruthy()
+    }
+  }
+  // Safari reserves space on both sides of the landscape viewport.
+  await page.setViewportSize({width:874,height:339})
+  await page.addStyleTag({content:"body.flight{padding-inline:62px;padding-bottom:21px} #flight{height:318px}"})
+  const hud=await page.locator("#hud").boundingBox()
+  expect(hud.x).toBe(62)
+  expect(hud.width).toBe(750)
+  await page.locator("#display canvas").tap()
+  await expect(page.getByRole("button",{name:"Resume"})).toBeInViewport({ratio:1})
+  await expect(page.locator("dialog h2")).toBeInViewport({ratio:1})
+})
+
 test("scoreboard fits long names, large scores and all PRO supplies",async ({page})=>{
   await select(page,"Slumberland")
   await page.click("#play")
@@ -100,7 +175,7 @@ test("scoreboard fits long names, large scores and all PRO supplies",async ({pag
       set("#counters ."+key+" b",value)
   })
   await expect(page.locator("#counters .sprite:visible")).toHaveCount(5)
-  for (const [width,height] of [[1568,952],[1250,620],[1040,768],[844,390],[740,375],[739,375],[680,375],[390,844],[320,568]]) {
+  for (const [width,height] of [[1568,952],[1250,620],[1040,768],[844,390],[750,318],[740,375],[739,375],[680,375],[390,844],[320,568]]) {
     await page.setViewportSize({width,height})
     const problems = await page.locator("#hud").evaluate(hud=>{
       const issues = []
@@ -439,6 +514,10 @@ test("linked local files in either order never leave the browser",async ({page})
   await expect(page.locator("#private")).toBeVisible()
   await expect(page.locator("#title")).toHaveText("The House")
   await expect(page.locator("#browse option")).toHaveCount(63)
+  await page.click("#scores")
+  await expect(page.getByRole("button",{name:"Global top 25"})).toHaveCount(0)
+  await page.getByRole("button",{name:"Done"}).click()
+  await fly(page)
   const art = new URL("classic.zip",page.url()).href
   expect(requests.filter(([method,url])=>method!=="GET" || url!==art)).toEqual([])
 })

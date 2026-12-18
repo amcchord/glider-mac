@@ -63,14 +63,15 @@ for (const id of [140,141,210]) write(out+id+".png",read("Web/art/"+id+".png"))
 write(out + "engine.gz", gzipSync(read("DerivedData/Web/glider.wasm"), {level:9}))
 console.log(catalog.length, "houses /", catalog.reduce((n,v) => n + v.rooms, 0), "rooms")
 await build({absWorkingDir:process.cwd(),entryPoints:["Web/src/app.js"],bundle:true,minify:true,outfile:out+"app.js",legalComments:"inline"})
-for (const file of ["index.html","style.css"]) write(out+file,read("Web/"+file))
+for (const file of ["index.html","style.css","scores.php"]) write(out+file,read("Web/"+file))
 
 // Publish the corresponding source, not a copy of the development tree.
 const source = {}
+source["Web/scores.php"] = read("Web/scores.php")
 function include(dir,pattern) {
   for (const [path,bytes] of Object.entries(collect(dir,pattern))) source[dir+path] = bytes
 }
-include("Web/",/^(Bridge\/\w+\.swift|(src|tests)\/[\w.-]+\.js|build\.sh|check\.mjs|pack\.mjs|index\.html|style\.css|package(-lock)?\.json|playwright\.config\.js|README\.md)$/)
+include("Web/",/^(Bridge\/\w+\.swift|(src|tests)\/[\w.-]+\.js|build\.sh|check(-scores)?\.mjs|pack\.mjs|index\.html|style\.css|package(-lock)?\.json|playwright\.config\.js|README\.md)$/)
 for (const file of readdirSync("Web/src")) {
   if (file.endsWith(".js") && !source["Web/src/"+file]) throw Error("Missing source file: "+file)
 }

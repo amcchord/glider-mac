@@ -3,6 +3,8 @@ import { levels, setVolume, unlock } from "./audio.js"
 import { scoreboard } from "./scoreboard.js"
 import { sprite } from "./sprites.js"
 import { progress } from "./storage.js"
+import { leaderboard, scoreOffer, startTicket } from "./scores.js"
+import { actionFor, keyHints, keyboardSettings } from "./keyboard.js"
 
 let airflow = true
 function mixer(audio) {
@@ -32,28 +34,14 @@ export function soundSettings(audio) {
 }
 const controls = [
   "Fly through rooms, ride vents and avoid hazards. Collect every star in PRO or find the last exit in Glider 4.",
-  "Keyboard: ← → or A and D to move, Shift to energize, Space to fire. Escape or P pauses and resumes.",
   "Touch: hold an arrow to move. Press either Energy pad to boost while steering, or press it alone to boost to that side. Tap the room to pause.",
   "Gamepad: steer with the D-pad or stick. A fires, B energizes and Start pauses or resumes."
 ]
 export function help() {
-  modal("How to play", ...controls.map(t => node("p",t)),
+  modal("How to play", node("p",controls[0]),keyHints(),button("Keyboard",()=>keyboardSettings(help)),
+    ...controls.slice(1).map(t => node("p",t)),
     node("h3","Your houses"),node("p","Choose Houses → Open file or drop a PRO data file, a Glider 4 house with its linked files, or a zipped .glider-house folder. Files and saves stay in this browser."),
     button("Done",close,"primary"))
-}
-export function leaderboard({info,progress}) {
-  const list = node("ol","",{className:"scores"})
-  for (const score of progress.scores || []) {
-    const entry = node("li","")
-    entry.append(node("span",score.title),node("small",new Date(score.date).toLocaleDateString()),
-      node("b",score.points.toLocaleString()))
-    list.append(entry)
-  }
-  const title = node("h3",info.name)
-  title.prepend(sprite("plane"))
-  let board = list
-  if (!list.childElementCount) board = node("p","No scores for this house in this browser yet.")
-  modal("High scores",title,board,button("Done",close,"primary"))
 }
 function padInput() {
   const pad = Array.from(navigator.getGamepads?.() || []).find(Boolean)
@@ -97,7 +85,12 @@ export function start(session,test,resume,back) {
     back()
   }
 
-  let musicBeforePause, pausePanel
+  let musicBeforePause, pausePanel, ticket, returnPanel
+  function scores(back,result) {
+    returnPanel=back
+    pausePanel="scores"
+    leaderboard(session,back,result)
+  }
   function go(continuing=false) {
     cancelAnimationFrame(raf)
     pausePanel = undefined
@@ -122,6 +115,12 @@ export function start(session,test,resume,back) {
     }
     try {
       status = run("play",args)
+      ticket=undefined
+      if (ranked && session.catalog.includes(info)) {
+        let prior
+        if (resume) prior=book.ticket
+        ticket=startTicket(info,prior)
+      }
       update(status)
       go()
     } catch(error) { failed(error) }
@@ -147,12 +146,19 @@ export function start(session,test,resume,back) {
     let title = "Out of gliders"
     if (status.state==="won") title = "House complete"
     const nodes = [flightSummary()]
+    function showEnd() {
+      pausePanel="end"
+      modal(title,...nodes,row(button("Restart",again),button(exitText,leave)))
+    }
     if (!test) {
       if (ranked && status.score>0) {
         const score = {date:Date.now(),title:status.title,points:status.score}
         book.scores = [...book.scores || [],score].sort((a,b)=>b.points-a.points).slice(0,10)
+        const room=session.view.rooms.findIndex(r=>r.id===status.room)+1
+        if (ticket && room>0) nodes.push(scoreOffer(session,ticket,status.score,room,result=>scores(showEnd,result)))
       }
       delete book.save
+      delete book.ticket
       save()
     }
     if (status.state==="lost") {
@@ -163,7 +169,8 @@ export function start(session,test,resume,back) {
       },"primary"))
       if (!test) nodes.push(node("small","Retries are practice only. Scores won’t be recorded."))
     }
-    modal(title,...nodes,row(button("Restart",again),button(exitText,leave)))
+    if (!test) nodes.push(button("High scores",()=>scores(showEnd)))
+    showEnd()
   }
   let saved
   function pause() {
@@ -178,6 +185,7 @@ export function start(session,test,resume,back) {
       try {
         book.save = run("save")
         book.practice = !ranked
+        book.ticket = ticket?.value
         const message = saved
         message.textContent = "Saving…"
         progress(info.id,book).then(()=> {
@@ -210,10 +218,12 @@ export function start(session,test,resume,back) {
       airflow=e.target.checked
       run("airflow",{x:Number(airflow)})
     }}))
-    const hint = node("div","",{className:"hint"})
-    for (const [key,action] of [["← →","Move"],["Shift","Energize"],["Space","Fire"]])
-      hint.append(node("kbd",key),node("span",action))
-    modal("Paused",flightSummary(),mixer(audio),row(air,saved),hint,
+    const tools=row(button("Keyboard",()=>{
+      pausePanel="keys"
+      keyboardSettings(showPause)
+    }))
+    if (!test) tools.append(button("High scores",()=>scores(showPause)))
+    modal("Paused",flightSummary(),mixer(audio),row(air,saved),keyHints(),tools,
       row(button(exitText,leave),button("Restart",confirmRestart),resume))
     resume.focus({preventScroll:true})
   }
@@ -250,21 +260,25 @@ export function start(session,test,resume,back) {
     raf = requestAnimationFrame(frame)
   }
 
-  const keyboard = {ArrowLeft:1,KeyA:1,ArrowRight:2,KeyD:2,ShiftLeft:4,ShiftRight:4,Space:8}
   on(window,"keydown",e => {
-    if (e.ctrlKey || e.metaKey || e.altKey) return
+    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.defaultPrevented) return
+    const action=actionFor(e.code)
     if (paused) {
-      if (pausePanel==="pause" && e.code==="KeyP" && !e.repeat) go(true)
+      if (pausePanel==="pause" && action===16 && !e.repeat) {
+        e.preventDefault()
+        go(true)
+      }
       if (e.code==="Space" && e.repeat) e.preventDefault()
       return
     }
-    if (["Escape","KeyP"].includes(e.code)) {
+    if (e.code==="Escape" || action===16) {
       e.preventDefault()
       if (!e.repeat) pause()
+      return
     }
-    if (keyboard[e.code]) {
+    if (action) {
       e.preventDefault()
-      held.set(e.code,keyboard[e.code])
+      held.set(e.code,action)
     }
   })
   on(window,"keyup",e => held.delete(e.code))
@@ -278,6 +292,8 @@ export function start(session,test,resume,back) {
     e.preventDefault()
     if (pausePanel==="pause") go(true)
     else if (pausePanel==="restart") showPause()
+    else if (pausePanel==="scores") returnPanel()
+    else if (pausePanel==="keys") showPause()
     else leave()
   }
   for (const [side,dir,arrow] of [["left",1,"←"],["right",2,"→"]]) {
