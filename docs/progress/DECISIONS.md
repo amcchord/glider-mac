@@ -47,3 +47,18 @@ Keep imports, editable copies, scores and checkpoints in browser storage;
 downloading a house is the portable backup. Preserve converted Glider 4
 metadata and overrides in a ZIP instead of losing data in a raw PRO export.
 Do not add uploads or accounts without a separate request.
+
+## 2026-12-17 — Apple TV play area and menus
+
+Use the whole screen height. A 512 × 322 room on a 16:9 display leaves
+about 10.6% of the width free. Consolidate that space into one readable
+score and inventory panel. Avoid both zoom cropping (hides exits) and
+overlay labels (hide hazards). Full screen is an explicit, persistent
+alternative: stretch horizontally and move all instruments to Pause.
+Both use the same engine coordinates and nearest-neighbor presentation.
+
+TV and Watch keep separate menu views. TV waits for confirmation even
+when the author left the opening message blank. Play/Pause in the
+library bypasses that step, preferring the checkpoint. Render previews
+on an isolated actor without GameSession initialization, sound, saves
+or score-board writes. Cache opening rooms by URL, never checkpoints.

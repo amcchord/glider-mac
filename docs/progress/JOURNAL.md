@@ -434,3 +434,30 @@ and haptic checks when hardware is available.
   path. No other site or server configuration changes.
 - Next: physical touch, mobile audio and file-download checks. No
   physical hardware testing or native store uploads in this pass.
+
+## 2026-12-17 — Apple TV display, menus and TestFlight
+
+- Fast-forwarded `codex/tv-polish` from the dec-shell worktree into
+  `main` at `7710a12a8592a7628d01852cc8d8e3b4850c2205` (base `44af0ae`).
+  Console: full-height room with a separate score panel, optional
+  stretched full screen, preview library, quick play, Continue and
+  remote-focused menus. GameSession: update stars and allow explicit
+  Play even with no opening message. No game physics changes.
+- Integration checkout, Xcode 27.3: Release tvOS device build passed.
+  All seven remote UI tests passed at both 1080p and 4K, including
+  both room layouts, controls, focus, practice, completion and Continue.
+  Mac 242/242 and Watch 2/2 passed. See
+  [simulator captures](../../evidence/2026-12-17/README.md).
+- Confirmed tvOS 1.7 build 20261217031556 was in internal testing and
+  left it available for rollback. Authorized tvOS-only TestFlight upload
+  via `GLIDER_SIGN_ON_EXPORT=1 Tools/testflight.sh tvOS`. Archive and
+  automatic distribution export succeeded. Checked bundle ID
+  `com.mcchord.glider`, TV icon layers and Top Shelf dimensions.
+- Apple confirmed tvOS 1.7 (20261218001159), build
+  `97dfe7a9-5c5f-4163-a0bb-a776fb0039e6`, VALID / IN_BETA_TESTING.
+  Verified en-US testing notes by readback. No tester changes, external
+  review, public store release, web deployment or other platform uploads.
+  Left the unrelated local tools edit untouched.
+- Next: on actual Apple TV hardware, check all four room edges, remote
+  and gamepad release, audio, saving and Continue. Hardware was not
+  available for this pass.

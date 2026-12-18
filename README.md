@@ -121,8 +121,20 @@ without releasing your direction. Tap the room to pause.
 
 ### Apple TV
 
-Use Left and Right on the remote to move, Select to energize, Play/Pause
-to fire and Back to pause. Standard gamepads use the controls above.
+In the library, browse with Up and Down. Left and Right switch between
+Glider 4 and Glider PRO. Select opens a house menu. Play/Pause starts
+immediately or continues the saved flight. The Continue shortcut shows
+the saved room and score.
+
+In flight, hold Left or Right to steer, Select to energize and Play/Pause
+to fire a band. Back pauses or resumes. See Controls for the gamepad
+equivalents. Retry room after a loss starts unranked practice.
+
+The default view uses the full screen height at the original room
+proportions. The panel on the right shows the score and supplies. To use
+the entire width, open **Display & sound → Full screen** before play or
+while paused. This widens the room without cutting off any exits. Press
+Back to check your score and supplies.
 
 Both apps play the bundled houses. Save and exit from Pause to get a
 Continue shortcut. Saves and scores stay on the device; tvOS may reclaim
@@ -167,8 +179,10 @@ xcodebuild -project Glider.xcodeproj -scheme Glider-TV \
 ```
 
 From the project root, `Tools/testflight.sh iOS` uploads the iPhone, iPad
-and Apple Watch build to TestFlight. `Tools/testflight.sh tvOS` uploads
-the Apple TV build. Both require the team's signing credentials.
+and Apple Watch build to TestFlight. For Apple TV, use
+`GLIDER_SIGN_ON_EXPORT=1 Tools/testflight.sh tvOS` to sign at export.
+Both require the team's signing credentials. See the
+[TestFlight runbook](docs/operations/RUNBOOK.md#internal-testflight-requires-explicit-approval).
 `Tools/notarize.sh` produces a notarized macOS zip.
 
 ## Regenerating game assets

@@ -4,6 +4,13 @@ Native Swift Glider PRO / Glider 4 for macOS, iPhone, iPad, Apple Watch and Appl
 is checked against the original C and Pascal under `Reference/`; build and
 release commands are in `AGENTS.md` and `Tools/testflight.sh`.
 
+## Apple TV — 2026-12-17
+
+1.7 build 20261218001159: full-height rooms with a side score panel,
+optional full-width play, house previews and remote navigation. See
+[controls](README.md#apple-tv), [HD and 4K captures](evidence/2026-12-17/README.md)
+and [TestFlight status](docs/progress/CURRENT.md#native-17).
+
 ## Web — 2026-12-17
 
 [Play or edit a house](https://mcchord.net/glider/). The static site uses

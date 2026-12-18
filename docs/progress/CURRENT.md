@@ -17,7 +17,13 @@ passed.
 
 Internal [TestFlight](https://appstoreconnect.apple.com/apps/6787770089/testflight/ios)
 1.7 is VALID / IN_BETA_TESTING for iPhone, Duo, iPad and Apple Watch
-(20261217031257) and Apple TV (20261217031556). The earlier 1.7 iOS
-build 20261217023919 remains available. Next: check physical Crown and
-remote input, audio, saving and resuming. Use the paired phone's TestFlight
-app details to install on Watch, and TestFlight on Apple TV for tvOS.
+(20261217031257) and Apple TV (20261218001159). Earlier iOS 20261217023919
+and tvOS 20261217031556 remain available. Use the paired phone's
+TestFlight app details to install on Watch, and TestFlight on Apple TV
+for tvOS.
+
+Apple TV now has a full-height room with a right-hand score panel,
+optional Full screen, house previews and quick play. See the
+[HD and 4K captures](../../evidence/2026-12-17/README.md).
+Next: test both modes on a physical TV for edge visibility, remote and
+gamepad release, audio, Save and exit, and Continue.

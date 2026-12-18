@@ -25,6 +25,26 @@ Watch and TV schemes to Run locally. In TestFlight verify control release,
 audio routing, suspend and Continue on hardware before wider distribution.
 TV checkpoints use purgeable local caches.
 
+For Apple TV display changes run the Glider-TV scheme twice, on dedicated
+1080p and 4K simulators. Use separate derived data and result paths.
+Example from the December 17 release (`QA_TV` = 4K simulator UDID):
+
+```sh
+xcodebuild -quiet -project GliderApp/Glider.xcodeproj -scheme Glider-TV \
+  -destination "platform=tvOS Simulator,id=$QA_TV" -parallel-testing-enabled NO \
+  -derivedDataPath DerivedData/TVPolish4K -resultBundlePath DerivedData/TVFinal4K.xcresult test
+xcrun xcresulttool get test-results summary --path DerivedData/TVFinal4K.xcresult
+xcrun xcresulttool export attachments --path DerivedData/TVFinal4K.xcresult \
+  --output-path DerivedData/TVFinal4K-frames
+```
+
+Inspect Original and Full-screen: both should show all four room edges.
+Original has a right-hand score panel; Full-screen shows no overlay. Back
+must show the score. The debug status fixture uses nine score digits. The
+result fixtures use synthetic win/loss events and can post scores on the QA
+simulator. Check Library-PRO, Library-Classic, the last picker row, Controls,
+Pause, Options, Scores and game over for clipping and focused actions.
+
 ### Internal TestFlight (requires explicit approval)
 
 Run from the integration checkout, one archive at a time. Both targets use
@@ -42,8 +62,19 @@ that mode is unsigned and must not be installed or distributed directly.
 Check for a successful export, then verify the exact build numbers, platform,
 bundle IDs, processing state VALID and internal state IN_BETA_TESTING.
 Keep previous builds available. If testing reveals a regression, reinstall
-the earlier iOS build from TestFlight and ship a corrected build with a new
-number. Do not expire builds or add external testers without approval.
+the earlier build for that platform from TestFlight and ship a corrected
+build with a new number. Do not expire builds or add external testers
+without approval.
+
+An accepted upload may not appear in `/v1/builds` yet. To check the
+upload, match the exact build number and platform instead of assuming
+the first entry is the newest. This query is read-only:
+
+```sh
+GLIDER_ASC_RELEASE_KEY=1 Tools/.venv/bin/python Tools/app_store_connect.py \
+  /v1/apps/6787770089/buildUploads --params '{"limit":4,"sort":"-uploadedDate"}' |
+  jq '.data[].attributes | {cfBundleVersion,platform,uploadedDate,state}'
+```
 
 App Store Connect may show only the parent in `buildBundles`. Verify
 Watch delivery by querying `/v1/buildBundles/{id}/buildBundleFileSizes`
