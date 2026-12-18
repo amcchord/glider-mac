@@ -18,14 +18,17 @@ private func answer<T: Encodable>(_ value: T) {
 }
 
 private var document: EditorModel?
+private var classic: ClassicBuilder?
 private var mapPreview: EditorModel?
 private var objectPreview: EditorModel?
+private var dragPreview: EditorModel?
 private var game: GamePlay?
 private var bounds: [Int: [Int]] = [:]
 private var picture = ""
 
-private struct Command: Decodable {
+struct Command: Decodable {
     let op: String
+    var classic: Bool?
     var name: String?
     var text: String?
     var x: Int?
@@ -37,7 +40,7 @@ private struct Command: Decodable {
     var parts: [Data]?
     var sidecar: Data?
     var bounds: [String: [Int]]?
-    var checkpoint: Checkpoint?
+    fileprivate var checkpoint: Checkpoint?
 }
 
 private struct Export: Encodable {
@@ -73,7 +76,8 @@ private struct ObjectView: Encodable {
     let id: Int16
     let name: String
     let rect: QDRect?
-    let data: ObjectData
+    let data: ObjectData?
+    var original: Glider4Importer.G4Object?
     let bytes: [UInt8]
     let links: Bool
     let room: Int
@@ -91,6 +95,9 @@ private struct RoomView: Encodable {
 private struct ViewState: Encodable {
     let name: String
     let classic: Bool
+    let native4: Bool
+    let condition: Int?
+    let hazard: [Int]?
     let room: Int
     let first: Int16
     let rooms: [RoomView]
@@ -119,21 +126,32 @@ private func describe(_ editor: EditorModel) {
         return RoomView(id: index, name: r.name.string, floor: r.floor, suite: r.suite,
                         exits: [sides.leftOpen, sides.topOpen, sides.rightOpen, sides.bottomOpen])
     }
-    let objects = room.objects.enumerated().compactMap { slot, o -> ObjectView? in
+    var objects = room.objects.enumerated().compactMap { slot, o -> ObjectView? in
         guard let o else { return nil }
         return ObjectView(slot: slot, id: o.what, name: editor.objectName(o),
                           rect: editor.objectRect(slot), data: o.data, bytes: HouseFile.encodeObject(o),
                           links: EditorModel.isLinkSource(o), room: rt.roomLinked(o), target: rt.objectLinked(o))
     }
+    let authored = classic?.state.rooms[editor.roomIndex]
+    if let authored {
+        objects = authored.objects.enumerated().map { slot, o in
+            let tool = ClassicBuilder.tools.first { $0.id == o.objectIs }
+            return ObjectView(slot: slot, id: Int16(o.objectIs), name: tool?.name ?? "Object",
+                              rect: ClassicBuilder.rect(o), data: nil, original: o, bytes: [],
+                              links: false, room: -1, target: -1)
+        }
+    }
     let walls = rt.openings(for: room)
     if let preview = editor.preview { brush(27, preview.handle) }
     answer(ViewState(name: editor.displayName, classic: rt.isGlider4Era,
+                     native4: authored != nil, condition: authored?.conditionCode,
+                     hazard: authored.map { [$0.animateKind, $0.animateNumber, $0.animateDelay] },
                      room: editor.roomIndex, first: house.firstRoom, rooms: rooms, objects: objects,
                      selected: editor.selectedObject, background: room.background, tiles: room.tiles,
                      starts: [room.leftStart, room.rightStart],
                      openings: [walls.leftOpen, walls.topOpen, walls.rightOpen, walls.bottomOpen],
                      banner: house.banner.string, trailer: house.trailer.string, start: house.initial,
-                     undo: editor.canUndo, redo: editor.canRedo,
+                     undo: classic?.canUndo ?? editor.canUndo, redo: classic?.canRedo ?? editor.canRedo,
                      message: editor.statusMessage, error: editor.isStatusError))
 }
 
@@ -144,9 +162,16 @@ private func open(_ command: Command) throws -> EditorModel {
         if let id = Int(key) { resources[id] = values }
     }
     var meta = Glider4Importer.HouseMetadata(rooms: [])
+    classic = nil
     guard let parts = command.parts, let data = parts.first else {
         picture = ""
         bounds = [:]
+        if command.classic == true {
+            let builder = ClassicBuilder(vents: command.vents == true)
+            let result = try ClassicBuilder.converted(builder.state.rooms, name: name)
+            classic = builder
+            return EditorModel(newHouse: result.house, name: name, metadata: result.metadata)
+        }
         return .newHouse(name: name, openRight: true, vents: command.vents == true)
     }
     let house: House
@@ -155,6 +180,7 @@ private func open(_ command: Command) throws -> EditorModel {
         house = imported.house
         meta.rooms = imported.metadata
         meta.pictFile = try Glider4Importer.fileInfo(data).pictFile
+        classic = ClassicBuilder(parts: parts)
     } else {
         house = try HouseFile.read(data)
         if let sidecar = command.sidecar {
@@ -206,11 +232,87 @@ private func objectIcon(_ id: Int) {
     answer(rect)
 }
 
+// Draw only the current room in an isolated model. A cancelled gesture
+// must not affect the draft, undo, room thumbnails or test flight.
+private func previewPosition(_ cmd: Command, _ e: EditorModel) throws {
+    let id = cmd.id ?? -1, x = cmd.x ?? 256, y = cmd.y ?? 161
+    var house = e.house
+    var metadata = e.rt.glider4Rooms
+    var room = e.roomIndex
+    let rect: QDRect
+    if let classic {
+        var r = classic.state.rooms[room]
+        let o: ClassicBuilder.Object
+        if cmd.op == "previewMove" {
+            guard r.objects.indices.contains(id) else { return }
+            let start = ClassicBuilder.rect(r.objects[id])
+            o = ClassicBuilder.positioned(r.objects[id], left: Int(start.left)+x, top: Int(start.top)+y)
+            r.objects[id] = o
+        } else {
+            guard let tool = ClassicBuilder.tools.first(where: { $0.id == id }) else { return }
+            if cmd.op == "icon" { r = ClassicBuilder.starter("", vents: false) }
+            guard r.objects.count < 16 else { return }
+            o = ClassicBuilder.make(tool, x: x, y: y, room: room)
+            r.objects.append(o)
+        }
+        rect = ClassicBuilder.rect(o)
+        (house,metadata) = try ClassicBuilder.converted([r], name: "")
+        room = 0
+    } else {
+        let slot: Int
+        if cmd.op == "previewMove" {
+            guard let start = e.objectRect(id) else { return }
+            slot = id
+            rect = start.offsetBy(dh: x, dv: y)
+            guard var obj = house.rooms[room].objects[slot] else { return }
+            obj.data = EditorModel.offsetData(obj.data, dh: x, dv: y)
+            house.rooms[room].objects[slot] = obj
+            if metadata.indices.contains(room), var original = metadata[room].objects[slot] {
+                original.bounds.offset(dh: x, dv: y)
+                metadata[room].objects[slot] = original
+            }
+        } else {
+            guard let what = Int16(exactly: id), ObjectCatalog.entries.contains(where: { $0.what == what }),
+                  let free = house.rooms[room].objects.firstIndex(where: { $0 == nil }) else { return }
+            slot = free
+            var obj = ObjectCatalog.defaultObject(what: what)
+            let start = e.rt.objectRect(obj)
+            let dx = x - Int(start.left) - start.width/2, dy = y - Int(start.top) - start.height/2
+            obj.data = EditorModel.offsetData(obj.data, dh: dx, dv: dy)
+            rect = start.offsetBy(dh: dx, dv: dy)
+            house.rooms[room].objects[slot] = obj
+        }
+        house.rooms[room].objectsDidChange()
+    }
+    if dragPreview == nil {
+        dragPreview = EditorModel(newHouse: house, name: "", bounds: bounds, metadata: metadata)
+    }
+    guard let sample = dragPreview else { return }
+    sample.rt.house = house
+    sample.rt.glider4Rooms = metadata
+    let air = cmd.op != "icon" && e.showAirflow
+    let dark = cmd.op != "icon" && e.previewDarkLighting
+    if sample.showAirflow != air { sample.showAirflow = air }
+    if sample.previewDarkLighting != dark { sample.previewDarkLighting = dark }
+    sample.setRoom(room)
+    if let image = sample.preview { brush(30, image.handle) }
+    answer(rect)
+}
+
 private func edit(_ cmd: Command, _ e: EditorModel) throws {
     e.clearStatus()
     let x = cmd.x ?? 0
     let y = cmd.y ?? 0
     let id = cmd.id ?? -1
+    if let classic {
+        if cmd.op == "export" {
+            return answer(["parts": ClassicBuilder.parts(classic.state.rooms, name: cmd.name ?? e.displayName)])
+        }
+        if !["room", "air", "dark", "stop"].contains(cmd.op) {
+            try classic.edit(cmd, in: e)
+            return describe(e)
+        }
+    }
     switch cmd.op {
     case "stop": game = nil
     case "room": e.setRoom(id)
@@ -381,19 +483,25 @@ public func perform() {
         let cmd = try JSONDecoder().decode(Command.self, from: Data(bytes: inbox, count: length))
         if cmd.op == "sounds" { return answer(Glider4Bundle.soundMap) }
         if cmd.op == "catalog" {
+            if classic != nil {
+                return answer(ClassicBuilder.tools.map { Item(id: Int16($0.id), name: $0.name,
+                    group: ClassicBuilder.groups[$0.id/8], hidden: $0.badge) })
+            }
             return answer(ObjectCatalog.entries.map { Item(id: $0.what, name: $0.name, group: $0.category,
                 hidden: ObjectCatalog.invisibleStyles[$0.what]?.badge) })
         }
         if cmd.op == "open" {
             game = nil
             mapPreview = nil
+            dragPreview = nil
             objectPreview = nil
             document = try open(cmd)
         }
         guard let e = document else { return answer(["failure":"Open a house first."]) }
         switch cmd.op {
         case "thumbnail": thumbnail(e, room: cmd.id ?? -1)
-        case "icon": objectIcon(cmd.id ?? -1)
+        case "icon" where classic == nil: objectIcon(cmd.id ?? -1)
+        case "icon", "previewAdd", "previewMove": try previewPosition(cmd, e)
         case "play": try playHouse(cmd, e)
         case "airflow": game?.showAirflow = cmd.x == 1
         case "music":

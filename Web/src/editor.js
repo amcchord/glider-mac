@@ -1,8 +1,10 @@
 import { $, button, close, field, modal, navigation, node, notify, row, select } from "./ui.js"
-import { archive } from "./files.js"
+import { archive, fileStem } from "./files.js"
 import { houseMap } from "./house-map.js"
 import { icon, tool } from "./tools.js"
 import { sprite } from "./sprites.js"
+import { positioning } from "./positioning.js"
+import { appendClassic, classicRoom, classicSettings, partLabel } from "./classic-editor.js"
 
 function numeric(name,value,change,min=0,max=512) {
   const input = node("input","",{type:"number",min,max,value})
@@ -28,7 +30,7 @@ export function editor(session,remember,exit,test) {
   const catalog = run("catalog")
   const {info} = session
   const overlay = $("overlay"), panel = $("panel")
-  let v = session.view, slot, drag, tab = "Add", group = catalog[0].group
+  let v = session.view, slot, tab = "Add", group = catalog[0].group
   let air = false, dark = false, dirty = false, revision = 0
   let query = ""
   let starterVents = session.house.vents ?? false
@@ -48,9 +50,14 @@ export function editor(session,remember,exit,test) {
   }
   const draft = session.info
   function snapshot() {
-    const {data,sidecar} = run("export")
+    const {data,sidecar,parts} = run("export",{name:fileStem(draft.name)})
     draft.rooms = v.rooms.length
-    session.house = {name:draft.name,parts:[data],sidecar,bounds:session.house.bounds,classic:v.classic,resources}
+    if (parts) {
+      session.house = {name:draft.name,parts:parts.map(p=>p.data),partNames:parts.map(p=>p.name),
+        classic:true,resources:{},vents:starterVents}
+    } else {
+      session.house = {name:draft.name,parts:[data],sidecar,bounds:session.house.bounds,classic:v.classic,resources,vents:starterVents}
+    }
     return session.house
   }
   async function save() {
@@ -69,6 +76,7 @@ export function editor(session,remember,exit,test) {
     }
   }
   function act(op,args={}) {
+    position.cancel()
     try {
       const next = run(op,args)
       if (next.message) notify(next.message)
@@ -83,7 +91,8 @@ export function editor(session,remember,exit,test) {
         slot = v.selected
         save()
       }
-      if (op==="add" || op==="duplicate") tab="Object"
+      if (op==="add" || op==="duplicate" || op==="move") tab="Object"
+      if (op==="house") tab="House"
       render(op!=="room" && op!=="air" && op!=="dark")
       if (op==="add" || op==="duplicate" || op==="room" || op==="room+") {
         $("board").scrollIntoView({block:"nearest"})
@@ -124,45 +133,13 @@ export function editor(session,remember,exit,test) {
   function startRect() {
     return {left:v.start.h,top:v.start.v,right:v.start.h+48,bottom:v.start.v+20}
   }
-  function point(event) {
-    const box = overlay.getBoundingClientRect()
-    return {x:(event.clientX-box.left)*512/box.width,y:(event.clientY-box.top)*322/box.height}
-  }
-  overlay.onpointerdown = event => {
-    if (drag) return
-    const {x,y} = point(event)
-    const hit=r=>r && x>=r.left-4 && x<=r.right+4 && y>=r.top-4 && y<=r.bottom+4
-    const candidates = v.objects.filter(obj=>hit(obj.rect))
-    const size = ({rect:r})=>(r.bottom-r.top)*(r.right-r.left)
-    const obj = candidates.find(o=>o.slot===slot) || candidates.sort((a,b)=>size(a)-size(b))[0]
-    slot = obj?.slot
-    if (!obj && v.room===v.first && !v.classic && hit(startRect())) {
-      tab="House"
-      drag={id:event.pointerId,x,y,r:startRect(),start:true}
-      overlay.setPointerCapture(event.pointerId)
-    } else if (obj) {
-      tab = "Object"
-      drag = {id:event.pointerId,x,y,r:obj.rect,slot}
-      overlay.setPointerCapture(event.pointerId)
-    } else if (tab==="Object") tab="Add"
+  const position=positioning(session,()=>slot,obj=>{
+    slot=obj?.slot
+    if (obj?.start) tab="House"
+    else if (obj) tab="Object"
+    else if (tab==="Object") tab="Add"
     render()
-  }
-  overlay.onpointermove = event => {
-    if (event.pointerId!==drag?.id) return
-    const {x,y} = point(event)
-    if (drag.start) return place(overlay.querySelector(".start"),drag.r,x-drag.x,y-drag.y)
-    place(overlay.querySelector(".selected"),drag.r,x-drag.x,y-drag.y)
-  }
-  overlay.onpointerup = event => {
-    if (event.pointerId!==drag?.id) return
-    const pos = point(event)
-    const x = Math.round(pos.x-drag.x), y = Math.round(pos.y-drag.y), {slot:id,start}=drag
-    drag = null
-    if (Math.abs(x)+Math.abs(y)<=2) return highlight()
-    if (start) act("house",{name:v.banner,text:v.trailer,x:v.start.h+x,y:v.start.v+y})
-    else act("move",{id,x,y})
-  }
-  overlay.onlostpointercapture = () => { drag=null; highlight() }
+  },act,place,startRect,highlight)
   function picture(item) {
     if (icons.has(item.id)) return icons.get(item.id)
     const sample=node("span","",{className:"swatch",ariaHidden:"true"})
@@ -174,6 +151,7 @@ export function editor(session,remember,exit,test) {
     }
     const r=run("icon",{id:item.id})
     if (!r) return sample
+    item.size=r
     const w=r.right-r.left, h=r.bottom-r.top
     const scale=Math.min(2,60/w,35/h)
     const canvas=node("canvas","",{width:144,height:84})
@@ -196,7 +174,7 @@ export function editor(session,remember,exit,test) {
     if (!value || !catalog.some(item=>item.id===+value)) return
     e.preventDefault()
     e.stopPropagation()
-    const {x,y}=point(e)
+    const {x,y}=position.point(e)
     act("add",{id:+value,x:Math.round(x),y:Math.round(y)})
   }
   function palette() {
@@ -210,14 +188,16 @@ export function editor(session,remember,exit,test) {
     const search=node("input","",{type:"search",value:query,placeholder:"Find object",ariaLabel:"Find object"})
     const grid=node("div","",{className:"palette"})
     function showItems() {
+      position.cancel()
       grid.replaceChildren()
       const q=query.trim().toLowerCase()
       for (const item of catalog) {
         if (q) {
           if (!(item.name+" "+item.group).toLowerCase().includes(q)) continue
         } else if (item.group!==group) continue
-        const entry=button("",()=>act("add",{id:item.id}))
+        const entry=button("")
         entry.append(picture(item),node("span",item.name))
+        position.bind(entry,item)
         entry.draggable=true
         entry.ondragstart=e=>{
           e.dataTransfer.setData(mime,String(item.id))
@@ -229,7 +209,9 @@ export function editor(session,remember,exit,test) {
     }
     search.oninput=()=>{query=search.value;showItems()}
     search.onkeydown=e=>{if(e.key==="Enter") grid.querySelector("button")?.click()}
-    panel.append(row(category,search),node("small","Click to add or drag into the room."),grid)
+    let hint="Click to add or drag into the room."
+    if (matchMedia("(any-pointer:coarse)").matches) hint="Tap an object, then tap the room. Or drag the picture."
+    panel.append(row(category,search),node("small",hint),grid)
     showItems()
   }
 
@@ -245,16 +227,34 @@ export function editor(session,remember,exit,test) {
     const id = slot
     const bytes = new Uint8Array(o.bytes)
     const data = new DataView(bytes.buffer)
-    const kind = Object.keys(o.data)[0]
+    const kind = Object.keys(o.data || {})[0]
     const change = () => act("object",{id,bytes:[...bytes]})
     const short = (name,i,min=0,max=1024) => numeric(name,data.getInt16(i),n=>{data.setInt16(i,n);change()},min,max)
     const byte = (name,i) => numeric(name,bytes[i],n=>{bytes[i]=n;change()},0,255)
     const powered = (i,j) => toggle("Starts on",!!bytes[i],v=>{bytes[i]=bytes[j]=Number(v);change()})
     if (o.rect) {
       const {left,top} = o.rect
-      panel.append(row(numeric("X",left,n=>act("move",{id,x:n-left}),-512),
-                       numeric("Y",top,n=>act("move",{id,y:n-top}),-322,322)))
+      const yField=numeric("Y",top,n=>act("move",{id,y:n-top}),-322,322)
+      const fixed=v.native4 && [8,9,10,44,45].includes(o.id)
+      if (fixed) yField.querySelector("input").disabled=true
+      const fields=row(numeric("X",left,n=>act("move",{id,x:n-left}),-512),yField)
+      fields.classList.add("position")
+      panel.append(fields)
+      const nudge=row()
+      nudge.classList.add("nudge")
+      for (const [direction,label,x,y] of [["left","←",-1,0],["up","↑",0,-1],["down","↓",0,1],["right","→",1,0]]) {
+        if (fixed && y) continue
+        const b=button(label,()=>act("move",{id,x,y}))
+        b.title=b.ariaLabel="Move "+direction+" one pixel"
+        let topLimit=0, bottomLimit=322
+        if (v.native4) { topLimit=11;bottomLimit=312 }
+        b.disabled=(x<0 && left<=0) || (x>0 && o.rect.right>=512) ||
+          (y<0 && top<=topLimit) || (y>0 && o.rect.bottom>=bottomLimit)
+        nudge.append(b)
+      }
+      panel.append(nudge)
     }
+    if (v.native4) classicSettings(panel,v,o,act,numeric,toggle)
     switch (kind) {
       case "blower": panel.append(short("Distance",6,-1024),powered(8,9)); break
       case "bonus": panel.append(row(short("Length",6),short("Points",8,0,32767)),powered(11,10)); break
@@ -292,6 +292,11 @@ export function editor(session,remember,exit,test) {
   }
 
   function newRoom(x,y) {
+    if (v.native4) return appendClassic(v,starterVents,args=>{
+      tab="Room"
+      starterVents=args.vents
+      act("room+",args)
+    })
     const current = v.rooms.find(r=>r.id===v.room)
     const taken=(suite,floor)=>v.rooms.some(r=>r.suite===suite && r.floor===floor)
     if (x===undefined) {
@@ -348,10 +353,37 @@ export function editor(session,remember,exit,test) {
       const id=parseInt(path.slice(7))
       options.push([id,"Picture "+id])
     }
-    panel.append(string("Room name",r.name,27,text=>act("name",{text})),
-      node("small","Floor "+r.floor+" · Suite "+r.suite),
-      field("Background",select("Background",options,v.background,n=>act("background",{id:+n}))),
-      node("h3","Open walls"))
+    if (v.native4) {
+      const classic=Array.from({length:10},(_,i)=>[3000+i,"Glider 4 · "+(i+1)])
+      panel.append(string("Room name",r.name,24,text=>act("name",{text})),
+        node("small",partLabel(v.room)),
+        field("Background",select("Background",classic,v.background,n=>act("background",{id:+n}))))
+      classicRoom(panel,v,act,numeric,toggle)
+    } else {
+      panel.append(string("Room name",r.name,27,text=>act("name",{text})),
+        node("small","Floor "+r.floor+" · Suite "+r.suite),
+        field("Background",select("Background",options,v.background,n=>act("background",{id:+n}))),
+        node("h3","Open walls"))
+      proWalls()
+    }
+    if (v.background<3000 || v.native4) {
+      const tiles=node("details","")
+      tiles.append(node("summary","Background tiles"))
+      const grid=node("div","",{className:"tiles"})
+      v.tiles.forEach((n,id)=>grid.append(numeric("Tile "+(id+1),n,x=>act("tile",{id,x}),0,7)))
+      tiles.append(grid)
+      panel.append(tiles)
+    }
+    if (v.first===v.room) panel.append(node("small","The game starts here."))
+    else if (!v.native4) panel.append(button("Start game here",()=>act("first")))
+    if (v.rooms.length>1) panel.append(button("Delete room",()=>{
+      let note=r.name+" and its incoming links will be removed."
+      if (v.native4) note="Delete "+r.name+" and renumber the remaining rooms?"
+      modal("Delete this room?",node("p",note),
+        row(button("Cancel",close),button("Delete room",()=>{close();act("room-")},"danger")))
+    },"danger"))
+  }
+  function proWalls() {
     const fixedSides=[2009,2010,2013,2016,2017].includes(v.background)
     const walls=row()
     for (const [i,name] of ["Left","Top","Right","Bottom"].entries()) {
@@ -364,45 +396,54 @@ export function editor(session,remember,exit,test) {
     const [left,right] = v.starts
     panel.append(row(numeric("Left entry",left,x=>act("starts",{x,y:right}),0,255),
                      numeric("Right entry",right,y=>act("starts",{x:left,y}),0,255)))
-    if (v.background<3000) {
-      const tiles=node("details","")
-      tiles.append(node("summary","Background tiles"))
-      const grid=node("div","",{className:"tiles"})
-      v.tiles.forEach((n,id)=>grid.append(numeric("Tile "+(id+1),n,x=>act("tile",{id,x}),0,7)))
-      tiles.append(grid)
-      panel.append(tiles)
-    }
-    if (v.first===v.room) panel.append(node("small","The game starts here."))
-    else panel.append(button("Start game here",()=>act("first")))
-    if (v.rooms.length>1) panel.append(button("Delete room",()=>{
-      modal("Delete this room?",node("p",r.name+" and its incoming links will be removed."),
-        row(button("Cancel",close),button("Delete room",()=>{close();act("room-")},"danger")))
-    },"danger"))
   }
   function house() {
     const values = {name:v.banner,text:v.trailer,x:v.start.h,y:v.start.v}
     const update = delta=>act("house",{...values,...delta})
-    panel.append(string("House name",draft.name,60,text=>{
+    let format="Glider PRO"
+    if (v.classic) format="Glider 4"
+    panel.append(node("h3",format),string("House name",draft.name,60,text=>{
       draft.name=text.trim() || draft.name
       save()
       render()
-    }),string("Welcome message",v.banner,255,name=>update({name})),
+    }))
+    if (v.native4) {
+      panel.append(node("small","Start in room 1. Fly through the last room’s right wall to finish."))
+      if (v.rooms.length>40) panel.append(node("small","Download includes "+Math.ceil(v.rooms.length/40)+" linked files in one ZIP. Keep them together."))
+      else panel.append(node("small","Download saves a .glider4 file. A new linked file starts after 40 rooms."))
+      return
+    }
+    panel.append(string("Welcome message",v.banner,255,name=>update({name})),
       string("Completion message",v.trailer,255,text=>update({text})))
     if (!v.classic) panel.append(row(numeric("Start X",values.x,x=>update({x}),0,464),numeric("Start Y",values.y,y=>update({y}),0,302)),
       node("small","Drag the glider in the starting room to move it."))
     else panel.append(node("small","Glider 4 edits download as a ZIP with the converted house, original artwork and room data."))
   }
   function render(changed=false) {
+    position.cancel()
+    const aside=panel.closest("aside")
+    if (aside.dataset.tab!==tab) aside.scrollTop=0
+    aside.dataset.tab=tab
     document.title = draft.name+" · House editor"
     $("draft").textContent=draft.name
     $("undo").disabled=!v.undo
     $("redo").disabled=!v.redo
     navigation($("rooms"),v,id=>act("room",{id}))
     const addRoom=button("+ Room",()=>newRoom())
+    if (v.native4 && v.rooms.length>=328) addRoom.disabled=true
     addRoom.title="Add room"
     $("rooms").append(addRoom)
+    const showMap=tool("map","House map",map.expand,true)
+    showMap.id="showMap"
+    $("rooms").append(showMap)
     map.render(v,changed)
-    $("details").replaceChildren(node("small",v.objects.length+"/24 objects"),
+    let maxObjects=24
+    if (v.native4) maxObjects=16
+    let era="PRO"
+    if (v.classic) era="Glider 4"
+    const count=node("small","")
+    count.append(node("span",era+" · "),v.objects.length+"/"+maxObjects+" objects")
+    $("details").replaceChildren(count,
       toggle("Airflow",air,value=>{air=value;act("air",{x:Number(air)})}),
       toggle("Lighting",dark,value=>{dark=value;act("dark",{x:Number(dark)})}))
     $("tabs").replaceChildren()
@@ -417,6 +458,7 @@ export function editor(session,remember,exit,test) {
     highlight()
   }
   function leave() {
+    position.disconnect()
     map.disconnect()
     exit()
   }
@@ -425,7 +467,7 @@ export function editor(session,remember,exit,test) {
       row(button("Keep editing",close),button("Download",()=>{download();close()}),button("Leave",()=>{close();leave()})))
     leave()
   }
-  $("test").onclick = test
+  $("test").onclick = ()=>{position.cancel();test()}
   $("download").onclick=download
   $("undo").onclick=()=>act("undo")
   $("redo").onclick=()=>act("redo")

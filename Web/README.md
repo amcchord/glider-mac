@@ -24,19 +24,34 @@ Pause saves progress when possible. Choose Continue to return to it.
 
 ## Build a house
 
-In Houses, choose New house. The lit entryway opens to the right.
-Leave **Add starter vents** on for lift or uncheck it for a blank floor.
-Click a plus on the map to add a neighbor. The adjoining side walls open
-together unless you uncheck that option. Undo reverses the entire addition.
-For separate floors, link stairs or ducts.
+Choose **Houses → New house** and select a format. Both start in a lit
+entryway with an open right wall. Turn off **Add starter vents** for a
+blank floor.
 
-Choose **Expand map** to search by room name or number, zoom or fit the
+- **Glider PRO** supports multiple floors and 24 objects per room. Use
+  the map to add a neighbor. You can open both adjoining side walls in
+  one step. Link stairs or ducts to connect floors. Drag the starting
+  glider to move it. New houses download as `.house` files.
+- **Glider 4** starts at the left edge of room 1. Use **+ Room** to
+  extend the row. Each room has 16 object slots plus flying hazards.
+  Fly through the open right wall of the final room to finish. Each
+  `.glider4` file holds 40 rooms. Room 41 starts a linked file; the
+  builder supports 328 rooms in total. Download saves multiple parts
+  together in a ZIP. Reopen the ZIP or select all parts together. Keep
+  the filenames unchanged. Edits to original houses with custom data or
+  existing scores still use the converted `.glider-house` ZIP.
+
+Choose **Expand map** (the map icon on smaller screens) to search by room name or number, zoom or fit the
 whole house. Select a room to edit it. Cyan lines join matching openings;
 orange marks show open walls without a matching passage.
 
-Find an object by name in Add. Click or tap to insert it, or drag it from
-the palette. Drag the starting glider to change its position. Test room
-opens the current room; pause and choose Editor to return.
+In **Add**, drag a picture into the room or tap an object and then tap
+where it belongs. Drag an existing object to move it. The magnifier
+shows the landing point. Release to commit one undo step. Tap the arrows
+in **Object** to move one pixel at a time. Glider 4 vents and stairs
+move horizontally only. With a mouse, click a tool to insert at its
+default position or drag to place. **Test room** starts a flight in the
+current room; pause and choose **Editor** to return.
 
 ## Build from the repository or the source archive
 

@@ -188,17 +188,27 @@ function edit() {
 }
 function create() {
   const name = node("input","",{maxLength:60,value:"Untitled house"})
+  const format = node("fieldset","",{className:"formats"})
+  const pro = node("input","",{type:"radio",name:"format",checked:true})
+  const classic = node("input","",{type:"radio",name:"format"})
+  const hint = node("small","",{ariaLive:"polite"})
+  format.append(node("legend","House format"),row(field("Glider PRO",pro),field("Glider 4",classic)))
+  format.onchange = () => {
+    hint.textContent = "Build on multiple floors with up to 24 objects per room."
+    if (classic.checked) hint.textContent = "Up to 16 objects per room. The builder links files automatically after every 40 rooms."
+  }
+  format.onchange()
   const vents = node("input","",{type:"checkbox",checked:true})
   const submit = () => {
     if (!name.value.trim()) return name.focus()
     close()
-    const info = {id:crypto.randomUUID(),name:name.value.trim(),classic:false,draft:true}
-    openHouse(info,{name:info.name,resources:{},vents:vents.checked},true)
+    const info = {id:crypto.randomUUID(),name:name.value.trim(),classic:classic.checked,draft:true}
+    openHouse(info,{name:info.name,resources:{},classic:info.classic,vents:vents.checked},true)
   }
   name.onkeydown = e => { if (e.key==="Enter") submit() }
-  modal("New house",field("House name",name),field("Add starter vents",vents),
+  modal("New house",format,hint,field("House name",name),field("Add starter vents",vents),
     row(button("Cancel",close),button("Create",submit,"primary")))
-  name.select()
+  if (matchMedia("(pointer:fine)").matches) name.select()
 }
 async function importHouse(entries) {
   const ticket = ++acquiring

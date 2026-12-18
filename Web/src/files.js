@@ -88,8 +88,17 @@ export function parse(files, fallback) {
   return house
 }
 
+export function fileStem(title) {
+  return title.replace(/[^a-z0-9_ .'-]/gi, "-").replace(/^\.+/, "").trim() || "House"
+}
 export function archive(house) {
-  const name = house.name.replace(/[^a-z0-9_ .'-]/gi, "-").replace(/^\.+/, "").trim() || "House"
+  const name = fileStem(house.name)
+  if (house.partNames) {
+    if (house.parts.length===1) return [name+".glider4",decode(house.parts[0])]
+    const linked = {}
+    house.parts.forEach((data,i)=>{linked[house.partNames[i]+".glider4"]=decode(data)})
+    return [name+".zip",zipSync(linked)]
+  }
   const files = { ...house.resources, "house.dat": decode(house.parts[0]) }
   if (house.sidecar) files["glider4.json"] = decode(house.sidecar)
   if (Object.keys(files).length === 1) return [name + ".house", files["house.dat"]]

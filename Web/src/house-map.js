@@ -73,7 +73,9 @@ export function houseMap({run,preview},go,add) {
     // Only offer empty, legal neighbors of the selected room.
     for (const [dx,dy,side] of steps) {
       const suite=current.suite+dx, floor=current.floor+dy
-      if (suite<0 || suite>127 || floor< -8 || floor>55 || lookup.has(coord(suite,floor))) continue
+      if (state.native4) {
+        if (side!=="right" || suite!==rooms.length || suite>=328) continue
+      } else if (suite<0 || suite>127 || floor< -8 || floor>55 || lookup.has(coord(suite,floor))) continue
       if (!overview && (expanded || !dy)) cells.push({suite,floor,side})
     }
     const [width,height]=sizes[level], dx=width+20, dy=height+16
@@ -193,6 +195,7 @@ export function houseMap({run,preview},go,add) {
   const expandButton=tool("expand","Expand map",expand)
   $("mapTools").replaceChildren(icon("map"),node("h3","House map"),total,centerButton,expandButton)
   return {
+    expand,
     render(v,changed) {
       if (state===v) return
       if (changed) cache.clear()
