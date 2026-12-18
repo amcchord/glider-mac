@@ -25,7 +25,7 @@ export function row(...nodes) {
 export const dialog = document.querySelector("dialog")
 export const close = () => dialog.close()
 export function modal(title,...nodes) {
-  $("modal").replaceChildren(node("h2",title,{className:"stripe",id:"dialog-title"}),...nodes)
+  $("modal").replaceChildren(node("h2",title,{id:"dialog-title"}),...nodes)
   if (!dialog.open) dialog.showModal()
   dialog.scrollTop = 0
 }

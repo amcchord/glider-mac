@@ -4,15 +4,26 @@ import { connect, load, persist } from "./storage.js"
 import { start, leaderboard, help, soundSettings } from "./play.js"
 import { address, initialHouse, copyLink } from "./links.js"
 import { sprite } from "./sprites.js"
+import { titleScene } from "./title.js"
 import { editor } from "./editor.js"
 
 let catalog = [], local = [], current, acquiring = 0, storage = false, filter = "All"
 function mode(section) {
   document.body.className = section
   for (const id of ["library","workshop","flight"]) $(id).hidden = id !== section
-  $("mast").hidden = section !== "library"
-  document.querySelector("footer").hidden = $("mast").hidden
+  document.querySelector("footer").hidden = section !== "library"
   window.scrollTo(0,0)
+}
+function chooseHouse(open) {
+  $("library").classList.toggle("choosing",open)
+  $("houses").setAttribute("aria-expanded",open)
+  window.scrollTo(0,0)
+  if (open) {
+    list(true)
+    if (matchMedia("(pointer:fine)").matches) $("search").focus({preventScroll:true})
+  } else {
+    primary().focus({preventScroll:true})
+  }
 }
 function list(reveal=false) {
   const count = local.length + catalog.length
@@ -111,6 +122,7 @@ function library() {
   $("play").classList.toggle("primary",!progress.save)
   $("playLabel").textContent = "Play"
   if (progress.save) $("playLabel").textContent = "New game"
+  $("preview").setAttribute("aria-label","Preview of "+info.name)
   $("edit").textContent = "Edit copy"
   if (info.draft) $("edit").textContent = "Edit"
   browse()
@@ -161,7 +173,11 @@ function launch(test=false,resume=false) {
     if (test) {
       mode("workshop")
       current.returnToEditor()
-    } else library()
+    } else {
+      $("library").classList.add("choosing")
+      $("houses").setAttribute("aria-expanded","true")
+      library()
+    }
   })
 }
 function edit() {
@@ -226,6 +242,22 @@ $("play").onclick = () => {
 $("resume").onclick = () => launch(false,true)
 $("scores").onclick = () => leaderboard(current)
 $("help").onclick = help
+$("houses").onclick = () => chooseHouse(true)
+$("home").onclick = () => chooseHouse(false)
+document.addEventListener("keydown",event=>{
+  if (event.defaultPrevented || event.repeat || event.isComposing ||
+      $("library").hidden || document.querySelector("dialog").open ||
+      event.altKey || event.metaKey || event.ctrlKey) return
+  if ($("library").classList.contains("choosing")) {
+    if (event.key==="Escape" && !(event.target===$("search") && $("search").value)) chooseHouse(false)
+  } else if (event.target===document.body) {
+    if (event.key==="Enter") primary().click()
+    if (event.key==="ArrowDown") {
+      event.preventDefault()
+      chooseHouse(true)
+    }
+  }
+})
 $("share").onclick = () => copyLink(current.info)
 $("sound").onclick = () => soundSettings(current?.audio)
 $("create").onclick = create
@@ -249,8 +281,9 @@ window.ondrop = e => {
   importHouse(dropped(e.dataTransfer))
 }
 async function init() {
-  document.querySelector("h1").prepend(sprite("plane"))
+  titleScene()
   $("play").prepend(sprite("plane"))
+  $("resume").prepend(sprite("plane"))
   mode("library")
   busy(true)
   warmup().catch(()=>{}) // prepare() reports the error with the house selection.

@@ -8,8 +8,9 @@ clearing browser data. Unzip .glider-house packages to use them in the Mac app.
 
 ## Play and share
 
-The plain site opens **Glider 4 → The House**. Choose a bundled house
-and use **Copy link**. The query `?house=classic-the-house` or
+The title screen opens **Glider 4 → The House**. Press Enter to play.
+Choose **Houses** or press ↓ to browse, open a file or create a house.
+Use **Copy link** to share a bundled house. The query `?house=classic-the-house` or
 `?house=pro-slumberland` selects that house on any static host. The
 address bar follows the selection. Short names such as `?house=slumberland`
 also work. The link opens the preview, never another player’s save.
@@ -60,7 +61,9 @@ The shell can be repacked with npm --prefix Web run pack after JS/CSS changes.
 
 Glider PRO and Glider 4 by John Calhoun, originally published by Casady &
 Greene. This modified Swift and browser port (December 2026) includes
-the original artwork, sounds and houses. Glider PRO and this port are
+the original artwork, sounds and houses. The title screen uses Glider 4
+PICT 210 with the folding guides from PICTs 140 and 141. The flight mask
+and idle planes follow G-IdleUtils.p. Glider PRO and this port are
 distributed under GPLv2, without warranty; Glider 4 under MIT. See
 GliderApp/Resources/Licenses. The browser bundle uses fflate (MIT).
 The Swift compiler and SDK are separate toolchain downloads.

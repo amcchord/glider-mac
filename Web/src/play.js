@@ -37,7 +37,7 @@ const controls = [
 ]
 export function help() {
   modal("How to play", ...controls.map(t => node("p",t)),
-    node("h3","Your houses"),node("p","Choose Open file or drop a PRO data file, a Glider 4 house with its linked files, or a zipped .glider-house folder. Files and saves stay in this browser."),
+    node("h3","Your houses"),node("p","Choose Houses → Open file or drop a PRO data file, a Glider 4 house with its linked files, or a zipped .glider-house folder. Files and saves stay in this browser."),
     button("Done",close,"primary"))
 }
 export function leaderboard({info,progress}) {

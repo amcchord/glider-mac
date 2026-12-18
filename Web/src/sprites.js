@@ -4,7 +4,8 @@ import { masked } from "./canvas.js"
 // opaque against dark backgrounds, unlike a white color key.
 const rects = {
   plane:[0,0,48,20], spare:[0,318,35,15],
-  bands:[112,52,32,23], battery:[144,55,16,26]
+  bands:[112,52,32,23], battery:[144,55,16,26],
+  dart:[48,0,64,22]
 }
 const sheets = Promise.all(["128.png","129.png"].map(async path => {
   const image = new Image()

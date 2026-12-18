@@ -12,6 +12,7 @@ async function fits(page) {
   expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+1)).toBeTruthy()
 }
 async function select(page,name) {
+  if (await page.isVisible("#houses")) await page.click("#houses")
   await page.fill("#search",name)
   await page.locator("#list").getByText(name,{exact:true}).first().click()
   await expect(page.locator("#title")).toHaveText(name,{timeout:10000})
@@ -29,6 +30,23 @@ async function fly(page) {
   await page.click("#pause")
   await expect(page.locator("dialog h2")).toHaveText("Paused")
 }
+
+test("Glider 4 title, reduced motion and returning from Houses",async ({page})=>{
+  await page.emulateMedia({reducedMotion:"reduce"})
+  await expect(page.locator("#mast")).toBeInViewport({ratio:1})
+  await expect.poll(()=>page.locator("#mast img").evaluateAll(images=>
+    images.map(img=>[img.naturalWidth,img.naturalHeight]))).toEqual([[64,342],[512,342],[64,342]])
+  await expect(page.locator("#sky .plane")).toHaveCSS("animation-name","none")
+  await expect(page.locator("#tips>div:visible")).toHaveCount(1)
+  await select(page,"Slumberland")
+  await expect(page.locator("#mast")).toBeHidden()
+  await page.click("#home")
+  await expect(page.locator("#mast")).toBeVisible()
+  await expect(page.locator("#title")).toHaveText("Slumberland")
+  await fits(page)
+  await page.click("#play")
+  await expect(page.locator("#display canvas")).toBeVisible()
+})
 
 test("classic linked rooms, controls, pause and continue",async ({page},info)=>{
   await fits(page)
@@ -49,6 +67,10 @@ test("classic linked rooms, controls, pause and continue",async ({page},info)=>{
   await fly(page)
   await expect(page.locator("dialog small").first()).toContainText("Saved")
   await page.getByRole("button",{name:"Houses",exact:true}).click()
+  await expect(page.locator("#search")).toBeInViewport()
+  await page.click("#home")
+  await expect(page.locator("#resume")).toBeInViewport({ratio:1})
+  expect(await page.locator("#resume").evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true)
   await page.reload()
   await expect(page.locator("#preview canvas")).toBeVisible()
   await select(page,"The House")
@@ -56,6 +78,7 @@ test("classic linked rooms, controls, pause and continue",async ({page},info)=>{
   await expect(page.locator("#roomName")).toContainText("Welcome")
 })
 test("create, drag, undo, add a room, test, download and reopen",async ({page})=>{
+  await page.click("#houses")
   await page.click("#create")
   await page.fill("#modal input","Test house")
   await page.click("#modal button.primary")
@@ -138,6 +161,7 @@ test("every hosted house renders and starts",async ({page},info)=>{
 })
 
 test("link a switch, preserve the original and filter the local library",async ({page})=>{
+  await page.click("#houses")
   await page.click("#create")
   await page.click("#modal button.primary")
   await page.locator("#panel select").selectOption({label:"Switches"})
@@ -278,6 +302,7 @@ test("music starts on play and resumes in place; independent volume and mute sur
 })
 
 test("search, keyboard navigation and focus after room changes",async ({page})=>{
+  await page.click("#houses")
   await page.fill("#search","Slumber")
   await page.locator("#search").press("Enter")
   await expect(page.locator("#title")).toHaveText("Slumberland")
@@ -314,6 +339,7 @@ test("blocked storage still allows play and reports unsaved progress",async ({pa
 })
 
 test("a failed or slow download cannot replace a newer selection",async ({page})=>{
+  await page.click("#houses")
   const path = "**/houses/pro-sampler.zip"
   await page.route(path,route=>route.fulfill({status:503,body:"Unavailable"}),{times:1})
   await page.fill("#search","Sampler")
