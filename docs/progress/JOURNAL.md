@@ -517,3 +517,19 @@ and haptic checks when hardware is available.
   archive matched locally. 32 houses, 4,756 rooms. Playwright on local
   and public builds: 40 passed each, two deliberate mobile skips each.
   Next: check multitouch, sound interruptions and downloads on hardware.
+
+## 2026-12-18 — Web saved-game title fit
+
+- Fast-forwarded codex/web-title-fit (worktrees/dec-shell) into main
+  at `512b70080dbdac3066ea6a53070591828c3199a9`. At 1834 × 552 the
+  viewport-sized buttons left 29 px for The House, wrapping it onto
+  eight lines. Web/style.css now sizes the row against the title art
+  and places the controls beside it in wide, short windows.
+  [WebKit capture](../../evidence/2026-12-18/web-saved-title.png).
+- The new Web/tests/site.spec.js reload and resize test failed on all
+  three projects before the fix and passed after it. Checked 272 viewport
+  sizes per engine in Chromium and WebKit. The full local rerun after
+  interruption passed 43 tests with two deliberate mobile skips. The
+  bridge checks and source archive integrity passed. No native changes.
+- Repacked DerivedData/Web/site and preserved site-2da5164. No production
+  changes. Next: confirm publication, then run the web deployment checks.

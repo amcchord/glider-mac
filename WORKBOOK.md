@@ -11,13 +11,17 @@ optional full-width play, house previews and remote navigation. See
 [controls](README.md#apple-tv), [HD and 4K captures](evidence/2026-12-17/README.md)
 and [TestFlight status](docs/progress/CURRENT.md#native-17).
 
-## Web — 2026-12-17
+## Web — 2026-12-18
 
 The [Glider 4 web update](docs/progress/WEB-QUALITY.md) opens on the
 original color title with The House selected. Choose Houses to browse,
 import or edit. Published to McChord.net from `2da5164`. Direct links:
 [The House](https://mcchord.net/glider/?house=classic-the-house) and
 [Slumberland](https://mcchord.net/glider/?house=pro-slumberland).
+
+The [saved-game layout fix](evidence/2026-12-18/web-saved-title.png)
+in `512b700` is ready to publish. Wide, short windows show Continue
+and New game beside the title art.
 
 [Play or edit a house](https://mcchord.net/glider/). The static site uses
 the same Swift engine and Mac editor model, compiled to WebAssembly.

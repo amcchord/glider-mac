@@ -1,13 +1,13 @@
-# Glider — December 17, 2026
+# Glider — December 18, 2026
 
 [Web player and editor](https://mcchord.net/glider/) deployed from
 `2da5164`. 32 hosted houses; local files, drafts and checkpoints stay
 in the current browser. See [build](../../Web/README.md) and
 [operations](../operations/RUNBOOK.md#web-deployment).
 
-The [Glider 4 title, house links and audio update](WEB-QUALITY.md) is live.
-Next: try simultaneous touches, audio interruptions and Safari downloads
-on a physical iPhone or iPad.
+The [saved-game title fix](../../evidence/2026-12-18/web-saved-title.png)
+is in main at `512b700`. The static build is in DerivedData/Web/site.
+Next: get approval to update mcchord.net/glider/ and verify the public site.
 
 ## Native 1.7
 
